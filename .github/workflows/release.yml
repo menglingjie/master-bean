@@ -1,0 +1,107 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get && flutter analyze && flutter test
+      - run: dart pub get && dart analyze && dart test
+        working-directory: packages/core
+      - run: dart pub get && dart analyze && dart test
+        working-directory: packages/cli
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux, name: linux-x86_64 }
+          - { os: windows-latest, target: windows, name: windows-x86_64 }
+          - { os: macos-latest, target: macos }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+
+      - name: Linux 桌面构建依赖
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev
+
+      - run: flutter pub get
+      - run: flutter build ${{ matrix.target }} --release
+      - name: 编译 CLI（Linux/Windows）
+        if: matrix.target != 'macos'
+        working-directory: packages/cli
+        run: dart pub get && dart compile exe bin/mbean.dart -o ../../build/mbean-${{ matrix.name }}${{ matrix.target == 'windows' && '.exe' || '' }}
+
+      - name: 编译 CLI（macOS）
+        if: matrix.target == 'macos'
+        working-directory: packages/cli
+        run: dart pub get && dart compile exe bin/mbean.dart -o ../../build/mbean-macos-$(uname -m)
+
+      - name: 打包 GUI（Linux）
+        if: matrix.target == 'linux'
+        run: tar -czf build/master_bean-linux-x86_64.tar.gz -C build/linux/x64/release --transform 's/^bundle/master_bean/' bundle
+
+      - name: 打包 GUI（Windows）
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/master_bean-windows-x86_64.zip
+
+      - name: 打包 GUI（macOS）
+        if: matrix.target == 'macos'
+        run: /usr/bin/ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/master_bean.app build/master_bean-macos-$(uname -m).zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: |
+            build/master_bean-*
+            build/mbean-*
+          retention-days: 7
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: 校验和
+        run: cd dist && sha256sum * > SHA256SUMS.txt
+      - name: 发布 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          NOTES="docs/release/$TAG.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          elif [ -f "$NOTES" ]; then
+            gh release create "$TAG" dist/* --title "$TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes
+          fi
