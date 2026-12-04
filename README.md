@@ -5,6 +5,7 @@
 ## 特性（规划）
 
 - **全平台**：Windows / Linux / macOS / Android / iOS，基于 Flutter 一套代码
+- **CLI 前端**：`mbean` 命令行工具，与 GUI 复用同一核心库，便于脚本化与服务器使用
 - **复式记账**：遵循复式记账原理，借贷自动平衡校验
 - **Beancount 兼容**：以 beancount 纯文本为账本事实来源，可版本管理、不被厂商锁定
 - **一句话记账**：本地规则解析优先，可选接入 OpenAI 兼容大模型 API；模型只产出结构化草稿，经校验、用户确认后才入账
@@ -15,7 +16,8 @@
 | 层 | 选型 |
 | --- | --- |
 | UI | Flutter（五端） |
-| 账本核心 | 纯 Dart package（`packages/core`，规划中），不依赖 UI |
+| 账本核心 | 纯 Dart package（`packages/core`），不依赖 UI |
+| CLI | 纯 Dart（`packages/cli`，可执行名 `mbean`），复用核心库 |
 | 存储 | beancount 文本为唯一事实来源；SQLite 仅作索引缓存（后期） |
 | AI 输入 | 规则解析 + 可选 LLM（JSON 结构化输出） |
 
@@ -25,7 +27,7 @@
 | --- | --- | --- |
 | M0 | 项目初始化：仓库、MIT、文档、留痕机制、Flutter 脚手架 | ✅ 完成 |
 | M1 | 账本核心库：模型、复式校验、beancount 子集解析/序列化 | ✅ 完成 |
-| M2 | 桌面最小可用：手工复式记账、账本浏览、文件读写 | 未开始 |
+| M2 | 桌面最小可用：手工复式记账、账本浏览、文件读写；CLI 前端（ADR-0003） | ✅ 完成 |
 | M3 | 一句话记账：规则解析 + 可选 LLM API | 未开始 |
 | M4 | 报表（资产负债/收支/试算平衡）+ Android | 未开始 |
 | M5 | 文件同步、导入导出、打磨；iOS 视条件排期 | 未开始 |
@@ -42,8 +44,21 @@ Flutter SDK 要求：stable（当前使用 3.50.1）。
 ```bash
 flutter pub get
 flutter run -d linux   # 桌面运行
-flutter test           # 测试
+flutter test           # UI 测试
+
+# 核心库
+cd packages/core && dart test
+
+# CLI
+cd packages/cli && dart test
+dart run bin/mbean.dart add main.bean --narration 午餐 \
+  --posting "Expenses:Food 35 CNY" --posting "Assets:Bank:ICBC"
+dart run bin/mbean.dart check main.bean
+dart run bin/mbean.dart accounts main.bean
+dart run bin/mbean.dart txns main.bean
 ```
+
+CLI 也可编译为单文件可执行：`dart compile exe bin/mbean.dart -o mbean`。
 
 ## License
 

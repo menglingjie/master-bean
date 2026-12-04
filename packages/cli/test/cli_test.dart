@@ -1,0 +1,138 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:master_bean_cli/runner.dart';
+import 'package:master_bean_core/master_bean_core.dart';
+import 'package:test/test.dart';
+
+/// 运行 CLI 并捕获 stdout，返回 (退出码, 输出)。
+Future<(int, String)> run(List<String> args) async {
+  final buf = StringBuffer();
+  final code = await runZoned(
+    () => runMbean(args),
+    zoneSpecification: ZoneSpecification(
+      print: (self, parent, zone, line) => buf.writeln(line),
+    ),
+  );
+  return (code, buf.toString());
+}
+
+void main() {
+  late Directory tmp;
+
+  setUp(() => tmp = Directory.systemTemp.createTempSync('mbean_test'));
+  tearDown(() => tmp.deleteSync(recursive: true));
+
+  String path(String name) => '${tmp.path}/$name';
+
+  group('parsePostingArg', () {
+    test('带金额 / 留空 / 非法', () {
+      final p = parsePostingArg('Expenses:Food 35.00 CNY');
+      expect(p.account, 'Expenses:Food');
+      expect(p.amount!.toString(), '35.00 CNY');
+      expect(parsePostingArg('Assets:Bank').amount, isNull);
+      expect(() => parsePostingArg('Assets:Bank 35'), throwsFormatException);
+    });
+  });
+
+  group('add + check', () {
+    test('新账本追加两笔并校验平衡', () async {
+      final file = path('main.bean');
+      var (code, out) = await run([
+        'add', file,
+        '--date', '2026-12-04',
+        '--payee', '公司楼下',
+        '--narration', '午餐',
+        '--posting', 'Expenses:Food 35 CNY',
+        '--posting', 'Assets:Bank:ICBC',
+      ]);
+      expect(code, 0);
+      expect(out, contains('已创建账本'));
+      expect(File(file).readAsStringSync(),
+          contains('2026-12-04 * "公司楼下" "午餐"'));
+
+      (code, _) = await run([
+        'add', file,
+        '--date', '2026-12-05',
+        '--narration', '地铁',
+        '--posting', 'Expenses:Transport 5.5 CNY',
+        '--posting', 'Assets:Bank:ICBC',
+      ]);
+      expect(code, 0);
+
+      final doc = LedgerDocument.parse(File(file).readAsStringSync());
+      expect(doc.transactions, hasLength(2));
+      for (final t in doc.transactions) {
+        expect(checkBalance(t.txn).balanced, isTrue);
+      }
+      expect(doc.transactions.last.txn.postings.last.amount.toString(),
+          '-5.5 CNY');
+
+      (code, out) = await run(['check', file]);
+      expect(code, 0);
+      expect(out, contains('2 笔平衡'));
+    });
+
+    test('不平衡账本 check 返回 1', () async {
+      final file = path('bad.bean');
+      File(file).writeAsStringSync('2026-12-04 * "坏交易"\n'
+          '  Expenses:Food  35 CNY\n'
+          '  Assets:Bank:ICBC  -30 CNY\n');
+      final (code, out) = await run(['check', file]);
+      expect(code, 1);
+      expect(out, contains('1 笔不平衡'));
+    });
+
+    test('complex 交易跳过校验', () async {
+      final file = path('complex.bean');
+      File(file).writeAsStringSync('2026-12-04 * "股票"\n'
+          '  Assets:Stock  10 AAPL {150 USD}\n'
+          '  Assets:Bank:ICBC\n');
+      final (code, out) = await run(['check', file]);
+      expect(code, 0);
+      expect(out, contains('1 笔 complex 跳过'));
+    });
+
+    test('少于两条 posting 返回 64', () async {
+      final (code, _) = await run([
+        'add', path('x.bean'),
+        '--posting', 'Expenses:Food 35 CNY',
+      ]);
+      expect(code, 64);
+    });
+
+    test('默认日期为今天', () async {
+      final file = path('today.bean');
+      final (code, _) = await run([
+        'add', file,
+        '--narration', '午餐',
+        '--posting', 'Expenses:Food 35 CNY',
+        '--posting', 'Assets:Bank:ICBC',
+      ]);
+      expect(code, 0);
+      expect(File(file).readAsStringSync(),
+          contains(formatDate(DateTime.now())));
+    });
+  });
+
+  group('accounts / txns', () {
+    test('账户列表标注关闭，交易列表可读', () async {
+      final file = path('book.bean');
+      File(file).writeAsStringSync('2026-01-01 open Assets:Bank:ICBC CNY\n'
+          '2026-01-01 open Expenses:Old\n'
+          '2026-06-01 close Expenses:Old\n'
+          '2026-12-04 * "午餐"\n'
+          '  Expenses:Food  35 CNY\n'
+          '  Assets:Bank:ICBC  -35 CNY\n');
+      var (code, out) = await run(['accounts', file]);
+      expect(code, 0);
+      expect(out, contains('Assets:Bank:ICBC  CNY'));
+      expect(out, contains('Expenses:Old  [已关闭 2026-06-01]'));
+
+      (code, out) = await run(['txns', file]);
+      expect(code, 0);
+      expect(out, contains('午餐'));
+      expect(out, contains('Expenses:Food  35 CNY'));
+    });
+  });
+}

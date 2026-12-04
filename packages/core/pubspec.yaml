@@ -2,6 +2,7 @@ name: master_bean_core
 description: Beancount-compatible double-entry bookkeeping core (pure Dart).
 version: 1.0.0
 repository: https://github.com/menglingjie/master-bean
+publish_to: none
 
 environment:
   sdk: ^3.14.0
