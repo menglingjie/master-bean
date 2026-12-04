@@ -17,10 +17,14 @@ jobs:
         with:
           flutter-version: '3.50.1'
           cache: true
-      - run: flutter pub get && flutter analyze && flutter test
-      - run: dart pub get && dart analyze && dart test
+      - run: dart pub get
         working-directory: packages/core
-      - run: dart pub get && dart analyze && dart test
+      - run: dart pub get
+        working-directory: packages/cli
+      - run: flutter pub get && flutter analyze && flutter test
+      - run: dart analyze && dart test
+        working-directory: packages/core
+      - run: dart analyze && dart test
         working-directory: packages/cli
 
   build:

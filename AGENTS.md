@@ -10,7 +10,8 @@ MasterBean：跨平台（Windows/Linux/macOS/Android/iOS）复式记账软件，
 - 账本核心：`packages/core`（pub 包名 `master_bean_core`），纯 Dart，禁止依赖 Flutter，保证可独立测试、未来可复用
 - CLI：`packages/cli`（pub 包名 `master_bean_cli`，可执行名 `mbean`），与 Flutter UI 并列前端（ADR-0003），账本逻辑只放 core
 - 根工程与 CLI 均通过 path 依赖引用 core；两个 package 均为 `publish_to: none`
-- 文档：`docs/adr/`（架构决策）、`docs/progress/`（进度日志）
+- 文档：`docs/adr/`（架构决策）、`docs/progress/`（进度日志）、`docs/release/<tag>.md`（发布说明，CI 读取）
+- CI：`.github/workflows/release.yml`，推送 `v*` tag 触发：强制测试（UI/core/cli）→ Linux/Windows/macOS 构建 GUI 与 CLI → 自动上传 GitHub Release；Flutter 版本固定 3.50.1
 
 ## 本机环境
 

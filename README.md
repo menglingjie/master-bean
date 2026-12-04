@@ -32,6 +32,21 @@
 | M4 | 报表（资产负债/收支/试算平衡）+ Android | 未开始 |
 | M5 | 文件同步、导入导出、打磨；iOS 视条件排期 | 未开始 |
 
+## 下载
+
+从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.1.0**：Linux x86_64 / Windows x86_64 / macOS arm64。
+
+## 发布流程（维护者）
+
+推送版本 tag 即可，GitHub Actions 自动完成测试、三桌面端构建与 Release 上传：
+
+```bash
+git tag -a v0.2.0 -m "..."
+git push origin v0.2.0
+```
+
+发布说明（可选）：提交 `docs/release/<tag>.md`，CI 会作为 Release notes；缺省自动生成。macOS 包未签名；Android/iOS 发布待后续里程碑。
+
 ## 文档与留痕
 
 - `docs/adr/`：架构决策记录（ADR），重要技术决策均在此留痕
