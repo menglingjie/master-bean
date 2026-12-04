@@ -1,0 +1,50 @@
+# MasterBean
+
+跨平台复式记账软件，兼容 [Beancount](https://github.com/beancount/beancount) 纯文本账本格式，支持一句话记账（自然语言输入，可选接入大模型 API）。
+
+## 特性（规划）
+
+- **全平台**：Windows / Linux / macOS / Android / iOS，基于 Flutter 一套代码
+- **复式记账**：遵循复式记账原理，借贷自动平衡校验
+- **Beancount 兼容**：以 beancount 纯文本为账本事实来源，可版本管理、不被厂商锁定
+- **一句话记账**：本地规则解析优先，可选接入 OpenAI 兼容大模型 API；模型只产出结构化草稿，经校验、用户确认后才入账
+- **数据自主**：账本即文件，同步交给 iCloud / WebDAV / Git 等用户自选方式
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| UI | Flutter（五端） |
+| 账本核心 | 纯 Dart package（`packages/core`，规划中），不依赖 UI |
+| 存储 | beancount 文本为唯一事实来源；SQLite 仅作索引缓存（后期） |
+| AI 输入 | 规则解析 + 可选 LLM（JSON 结构化输出） |
+
+## 里程碑
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| M0 | 项目初始化：仓库、MIT、文档、留痕机制、Flutter 脚手架 | 进行中 |
+| M1 | 账本核心库：模型、复式校验、beancount 子集解析/序列化 | 未开始 |
+| M2 | 桌面最小可用：手工复式记账、账本浏览、文件读写 | 未开始 |
+| M3 | 一句话记账：规则解析 + 可选 LLM API | 未开始 |
+| M4 | 报表（资产负债/收支/试算平衡）+ Android | 未开始 |
+| M5 | 文件同步、导入导出、打磨；iOS 视条件排期 | 未开始 |
+
+## 文档与留痕
+
+- `docs/adr/`：架构决策记录（ADR），重要技术决策均在此留痕
+- `docs/progress/`：进度日志，每次工作记录完成内容、下一步与遗留问题，便于随时中断续做
+
+## 开发
+
+Flutter SDK 要求：stable（当前使用 3.50.1）。
+
+```bash
+flutter pub get
+flutter run -d linux   # 桌面运行
+flutter test           # 测试
+```
+
+## License
+
+[MIT](LICENSE) © menglingjie
