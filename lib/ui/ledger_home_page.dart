@@ -8,12 +8,15 @@ import 'package:master_bean_core/master_bean_core.dart';
 import '../account_templates.dart';
 import '../ledger_controller.dart';
 import 'add_account_dialog.dart';
+import 'llm_entry_dialog.dart';
+import 'settings_dialog.dart';
 import 'transaction_editor.dart';
 
 class LedgerHomePage extends StatefulWidget {
   final LedgerController controller;
+  final Future<Transaction> Function(String input)? llmParser;
 
-  const LedgerHomePage({super.key, required this.controller});
+  const LedgerHomePage({super.key, required this.controller, this.llmParser});
 
   @override
   State<LedgerHomePage> createState() => _LedgerHomePageState();
@@ -40,6 +43,38 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       controller.addTransaction(txn);
     } on Object catch (e) {
       _showError('入账失败', e);
+    }
+  }
+
+  /// 一句话记账：LLM 生成草稿 → 打开编辑器预填 → 用户确认保存。
+  Future<void> _aiEntry() async {
+    final draft = await showDialog<Transaction>(
+      context: context,
+      builder: (_) => LlmEntryDialog(
+          accounts: controller.activeAccounts, parser: widget.llmParser),
+    );
+    if (draft == null || !mounted) return;
+    final txn = await showDialog<Transaction>(
+      context: context,
+      builder: (_) => TransactionEditor(
+          accounts: controller.activeAccounts, initial: draft),
+    );
+    if (txn == null || !mounted) return;
+    try {
+      controller.addTransaction(txn);
+    } on Object catch (e) {
+      _showError('入账失败', e);
+    }
+  }
+
+  Future<void> _openSettings() async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => const SettingsDialog(),
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('LLM 设置已保存')));
     }
   }
 
@@ -154,6 +189,12 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
             title: Text('MasterBean  $title${controller.dirty ? ' *' : ''}'),
             actions: [
               IconButton(
+                key: const Key('settings'),
+                icon: const Icon(Icons.settings_outlined),
+                tooltip: 'LLM 设置',
+                onPressed: _openSettings,
+              ),
+              IconButton(
                 key: const Key('new_ledger'),
                 icon: const Icon(Icons.note_add_outlined),
                 tooltip: '新建账本（自动创建常用账户）',
@@ -205,11 +246,25 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               ),
             ],
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            key: const Key('add_txn'),
-            onPressed: _addTransaction,
-            icon: const Icon(Icons.add),
-            label: const Text('记账'),
+          floatingActionButton: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FloatingActionButton.small(
+                key: const Key('ai_entry'),
+                heroTag: 'ai_entry',
+                tooltip: '一句话记账（LLM）',
+                onPressed: _aiEntry,
+                child: const Icon(Icons.auto_awesome),
+              ),
+              const SizedBox(height: 12),
+              FloatingActionButton.extended(
+                key: const Key('add_txn'),
+                heroTag: 'add_txn',
+                onPressed: _addTransaction,
+                icon: const Icon(Icons.add),
+                label: const Text('记账'),
+              ),
+            ],
           ),
         );
       },

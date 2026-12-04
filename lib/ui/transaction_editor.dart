@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../account_templates.dart';
+import 'llm_entry_dialog.dart';
 
 /// 手工记账对话框：日期/payee/摘要 + 动态 posting 行。
 /// 账户从账本已 open 的账户中下拉选择（显示账本内别名）；留空一行金额自动平衡。
@@ -69,6 +70,33 @@ class _TransactionEditorState extends State<TransactionEditor> {
     super.dispose();
   }
 
+  /// AI 填充：唤出 LLM 输入框，用生成结果替换当前表单内容。
+  Future<void> _aiFill() async {
+    final txn = await showDialog<Transaction>(
+      context: context,
+      builder: (_) => LlmEntryDialog(accounts: widget.accounts),
+    );
+    if (txn == null || !mounted) return;
+    setState(() {
+      _date.text = txn.date;
+      _payee.text = txn.payee ?? '';
+      _narration.text = txn.narration;
+      for (final r in _rows) {
+        r.dispose();
+      }
+      _rows.clear();
+      for (final p in txn.postings) {
+        final row = _PostingRow()..account = p.account;
+        row.amount.text = p.amount?.number.toPlainString() ?? '';
+        row.currency.text = p.amount?.currency ?? 'CNY';
+        _rows.add(row);
+      }
+      while (_rows.length < 2) {
+        _rows.add(_PostingRow());
+      }
+    });
+  }
+
   void _submit() {
     final postings = [
       for (final r in _rows)
@@ -93,7 +121,18 @@ class _TransactionEditorState extends State<TransactionEditor> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.initial == null ? '记一笔' : '编辑交易'),
+      title: Row(
+        children: [
+          Expanded(
+              child: Text(widget.initial == null ? '记一笔' : '编辑交易')),
+          IconButton(
+            key: const Key('editor_ai'),
+            icon: const Icon(Icons.auto_awesome, size: 20),
+            tooltip: 'AI 填充（自然语言生成）',
+            onPressed: _aiFill,
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(

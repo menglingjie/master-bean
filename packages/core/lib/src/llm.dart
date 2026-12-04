@@ -1,0 +1,206 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'amount.dart';
+import 'decimal.dart';
+import 'entries.dart';
+import 'transaction.dart';
+
+/// LLM 配置：OpenAI 兼容 API（baseUrl 如 https://api.openai.com/v1
+/// 或本地 http://localhost:11434/v1）。apiKey 可为空（本地模型）。
+class LlmConfig {
+  final String baseUrl;
+  final String apiKey;
+  final String model;
+
+  const LlmConfig({
+    required this.baseUrl,
+    required this.apiKey,
+    required this.model,
+  });
+
+  bool get isConfigured => baseUrl.isNotEmpty && model.isNotEmpty;
+
+  factory LlmConfig.fromJson(Map<String, dynamic> json) => LlmConfig(
+        baseUrl: (json['baseUrl'] as String? ?? '').trim(),
+        apiKey: (json['apiKey'] as String? ?? '').trim(),
+        model: (json['model'] as String? ?? '').trim(),
+      );
+
+  Map<String, dynamic> toJson() =>
+      {'baseUrl': baseUrl, 'apiKey': apiKey, 'model': model};
+
+  static String defaultConfigPath() {
+    final home = Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'] ??
+        '.';
+    return '$home/.master_bean/config.json';
+  }
+
+  /// 读取配置文件并用环境变量覆盖（MBEAN_LLM_BASE_URL/API_KEY/MODEL）。
+  /// 文件不存在时仅使用环境变量；完全无配置返回 null。
+  static LlmConfig? load({String? path}) {
+    var config = LlmConfig.fromJson(const {});
+    final file = File(path ?? defaultConfigPath());
+    if (file.existsSync()) {
+      try {
+        config = LlmConfig.fromJson(
+            jsonDecode(file.readAsStringSync()) as Map<String, dynamic>);
+      } on Object {
+        // 配置损坏时忽略文件，仅用环境变量
+      }
+    }
+    final env = Platform.environment;
+    final merged = LlmConfig(
+      baseUrl: env['MBEAN_LLM_BASE_URL']?.trim().isNotEmpty == true
+          ? env['MBEAN_LLM_BASE_URL']!.trim()
+          : config.baseUrl,
+      apiKey: env['MBEAN_LLM_API_KEY']?.trim().isNotEmpty == true
+          ? env['MBEAN_LLM_API_KEY']!.trim()
+          : config.apiKey,
+      model: env['MBEAN_LLM_MODEL']?.trim().isNotEmpty == true
+          ? env['MBEAN_LLM_MODEL']!.trim()
+          : config.model,
+    );
+    return merged.isConfigured ? merged : null;
+  }
+
+  void save({String? path}) {
+    final file = File(path ?? defaultConfigPath());
+    file.createSync(recursive: true);
+    file.writeAsStringSync(
+        '${const JsonEncoder.withIndent('  ').convert(toJson())}\n');
+  }
+}
+
+/// 自然语言 → 交易草稿。只负责"填表单"，入账校验由调用方走正常流程。
+class LlmClient {
+  final LlmConfig config;
+
+  const LlmClient(this.config);
+
+  Future<Transaction> parseEntry(
+    String input, {
+    required List<OpenEntry> accounts,
+    String currency = 'CNY',
+    DateTime? now,
+  }) async {
+    final today = _fmtDate(now ?? DateTime.now());
+    final system = _systemPrompt(today, accounts, currency);
+    final body = jsonEncode({
+      'model': config.model,
+      'temperature': 0,
+      'messages': [
+        {'role': 'system', 'content': system},
+        {'role': 'user', 'content': input},
+      ],
+    });
+
+    final client = HttpClient();
+    try {
+      final base = config.baseUrl.endsWith('/')
+          ? config.baseUrl.substring(0, config.baseUrl.length - 1)
+          : config.baseUrl;
+      final request = await client
+          .postUrl(Uri.parse('$base/chat/completions'))
+          .timeout(const Duration(seconds: 60));
+      request.headers.contentType = ContentType.json;
+      if (config.apiKey.isNotEmpty) {
+        request.headers.add('Authorization', 'Bearer ${config.apiKey}');
+      }
+      request.write(body);
+      final response = await request.close().timeout(
+          const Duration(seconds: 60));
+      final text = await response.transform(utf8.decoder).join();
+      if (response.statusCode != 200) {
+        throw StateError('LLM 请求失败 (${response.statusCode}): $text');
+      }
+      final decoded = jsonDecode(text) as Map<String, dynamic>;
+      final content = decoded['choices'][0]['message']['content'] as String;
+      return parseDraft(content,
+          accounts: accounts, currency: currency, today: today);
+    } on SocketException catch (e) {
+      throw StateError('无法连接 LLM 服务: ${e.message}');
+    } on TimeoutException {
+      throw StateError('LLM 请求超时');
+    } finally {
+      client.close();
+    }
+  }
+
+  /// 解析 LLM 输出的 JSON 草稿并校验（账户必须已 open、金额/日期合法）。
+  /// 独立出来便于无网络测试。
+  static Transaction parseDraft(
+    String content, {
+    required List<OpenEntry> accounts,
+    required String currency,
+    required String today,
+  }) {
+    final start = content.indexOf('{');
+    final end = content.lastIndexOf('}');
+    if (start < 0 || end <= start) {
+      throw const FormatException('LLM 输出中未找到 JSON 对象');
+    }
+    final draft =
+        jsonDecode(content.substring(start, end + 1)) as Map<String, dynamic>;
+    final validAccounts = {for (final a in accounts) a.account};
+    final rawPostings = draft['postings'] as List<dynamic>? ?? [];
+    if (rawPostings.length < 2) {
+      throw const FormatException('LLM 草稿至少需要两条 posting');
+    }
+    final postings = <Posting>[];
+    for (final raw in rawPostings) {
+      final p = raw as Map<String, dynamic>;
+      final account = (p['account'] as String? ?? '').trim();
+      if (!validAccounts.contains(account)) {
+        throw FormatException('LLM 使用了未 open 的账户: $account');
+      }
+      final amountText = p['amount']?.toString().trim() ?? '';
+      postings.add(Posting(
+        account,
+        amountText.isEmpty
+            ? null
+            : Amount(Decimal.parse(amountText),
+                (p['currency'] as String? ?? currency).trim()),
+      ));
+    }
+    final date = (draft['date'] as String? ?? today).trim();
+    final payee = (draft['payee'] as String? ?? '').trim();
+    return Transaction(
+      date: date.isEmpty ? today : date,
+      payee: payee.isEmpty ? null : payee,
+      narration: (draft['narration'] as String? ?? '').trim(),
+      postings: postings,
+    );
+  }
+
+  static String _fmtDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  static String _systemPrompt(
+      String today, List<OpenEntry> accounts, String currency) {
+    final accountLines = [
+      for (final a in accounts)
+        '- ${a.account}${a.name == null ? '' : '（别名：${a.name}）'}'
+    ];
+    return '''
+你是复式记账（beancount）助手，根据用户的中文输入生成一笔交易。
+当前日期：$today。默认货币：$currency。
+
+只能使用以下已存在的账户名（不得编造其他账户）：
+${accountLines.join('\n')}
+
+规则：
+1. 只输出一个 JSON 对象，不要输出任何解释或 markdown 标记。
+2. JSON 格式：{"date":"YYYY-MM-DD","narration":"摘要","payee":null,"postings":[{"account":"账户名","amount":"金额字符串或null","currency":"$currency"}]}
+3. 至少两条 posting。金额用字符串，例如 "35.5"；其中一条金额可为 null，表示由程序自动平衡。
+4. 支出：费用类账户（Expenses:*）金额为正，付款账户（Assets:*/Liabilities:*）金额留 null。
+5. 收入：收入类账户（Income:*）金额为负，收款资产账户金额留 null。
+6. 用户未指明日期时使用当前日期；未指明付款账户时优先使用银行卡，其次现金。
+7. narration 用简洁中文摘要；payee 无法确定时为 null。
+''';
+  }
+}

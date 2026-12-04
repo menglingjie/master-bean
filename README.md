@@ -8,7 +8,7 @@
 - **CLI 前端**：`mbean` 命令行工具，与 GUI 复用同一核心库，便于脚本化与服务器使用
 - **复式记账**：遵循复式记账原理，借贷自动平衡校验
 - **Beancount 兼容**：以 beancount 纯文本为账本事实来源，可版本管理、不被厂商锁定
-- **一句话记账**：本地规则解析优先，可选接入 OpenAI 兼容大模型 API；模型只产出结构化草稿，经校验、用户确认后才入账
+- **一句话记账**：OpenAI 兼容大模型 API（可接本地 Ollama），LLM 只负责填充记账表单，账户合法性、金额、借贷平衡均由核心库校验，用户确认后才入账（ADR-0004）
 - **数据自主**：账本即文件，同步交给 iCloud / WebDAV / Git 等用户自选方式
 
 ## 技术栈
@@ -28,9 +28,15 @@
 | M0 | 项目初始化：仓库、MIT、文档、留痕机制、Flutter 脚手架 | ✅ 完成 |
 | M1 | 账本核心库：模型、复式校验、beancount 子集解析/序列化 | ✅ 完成 |
 | M2 | 桌面最小可用：手工复式记账、账本浏览、文件读写；CLI 前端（ADR-0003） | ✅ 完成 |
-| M3 | 一句话记账：规则解析 + 可选 LLM API | 未开始 |
+| M3 | 一句话记账：纯 LLM 填表单（ADR-0004），GUI 设置页 + CLI `quick` | ✅ 完成 |
 | M4 | 报表（资产负债/收支/试算平衡）+ Android | 未开始 |
 | M5 | 文件同步、导入导出、打磨；iOS 视条件排期 | 未开始 |
+
+## 一句话记账（LLM）配置
+
+GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型名，保存到 `~/.master_bean/config.json`（Windows 为 `%USERPROFILE%\.master_bean\config.json`）。CLI 读取同一配置，也可用环境变量 `MBEAN_LLM_BASE_URL` / `MBEAN_LLM_API_KEY` / `MBEAN_LLM_MODEL` 覆盖。
+
+使用：GUI 右下角 ✨ 按钮，或记账/编辑页面内的 ✨（AI 填充）；CLI：`mbean quick main.bean "午饭 35 元"`。
 
 ## 下载
 

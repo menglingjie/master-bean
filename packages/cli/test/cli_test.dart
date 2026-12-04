@@ -115,6 +115,20 @@ void main() {
     });
   });
 
+  group('quick（错误路径）', () {
+    test('缺少文本返回 64', () async {
+      final (code, _) = await run(['quick', path('x.bean')]);
+      expect(code, 64);
+    });
+
+    test('无 open 账户时报错（在 LLM 配置检查之前）', () async {
+      final file = path('empty.bean');
+      File(file).writeAsStringSync('');
+      final (code, _) = await run(['quick', file, '午饭 35 元']);
+      expect(code, 1);
+    });
+  });
+
   group('accounts / txns', () {
     test('账户列表标注关闭，交易列表可读', () async {
       final file = path('book.bean');

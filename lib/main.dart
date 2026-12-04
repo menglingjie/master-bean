@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:master_bean_core/master_bean_core.dart';
 
 import 'ledger_controller.dart';
 import 'ui/ledger_home_page.dart';
@@ -10,7 +11,10 @@ void main() {
 class MasterBeanApp extends StatelessWidget {
   final LedgerController controller;
 
-  const MasterBeanApp({super.key, required this.controller});
+  /// 测试注入用：替代真实 LLM 调用的解析函数。
+  final Future<Transaction> Function(String input)? llmParser;
+
+  const MasterBeanApp({super.key, required this.controller, this.llmParser});
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +32,7 @@ class MasterBeanApp extends StatelessWidget {
           'WenQuanYi Micro Hei',
         ],
       ),
-      home: LedgerHomePage(controller: controller),
+      home: LedgerHomePage(controller: controller, llmParser: llmParser),
     );
   }
 }

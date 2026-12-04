@@ -170,4 +170,45 @@ void main() {
     expect(checkBalance(txn).balanced, isTrue);
     expect(find.text('午餐改'), findsOneWidget);
   });
+
+  testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
+    final controller = LedgerController()..newLedger();
+    final draft = Transaction(
+      date: '2026-12-04',
+      narration: '午饭',
+      postings: [
+        Posting('Expenses:Food', Amount(Decimal.parse('35'), 'CNY')),
+        const Posting('Assets:Bank'),
+      ],
+    );
+    String? receivedInput;
+    await tester.pumpWidget(MasterBeanApp(
+      controller: controller,
+      llmParser: (input) async {
+        receivedInput = input;
+        return draft;
+      },
+    ));
+
+    await tester.tap(find.byKey(const Key('ai_entry')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('llm_input')), '午饭 35 元');
+    await tester.tap(find.byKey(const Key('llm_generate')));
+    await tester.pumpAndSettle();
+
+    expect(receivedInput, '午饭 35 元');
+    // 自动打开编辑器并预填
+    final narration = tester.widget<TextField>(
+        find.byKey(const Key('editor_narration')));
+    expect(narration.controller!.text, '午饭');
+
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(controller.doc.transactions, hasLength(1));
+    final txn = controller.doc.transactions.single.txn;
+    expect(txn.narration, '午饭');
+    expect(checkBalance(txn).balanced, isTrue);
+    expect(txn.postings.last.amount.toString(), '-35 CNY');
+  });
 }

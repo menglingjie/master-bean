@@ -10,6 +10,7 @@ Future<int> runMbean(List<String> args) async {
     ..addCommand(AccountsCommand())
     ..addCommand(TxnsCommand())
     ..addCommand(AddCommand())
+    ..addCommand(QuickCommand())
     ..addCommand(CheckCommand());
   try {
     return await runner.run(args) ?? 0;
@@ -151,6 +152,60 @@ class AddCommand extends Command<int> {
     file.writeAsStringSync(doc.toText());
     print('${isNew ? '已创建账本' : '已追加'}: ${file.path}');
     print(doc.transactions.last.rawLines.join('\n'));
+    return 0;
+  }
+}
+
+class QuickCommand extends Command<int> {
+  QuickCommand() {
+    argParser.addFlag('yes',
+        abbr: 'y', negatable: false, help: '跳过确认直接入账');
+  }
+
+  @override
+  final name = 'quick';
+  @override
+  final description = '一句话记账（LLM）：mbean quick main.bean "午饭 35 元"';
+
+  @override
+  Future<int> run() async {
+    final rest = argResults!.rest;
+    if (rest.length < 2) {
+      throw UsageException('用法: mbean quick <账本文件> <自然语言>', usage);
+    }
+    final file = File(rest.first);
+    final input = rest.sublist(1).join(' ');
+    final doc =
+        file.existsSync() ? _read(file) : LedgerDocument.parse('');
+    final accounts = doc.openDirectives.toList();
+    if (accounts.isEmpty) {
+      throw StateError('账本中没有 open 账户，请先添加账户（GUI 或手工编辑账本）');
+    }
+    final config = LlmConfig.load();
+    if (config == null) {
+      throw StateError(
+          '未配置 LLM：请编辑 ~/.master_bean/config.json，'
+          '或设置环境变量 MBEAN_LLM_BASE_URL / MBEAN_LLM_API_KEY / MBEAN_LLM_MODEL');
+    }
+    final txn = await LlmClient(config)
+        .parseEntry(input, accounts: accounts);
+    print('草稿（未入账）：');
+    print('${txn.date}  ${txn.narration}'
+        '${txn.payee == null ? '' : '  收款方: ${txn.payee}'}');
+    for (final p in txn.postings) {
+      print('  ${p.account}  ${p.amount ?? '（自动平衡）'}');
+    }
+    if (argResults!['yes'] != true) {
+      stdout.write('确认入账？[y/N] ');
+      final answer = stdin.readLineSync()?.trim().toLowerCase();
+      if (answer != 'y') {
+        print('已取消');
+        return 1;
+      }
+    }
+    doc.appendTransaction(txn);
+    file.writeAsStringSync(doc.toText());
+    print('已入账: ${file.path}');
     return 0;
   }
 }
