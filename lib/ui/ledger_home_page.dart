@@ -70,7 +70,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _openSettings() async {
     final saved = await showDialog<bool>(
       context: context,
-      builder: (_) => const SettingsDialog(),
+      builder: (_) => SettingsDialog(accounts: controller.activeAccounts),
     );
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context)

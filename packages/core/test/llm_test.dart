@@ -121,6 +121,29 @@ void main() {
       expect(lastRequest!['messages'][1]['content'], '午饭 35 元');
     });
 
+    test('默认扣款账户注入 prompt', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': '{"date":"2026-12-04","narration":"午饭","postings":['
+                  '{"account":"Expenses:Food","amount":"35"},'
+                  '{"account":"Assets:Cash","amount":null}]}'
+            }
+          }
+        ]
+      });
+      final client = LlmClient(LlmConfig(
+          baseUrl: baseUrl,
+          apiKey: '',
+          model: 'm',
+          defaultPaymentAccount: 'Assets:Cash'));
+      await client.parseEntry('午饭 35 元', accounts: accounts);
+      final system = lastRequest!['messages'][0]['content'] as String;
+      expect(system, contains('默认扣款账户：Assets:Cash'));
+      expect(system, contains('优先于默认扣款账户'));
+    });
+
     test('非 200 响应抛 StateError', () async {
       statusCode = 500;
       responseBody = '{"error":"boom"}';
@@ -142,12 +165,14 @@ void main() {
         baseUrl: 'https://api.example.com/v1',
         apiKey: 'sk-test',
         model: 'gpt-x',
+        defaultPaymentAccount: 'Assets:Cash',
       ).save(path: path);
       final loaded = LlmConfig.load(path: path);
       expect(loaded, isNotNull);
       expect(loaded!.baseUrl, 'https://api.example.com/v1');
       expect(loaded.apiKey, 'sk-test');
       expect(loaded.model, 'gpt-x');
+      expect(loaded.defaultPaymentAccount, 'Assets:Cash');
     });
 
     test('无配置返回 null', () {

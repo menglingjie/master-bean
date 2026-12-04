@@ -14,10 +14,14 @@ class LlmConfig {
   final String apiKey;
   final String model;
 
+  /// 默认扣款账户（open 账户名）：一句话未指明付款账户时使用。
+  final String? defaultPaymentAccount;
+
   const LlmConfig({
     required this.baseUrl,
     required this.apiKey,
     required this.model,
+    this.defaultPaymentAccount,
   });
 
   bool get isConfigured => baseUrl.isNotEmpty && model.isNotEmpty;
@@ -26,10 +30,19 @@ class LlmConfig {
         baseUrl: (json['baseUrl'] as String? ?? '').trim(),
         apiKey: (json['apiKey'] as String? ?? '').trim(),
         model: (json['model'] as String? ?? '').trim(),
+        defaultPaymentAccount:
+            (json['defaultPaymentAccount'] as String? ?? '').trim().isEmpty
+                ? null
+                : (json['defaultPaymentAccount'] as String).trim(),
       );
 
-  Map<String, dynamic> toJson() =>
-      {'baseUrl': baseUrl, 'apiKey': apiKey, 'model': model};
+  Map<String, dynamic> toJson() => {
+        'baseUrl': baseUrl,
+        'apiKey': apiKey,
+        'model': model,
+        if (defaultPaymentAccount != null)
+          'defaultPaymentAccount': defaultPaymentAccount,
+      };
 
   static String defaultConfigPath() {
     final home = Platform.environment['HOME'] ??
@@ -62,6 +75,7 @@ class LlmConfig {
       model: env['MBEAN_LLM_MODEL']?.trim().isNotEmpty == true
           ? env['MBEAN_LLM_MODEL']!.trim()
           : config.model,
+      defaultPaymentAccount: config.defaultPaymentAccount,
     );
     return merged.isConfigured ? merged : null;
   }
@@ -87,7 +101,8 @@ class LlmClient {
     DateTime? now,
   }) async {
     final today = _fmtDate(now ?? DateTime.now());
-    final system = _systemPrompt(today, accounts, currency);
+    final system = _systemPrompt(today, accounts, currency,
+        defaultPaymentAccount: config.defaultPaymentAccount);
     final body = jsonEncode({
       'model': config.model,
       'temperature': 0,
@@ -181,11 +196,15 @@ class LlmClient {
       '${d.day.toString().padLeft(2, '0')}';
 
   static String _systemPrompt(
-      String today, List<OpenEntry> accounts, String currency) {
+      String today, List<OpenEntry> accounts, String currency,
+      {String? defaultPaymentAccount}) {
     final accountLines = [
       for (final a in accounts)
         '- ${a.account}${a.name == null ? '' : '（别名：${a.name}）'}'
     ];
+    final paymentRule = defaultPaymentAccount != null
+        ? '用户未指明付款账户时，一律使用默认扣款账户：$defaultPaymentAccount。'
+        : '用户未指明付款账户时优先使用银行卡，其次现金。';
     return '''
 你是复式记账（beancount）助手，根据用户的中文输入生成一笔交易。
 当前日期：$today。默认货币：$currency。
@@ -199,8 +218,10 @@ ${accountLines.join('\n')}
 3. 至少两条 posting。金额用字符串，例如 "35.5"；其中一条金额可为 null，表示由程序自动平衡。
 4. 支出：费用类账户（Expenses:*）金额为正，付款账户（Assets:*/Liabilities:*）金额留 null。
 5. 收入：收入类账户（Income:*）金额为负，收款资产账户金额留 null。
-6. 用户未指明日期时使用当前日期；未指明付款账户时优先使用银行卡，其次现金。
-7. narration 用简洁中文摘要；payee 无法确定时为 null。
+6. 用户未指明日期时使用当前日期。$paymentRule
+   用户在文本中明确提到的付款账户（如"用现金""刷招行信用卡"）优先于默认扣款账户。
+7. 费用/收入账户由你根据语义选择最匹配的；同类有多个候选时选最通用（层级最浅）的，不要编造账户。
+8. narration 用简洁中文摘要；payee 无法确定时为 null。
 ''';
   }
 }

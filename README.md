@@ -36,6 +36,8 @@
 
 GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型名，保存到 `~/.master_bean/config.json`（Windows 为 `%USERPROFILE%\.master_bean\config.json`）。CLI 读取同一配置，也可用环境变量 `MBEAN_LLM_BASE_URL` / `MBEAN_LLM_API_KEY` / `MBEAN_LLM_MODEL` 覆盖。
 
+**默认扣款账户**：设置页可选。一句话未指明付款账户时（现金/信用卡/余额宝等多个来源难判断），LLM 一律使用默认扣款账户；文本明确提到（如"用现金"）优先；费用/收入账户由 LLM 按语义判断。生成后均可在记账页调整。
+
 使用：GUI 右下角 ✨ 按钮，或记账/编辑页面内的 ✨（AI 填充）；CLI：`mbean quick main.bean "午饭 35 元"`。
 
 ## 下载
