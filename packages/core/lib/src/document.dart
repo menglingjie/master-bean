@@ -1,4 +1,5 @@
 import 'account.dart';
+import 'amount.dart';
 import 'entries.dart';
 import 'formatter.dart';
 import 'parser.dart';
@@ -44,6 +45,36 @@ final class LedgerDocument {
         throw StateError('交易未平衡，无法入账');
       }
     }
+    _append(TransactionEntry(formatTransaction(t), txn: t));
+  }
+
+  /// 追加 open 账户指令；账户重复或非法时抛异常。
+  void appendOpen({
+    required String date,
+    required String account,
+    List<String> currencies = const [],
+  }) {
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+      throw ArgumentError('非法日期: $date');
+    }
+    if (!Account.isValid(account)) {
+      throw ArgumentError('非法账户: $account');
+    }
+    for (final c in currencies) {
+      if (!Amount.isValidCurrency(c)) {
+        throw ArgumentError('非法货币: $c');
+      }
+    }
+    if (openDirectives.any((e) => e.account == account)) {
+      throw StateError('账户已存在: $account');
+    }
+    final line = '$date open $account'
+        '${currencies.isEmpty ? '' : ' ${currencies.join(',')}'}';
+    _append(OpenEntry([line],
+        date: date, account: account, currencies: currencies));
+  }
+
+  void _append(LedgerEntry entry) {
     // 空白文档（只有空行）视为空文档，避免追加后开头多余换行。
     if (entries.every((e) => e.rawLines.every((l) => l.trim().isEmpty))) {
       entries.clear();
@@ -51,8 +82,8 @@ final class LedgerDocument {
     if (entries.isNotEmpty && entries.last.rawLines.last.trim().isNotEmpty) {
       entries.add(const RawEntry(['']));
     }
-    entries.add(TransactionEntry(formatTransaction(t), txn: t));
-    // 保证文件以换行结尾；该空行也充当与下一条追加交易的分隔。
+    entries.add(entry);
+    // 保证文件以换行结尾；该空行也充当与下一条追加内容的分隔。
     entries.add(const RawEntry(['']));
   }
 }

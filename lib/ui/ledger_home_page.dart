@@ -1,7 +1,13 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../account_templates.dart';
 import '../ledger_controller.dart';
+import 'add_account_dialog.dart';
 import 'transaction_editor.dart';
 
 class LedgerHomePage extends StatefulWidget {
@@ -18,75 +24,71 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   LedgerController get controller => widget.controller;
 
+  void _showError(String prefix, Object e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('$prefix: $e')));
+  }
+
   Future<void> _addTransaction() async {
     final txn = await showDialog<Transaction>(
       context: context,
-      builder: (_) => const TransactionEditor(),
+      builder: (_) => TransactionEditor(
+          accounts: controller.activeAccountNames),
     );
     if (txn == null || !mounted) return;
     try {
       controller.addTransaction(txn);
     } on Object catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('入账失败: $e')),
-      );
+      _showError('入账失败', e);
+    }
+  }
+
+  Future<void> _addAccount() async {
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => const AddAccountDialog(),
+    );
+    if (result == null || !mounted) return;
+    try {
+      controller.addAccount(result.$1, currencies: [result.$2]);
+    } on Object catch (e) {
+      _showError('添加账户失败', e);
     }
   }
 
   Future<void> _open() async {
-    final path = await _askPath('打开账本', '/path/to/main.bean');
-    if (path == null || !mounted) return;
     try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: '打开账本',
+        type: FileType.custom,
+        allowedExtensions: ['bean', 'beancount', 'txt'],
+      );
+      final path = file?.path;
+      if (path == null || !mounted) return;
       controller.open(path);
     } on Object catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('打开失败: $e')));
+      _showError('打开失败', e);
     }
   }
 
   Future<void> _save({bool saveAs = false}) async {
-    var path = controller.filePath;
-    if (saveAs || path == null) {
-      path = await _askPath('保存账本', '/path/to/main.bean');
-      if (path == null) return;
-    }
     try {
-      controller.save(path: path);
+      if (saveAs || controller.filePath == null) {
+        // file_picker v13：saveFile 直接写入字节内容，返回保存位置
+        final uri = await FilePicker.saveFile(
+          dialogTitle: '保存账本',
+          fileName: 'main.bean',
+          bytes: Uint8List.fromList(utf8.encode(controller.doc.toText())),
+        );
+        if (uri == null) return;
+        controller.markSaved(uri.toFilePath());
+      } else {
+        controller.save();
+      }
     } on Object catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('保存失败: $e')));
+      _showError('保存失败', e);
     }
-  }
-
-  Future<String?> _askPath(String title, String hint) async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          key: const Key('path_input'),
-          controller: controller,
-          decoration: InputDecoration(hintText: hint, labelText: '文件路径'),
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const Key('path_submit'),
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
-    );
-    return result == null || result.isEmpty ? null : result;
   }
 
   @override
@@ -102,7 +104,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               IconButton(
                 key: const Key('new_ledger'),
                 icon: const Icon(Icons.note_add_outlined),
-                tooltip: '新建账本',
+                tooltip: '新建账本（自动创建常用账户）',
                 onPressed: controller.newLedger,
               ),
               IconButton(
@@ -144,7 +146,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               ),
               const VerticalDivider(width: 1),
               Expanded(
-                child: _tab == 0 ? _TransactionList(controller) : _AccountList(controller),
+                child: _tab == 0
+                    ? _TransactionList(controller)
+                    : _AccountList(controller, onAdd: _addAccount),
               ),
             ],
           ),
@@ -198,27 +202,47 @@ class _TransactionList extends StatelessWidget {
 
 class _AccountList extends StatelessWidget {
   final LedgerController controller;
+  final VoidCallback onAdd;
 
-  const _AccountList(this.controller);
+  const _AccountList(this.controller, {required this.onAdd});
 
   @override
   Widget build(BuildContext context) {
     final accounts = controller.accounts;
-    if (accounts.isEmpty) {
-      return const Center(child: Text('账本中还没有 open 的账户'));
-    }
     final closed = controller.closedAccounts;
-    return ListView.builder(
-      itemCount: accounts.length,
-      itemBuilder: (context, i) {
-        final a = accounts[i];
-        final isClosed = closed.contains(a.account);
-        return ListTile(
-          title: Text(a.account),
-          subtitle: a.currencies.isEmpty ? null : Text(a.currencies.join(', ')),
-          trailing: isClosed ? const Text('已关闭') : null,
-        );
-      },
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              key: const Key('add_account'),
+              onPressed: onAdd,
+              icon: const Icon(Icons.add),
+              label: const Text('添加账户'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: accounts.isEmpty
+              ? const Center(child: Text('账本中还没有 open 的账户，点击上方"添加账户"'))
+              : ListView.builder(
+                  itemCount: accounts.length,
+                  itemBuilder: (context, i) {
+                    final a = accounts[i];
+                    final isClosed = closed.contains(a.account);
+                    return ListTile(
+                      title: Text(accountDisplay(a.account)),
+                      subtitle: a.currencies.isEmpty
+                          ? null
+                          : Text(a.currencies.join(', ')),
+                      trailing: isClosed ? const Text('已关闭') : null,
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

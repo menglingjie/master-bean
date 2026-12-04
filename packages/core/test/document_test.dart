@@ -53,6 +53,31 @@ void main() {
       }
     });
 
+    test('appendOpen 追加账户并拒绝重复', () {
+      final doc = LedgerDocument.parse('');
+      doc.appendOpen(
+          date: '2026-12-04', account: 'Assets:Cash', currencies: ['CNY']);
+      doc.appendOpen(date: '2026-12-04', account: 'Expenses:Food');
+      expect(doc.toText(),
+          '2026-12-04 open Assets:Cash CNY\n'
+          '\n'
+          '2026-12-04 open Expenses:Food\n');
+      expect(doc.openDirectives, hasLength(2));
+      expect(
+        () => doc.appendOpen(date: '2026-12-04', account: 'Assets:Cash'),
+        throwsStateError,
+      );
+      expect(
+        () => doc.appendOpen(date: '2026-12-04', account: 'Foo:Bar'),
+        throwsArgumentError,
+      );
+      expect(
+        () => doc.appendOpen(
+            date: '2026-12-04', account: 'Assets:Bank', currencies: ['cny']),
+        throwsArgumentError,
+      );
+    });
+
     test('不平衡且无法补全时抛 StateError', () {
       final doc = LedgerDocument.parse('');
       expect(

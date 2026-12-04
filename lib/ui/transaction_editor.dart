@@ -1,22 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../account_templates.dart';
+
 /// 手工记账对话框：日期/payee/摘要 + 动态 posting 行。
-/// 留空一行金额即可自动平衡（core 校验，错误由调用方展示）。
+/// 账户从账本已 open 的账户中下拉选择；留空一行金额自动平衡。
 class TransactionEditor extends StatefulWidget {
-  const TransactionEditor({super.key});
+  final List<String> accounts;
+
+  const TransactionEditor({super.key, required this.accounts});
 
   @override
   State<TransactionEditor> createState() => _TransactionEditorState();
 }
 
 class _PostingRow {
-  final account = TextEditingController();
+  String? account;
   final amount = TextEditingController();
   final currency = TextEditingController(text: 'CNY');
 
   void dispose() {
-    account.dispose();
     amount.dispose();
     currency.dispose();
   }
@@ -51,9 +54,9 @@ class _TransactionEditorState extends State<TransactionEditor> {
   void _submit() {
     final postings = [
       for (final r in _rows)
-        if (r.account.text.trim().isNotEmpty)
+        if (r.account != null)
           Posting(
-            r.account.text.trim(),
+            r.account!,
             r.amount.text.trim().isEmpty
                 ? null
                 : Amount(Decimal.parse(r.amount.text.trim()),
@@ -79,6 +82,12 @@ class _TransactionEditorState extends State<TransactionEditor> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (widget.accounts.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text('还没有账户，请先到"账户"页添加账户',
+                      style: TextStyle(color: Colors.orange)),
+                ),
               TextField(
                 key: const Key('editor_date'),
                 controller: _date,
@@ -102,11 +111,17 @@ class _TransactionEditorState extends State<TransactionEditor> {
                     children: [
                       Expanded(
                         flex: 3,
-                        child: TextField(
+                        child: DropdownMenu<String>(
                           key: Key('editor_account_$i'),
-                          controller: row.account,
-                          decoration:
-                              InputDecoration(labelText: '账户 ${i + 1}'),
+                          expandedInsets: EdgeInsets.zero,
+                          hintText: '选择账户',
+                          enabled: widget.accounts.isNotEmpty,
+                          dropdownMenuEntries: [
+                            for (final a in widget.accounts)
+                              DropdownMenuEntry(
+                                  value: a, label: accountDisplay(a)),
+                          ],
+                          onSelected: (v) => row.account = v,
                         ),
                       ),
                       const SizedBox(width: 8),
