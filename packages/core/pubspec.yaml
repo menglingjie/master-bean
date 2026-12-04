@@ -1,0 +1,15 @@
+name: master_bean_core
+description: Beancount-compatible double-entry bookkeeping core (pure Dart).
+version: 1.0.0
+repository: https://github.com/menglingjie/master-bean
+
+environment:
+  sdk: ^3.14.0
+
+# Add regular dependencies here.
+dependencies:
+  # path: ^1.9.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6

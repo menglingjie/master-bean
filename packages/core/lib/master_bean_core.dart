@@ -1,0 +1,12 @@
+/// MasterBean 账本核心：beancount 子集解析、复式校验、无损保存。
+///
+/// 纯 Dart，不依赖 Flutter。兼容范围见 docs/adr/0002-beancount-subset.md。
+library;
+
+export 'src/account.dart';
+export 'src/amount.dart';
+export 'src/decimal.dart';
+export 'src/document.dart';
+export 'src/entries.dart';
+export 'src/formatter.dart';
+export 'src/transaction.dart';

@@ -1,0 +1,79 @@
+import 'package:master_bean_core/master_bean_core.dart';
+import 'package:test/test.dart';
+
+const sample = '''; 示例账本
+option "title" "示例"
+2026-01-01 open Assets:Bank:ICBC CNY
+2026-01-01 open Expenses:Food
+2026-01-01 commodity CNY
+
+2026-01-02 * "午餐"
+  Expenses:Food  35.00 CNY
+  Assets:Bank:ICBC  -35.00 CNY
+
+2026-01-03 balance Assets:Bank:ICBC  9965.00 CNY
+2026-01-04 pad Assets:Bank:ICBC Equity:Opening-Balances
+2026-01-05 close Expenses:Old
+2026-12-31 * "含成本的交易"
+  Assets:Stock  10 AAPL {150.00 USD}
+  Assets:Bank:ICBC
+''';
+
+void main() {
+  group('LedgerDocument.parse', () {
+    final doc = LedgerDocument.parse(sample);
+
+    test('识别各类指令', () {
+      expect(doc.openDirectives.length, 2);
+      expect(doc.openDirectives.first.account, 'Assets:Bank:ICBC');
+      expect(doc.openDirectives.first.currencies, ['CNY']);
+      expect(doc.entries.whereType<CommodityEntry>().length, 1);
+      expect(doc.entries.whereType<BalanceEntry>().single.amount.toString(),
+          '9965.00 CNY');
+      expect(doc.entries.whereType<CloseEntry>().single.account,
+          'Expenses:Old');
+      // option、注释、pad 等保留为 RawEntry
+      expect(doc.entries.whereType<RawEntry>().length, greaterThan(0));
+    });
+
+    test('解析交易与 posting', () {
+      final txns = doc.transactions.toList();
+      expect(txns.length, 2);
+      final t = txns.first;
+      expect(t.txn.date, '2026-01-02');
+      expect(t.txn.narration, '午餐');
+      expect(t.txn.postings, hasLength(2));
+      expect(t.txn.postings.first.account, 'Expenses:Food');
+      expect(t.txn.postings.first.amount!.number.toPlainString(), '35.00');
+      expect(t.hasComplexPostings, isFalse);
+      expect(checkBalance(t.txn).balanced, isTrue);
+    });
+
+    test('含成本 posting 标记为 complex', () {
+      final t = doc.transactions.last;
+      expect(t.hasComplexPostings, isTrue);
+    });
+
+    test('payee 与 narration 分离', () {
+      const text = '2026-01-02 * "麦当劳" "午餐"\n'
+          '  Expenses:Food  35.00 CNY\n'
+          '  Assets:Bank:ICBC  -35.00 CNY\n';
+      final doc = LedgerDocument.parse(text);
+      final txn = doc.transactions.single.txn;
+      expect(txn.payee, '麦当劳');
+      expect(txn.narration, '午餐');
+    });
+
+    test('round-trip 无损', () {
+      expect(doc.toText(), sample);
+    });
+
+    test('CRLF round-trip 无损', () {
+      const text = '2026-01-01 open Assets:Bank\r\n'
+          '2026-01-02 * "午餐"\r\n'
+          '  Expenses:Food  35.00 CNY\r\n';
+      final doc = LedgerDocument.parse(text);
+      expect(doc.toText(), text);
+    });
+  });
+}
