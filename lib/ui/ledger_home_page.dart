@@ -33,8 +33,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _addTransaction() async {
     final txn = await showDialog<Transaction>(
       context: context,
-      builder: (_) => TransactionEditor(
-          accounts: controller.activeAccountNames),
+      builder: (_) => TransactionEditor(accounts: controller.activeAccounts),
     );
     if (txn == null || !mounted) return;
     try {
@@ -44,16 +43,69 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  Future<void> _editTransaction(TransactionEntry entry) async {
+    final txn = await showDialog<Transaction>(
+      context: context,
+      builder: (_) => TransactionEditor(
+          accounts: controller.activeAccounts, initial: entry.txn),
+    );
+    if (txn == null || !mounted) return;
+    try {
+      controller.updateTransaction(entry, txn);
+    } on Object catch (e) {
+      _showError('保存修改失败', e);
+    }
+  }
+
   Future<void> _addAccount() async {
-    final result = await showDialog<(String, String)>(
+    final result = await showDialog<(String, String, String, String?)>(
       context: context,
       builder: (_) => const AddAccountDialog(),
     );
     if (result == null || !mounted) return;
     try {
-      controller.addAccount(result.$1, currencies: [result.$2]);
+      controller.addAccount(
+          date: result.$1,
+          account: result.$2,
+          currencies: [result.$3],
+          name: result.$4);
     } on Object catch (e) {
       _showError('添加账户失败', e);
+    }
+  }
+
+  Future<void> _editAccountName(OpenEntry entry) async {
+    final nameController = TextEditingController(text: entry.name ?? '');
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('备注名称（${entry.account}）'),
+        content: TextField(
+          key: const Key('edit_name_input'),
+          controller: nameController,
+          decoration: const InputDecoration(
+              labelText: '中文别名，留空则删除', hintText: '如 招行信用卡'),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('edit_name_submit'),
+            onPressed: () =>
+                Navigator.pop(context, nameController.text.trim()),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || !mounted) return;
+    try {
+      controller.updateAccountName(entry, name);
+    } on Object catch (e) {
+      _showError('修改备注失败', e);
     }
   }
 
@@ -147,8 +199,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               const VerticalDivider(width: 1),
               Expanded(
                 child: _tab == 0
-                    ? _TransactionList(controller)
-                    : _AccountList(controller, onAdd: _addAccount),
+                    ? _TransactionList(controller, onEdit: _editTransaction)
+                    : _AccountList(controller,
+                        onAdd: _addAccount, onEditName: _editAccountName),
               ),
             ],
           ),
@@ -166,8 +219,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
 class _TransactionList extends StatelessWidget {
   final LedgerController controller;
+  final void Function(TransactionEntry) onEdit;
 
-  const _TransactionList(this.controller);
+  const _TransactionList(this.controller, {required this.onEdit});
 
   @override
   Widget build(BuildContext context) {
@@ -193,6 +247,16 @@ class _TransactionList extends StatelessWidget {
                 title: Text(p.account),
                 trailing: Text(p.amount?.toString() ?? '（留空）'),
               ),
+            if (!e.hasComplexPostings)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  key: Key('edit_txn_${t.date}_$i'),
+                  onPressed: () => onEdit(e),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('编辑'),
+                ),
+              ),
           ],
         );
       },
@@ -203,8 +267,10 @@ class _TransactionList extends StatelessWidget {
 class _AccountList extends StatelessWidget {
   final LedgerController controller;
   final VoidCallback onAdd;
+  final void Function(OpenEntry) onEditName;
 
-  const _AccountList(this.controller, {required this.onAdd});
+  const _AccountList(this.controller,
+      {required this.onAdd, required this.onEditName});
 
   @override
   Widget build(BuildContext context) {
@@ -233,11 +299,24 @@ class _AccountList extends StatelessWidget {
                     final a = accounts[i];
                     final isClosed = closed.contains(a.account);
                     return ListTile(
-                      title: Text(accountDisplay(a.account)),
-                      subtitle: a.currencies.isEmpty
-                          ? null
-                          : Text(a.currencies.join(', ')),
-                      trailing: isClosed ? const Text('已关闭') : null,
+                      title: Text(accountDisplay(a)),
+                      subtitle: Text([
+                        if (a.name != null) a.account,
+                        a.currencies.join(', '),
+                        '开户 ${a.date}',
+                      ].where((s) => s.isNotEmpty).join('  ·  ')),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isClosed) const Text('已关闭'),
+                          IconButton(
+                            key: Key('edit_name_${a.account}'),
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            tooltip: '修改备注名称',
+                            onPressed: () => onEditName(a),
+                          ),
+                        ],
+                      ),
                     );
                   },
                 ),

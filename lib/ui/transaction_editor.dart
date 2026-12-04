@@ -4,11 +4,13 @@ import 'package:master_bean_core/master_bean_core.dart';
 import '../account_templates.dart';
 
 /// 手工记账对话框：日期/payee/摘要 + 动态 posting 行。
-/// 账户从账本已 open 的账户中下拉选择；留空一行金额自动平衡。
+/// 账户从账本已 open 的账户中下拉选择（显示账本内别名）；留空一行金额自动平衡。
+/// 传入 [initial] 时为编辑模式，预填原交易内容。
 class TransactionEditor extends StatefulWidget {
-  final List<String> accounts;
+  final List<OpenEntry> accounts;
+  final Transaction? initial;
 
-  const TransactionEditor({super.key, required this.accounts});
+  const TransactionEditor({super.key, required this.accounts, this.initial});
 
   @override
   State<TransactionEditor> createState() => _TransactionEditorState();
@@ -29,15 +31,31 @@ class _TransactionEditorState extends State<TransactionEditor> {
   final _date = TextEditingController();
   final _payee = TextEditingController();
   final _narration = TextEditingController();
-  final _rows = [_PostingRow(), _PostingRow()];
+  final _rows = <_PostingRow>[];
 
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _date.text = '${now.year.toString().padLeft(4, '0')}-'
-        '${now.month.toString().padLeft(2, '0')}-'
-        '${now.day.toString().padLeft(2, '0')}';
+    final initial = widget.initial;
+    if (initial != null) {
+      _date.text = initial.date;
+      _payee.text = initial.payee ?? '';
+      _narration.text = initial.narration;
+      for (final p in initial.postings) {
+        final row = _PostingRow()..account = p.account;
+        row.amount.text = p.amount?.number.toPlainString() ?? '';
+        row.currency.text = p.amount?.currency ?? 'CNY';
+        _rows.add(row);
+      }
+    } else {
+      final now = DateTime.now();
+      _date.text = '${now.year.toString().padLeft(4, '0')}-'
+          '${now.month.toString().padLeft(2, '0')}-'
+          '${now.day.toString().padLeft(2, '0')}';
+    }
+    while (_rows.length < 2) {
+      _rows.add(_PostingRow());
+    }
   }
 
   @override
@@ -75,7 +93,7 @@ class _TransactionEditorState extends State<TransactionEditor> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('记一笔'),
+      title: Text(widget.initial == null ? '记一笔' : '编辑交易'),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -116,10 +134,11 @@ class _TransactionEditorState extends State<TransactionEditor> {
                           expandedInsets: EdgeInsets.zero,
                           hintText: '选择账户',
                           enabled: widget.accounts.isNotEmpty,
+                          initialSelection: row.account,
                           dropdownMenuEntries: [
                             for (final a in widget.accounts)
                               DropdownMenuEntry(
-                                  value: a, label: accountDisplay(a)),
+                                  value: a.account, label: accountDisplay(a)),
                           ],
                           onSelected: (v) => row.account = v,
                         ),

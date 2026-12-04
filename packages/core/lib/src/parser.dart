@@ -41,11 +41,16 @@ LedgerEntry _parseEntry(List<String> lines) {
       if (tokens.length < 3 || !Account.isValid(tokens[2])) {
         return RawEntry(lines);
       }
+      String? name;
+      for (final line in lines.skip(1)) {
+        final m = RegExp(r'^\s+name:\s*"([^"]*)"').firstMatch(line);
+        if (m != null) name = m[1];
+      }
       return OpenEntry(lines,
           date: date,
           account: tokens[2],
-          currencies:
-              tokens.length > 3 ? tokens[3].split(',') : const []);
+          currencies: tokens.length > 3 ? tokens[3].split(',') : const [],
+          name: name);
     case 'close':
       if (tokens.length < 3) return RawEntry(lines);
       return CloseEntry(lines, date: date, account: tokens[2]);

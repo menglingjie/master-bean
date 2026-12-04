@@ -30,12 +30,13 @@ class LedgerController extends ChangeNotifier {
       {for (final e in doc.entries.whereType<CloseEntry>()) e.account};
 
   /// 记账可选账户：open 且未关闭。
-  List<String> get activeAccountNames => [
+  List<OpenEntry> get activeAccounts => [
         for (final a in accounts)
-          if (!closedAccounts.contains(a.account)) a.account,
+          if (!closedAccounts.contains(a.account)) a,
       ];
 
-  /// 新建账本，默认初始化一套常用账户（现金/银行卡/餐饮等）。
+  /// 新建账本，默认初始化一套常用账户（现金/银行卡/餐饮等），
+  /// 模板中文别名以 name meta 写入账本。
   void newLedger({bool withDefaultAccounts = true}) {
     doc = LedgerDocument.parse('');
     filePath = null;
@@ -43,15 +44,36 @@ class LedgerController extends ChangeNotifier {
     if (withDefaultAccounts) {
       for (final t in defaultAccountTemplates) {
         doc.appendOpen(
-            date: today(), account: t.account, currencies: [t.currency]);
+            date: today(),
+            account: t.account,
+            currencies: [t.currency],
+            name: t.label);
       }
       dirty = true;
     }
     notifyListeners();
   }
 
-  void addAccount(String account, {List<String> currencies = const ['CNY']}) {
-    doc.appendOpen(date: today(), account: account, currencies: currencies);
+  void addAccount({
+    required String date,
+    required String account,
+    List<String> currencies = const ['CNY'],
+    String? name,
+  }) {
+    doc.appendOpen(
+        date: date, account: account, currencies: currencies, name: name);
+    dirty = true;
+    notifyListeners();
+  }
+
+  void updateAccountName(OpenEntry entry, String? name) {
+    doc.updateOpenName(entry, name);
+    dirty = true;
+    notifyListeners();
+  }
+
+  void updateTransaction(TransactionEntry entry, Transaction txn) {
+    doc.replaceTransaction(entry, txn);
     dirty = true;
     notifyListeners();
   }

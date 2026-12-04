@@ -78,6 +78,80 @@ void main() {
       );
     });
 
+    test('appendOpen 支持备注名称 meta 并可解析', () {
+      final doc = LedgerDocument.parse('');
+      doc.appendOpen(
+          date: '2026-01-01',
+          account: 'Liabilities:CreditCard:CMB',
+          currencies: ['CNY'],
+          name: '招行信用卡');
+      expect(doc.toText(),
+          '2026-01-01 open Liabilities:CreditCard:CMB CNY\n'
+          '  name: "招行信用卡"\n');
+      final reparsed = LedgerDocument.parse(doc.toText());
+      expect(reparsed.openDirectives.single.name, '招行信用卡');
+      expect(reparsed.openDirectives.single.date, '2026-01-01');
+    });
+
+    test('updateOpenName 新增/修改/删除别名并保留其他 meta', () {
+      final doc = LedgerDocument.parse('2026-01-01 open Assets:Bank CNY\n'
+          '  note: "工资卡"\n');
+      final entry = doc.openDirectives.single;
+
+      doc.updateOpenName(entry, '银行卡');
+      var open = doc.openDirectives.single;
+      expect(open.name, '银行卡');
+      expect(doc.toText(), contains('  note: "工资卡"'));
+      expect(doc.toText(), contains('  name: "银行卡"'));
+
+      doc.updateOpenName(open, '储蓄卡');
+      open = doc.openDirectives.single;
+      expect(open.name, '储蓄卡');
+      expect(doc.toText(), isNot(contains('银行卡')));
+      // name 行只有一条
+      expect('name:'.allMatches(doc.toText()).length, 1);
+
+      doc.updateOpenName(open, null);
+      expect(doc.openDirectives.single.name, isNull);
+      expect(doc.toText(), isNot(contains('name:')));
+      expect(doc.toText(), contains('  note: "工资卡"'));
+    });
+
+    test('replaceTransaction 原位置编辑且重新校验', () {
+      final doc = LedgerDocument.parse('2026-01-01 open Expenses:Food\n'
+          '\n'
+          '2026-01-02 * "午餐"\n'
+          '  Expenses:Food  35 CNY\n'
+          '  Assets:Bank  -35 CNY\n'
+          '\n'
+          '2026-01-03 * "地铁"\n'
+          '  Expenses:Transport  5 CNY\n'
+          '  Assets:Bank  -5 CNY\n');
+      final target = doc.transactions.first;
+      doc.replaceTransaction(
+          target,
+          Transaction(date: '2026-01-02', narration: '午餐改', postings: [
+            Posting('Expenses:Food', Amount(Decimal.parse('40'), 'CNY')),
+            const Posting('Assets:Bank'),
+          ]));
+      final txns = doc.transactions.toList();
+      expect(txns, hasLength(2));
+      expect(txns.first.txn.narration, '午餐改');
+      expect(txns.first.txn.postings.last.amount.toString(), '-40 CNY');
+      expect(txns.last.txn.narration, '地铁');
+      expect(checkBalance(txns.first.txn).balanced, isTrue);
+      // 编辑不平衡的交易抛错
+      expect(
+        () => doc.replaceTransaction(
+            txns.last,
+            Transaction(date: '2026-01-03', postings: [
+              Posting('Expenses:Food', Amount(Decimal.parse('40'), 'CNY')),
+              Posting('Assets:Bank', Amount(Decimal.parse('-30'), 'CNY')),
+            ])),
+        throwsStateError,
+      );
+    });
+
     test('不平衡且无法补全时抛 StateError', () {
       final doc = LedgerDocument.parse('');
       expect(

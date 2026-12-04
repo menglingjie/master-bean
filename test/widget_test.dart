@@ -84,12 +84,90 @@ void main() {
     await tester.tap(find.byKey(const Key('account_submit')));
     await tester.pumpAndSettle();
 
-    expect(controller.activeAccountNames, contains('Expenses:Books'));
+    expect(controller.activeAccounts.map((a) => a.account),
+        contains('Expenses:Books'));
     // 新账户在列表末尾，需滚动使其被 ListView 构建
     await tester.fling(find.byType(ListView), const Offset(0, -800), 2000);
     await tester.pumpAndSettle();
     expect(find.text('Expenses:Books'), findsOneWidget);
     // 账本中包含对应 open 指令
     expect(controller.doc.toText(), contains('open Expenses:Books CNY'));
+  });
+
+  testWidgets('添加账户可指定开户日期与中文备注名称', (tester) async {
+    final controller = LedgerController();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add_account')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('account_custom')),
+        'Liabilities:CreditCard:CMB');
+    await tester.enterText(
+        find.byKey(const Key('account_name')), '招行信用卡');
+    await tester.enterText(
+        find.byKey(const Key('account_date')), '2024-05-01');
+    await tester.tap(find.byKey(const Key('account_submit')));
+    await tester.pumpAndSettle();
+
+    final open = controller.accounts.single;
+    expect(open.account, 'Liabilities:CreditCard:CMB');
+    expect(open.date, '2024-05-01');
+    expect(open.name, '招行信用卡');
+    expect(controller.doc.toText(),
+        contains('2024-05-01 open Liabilities:CreditCard:CMB CNY'));
+    expect(controller.doc.toText(), contains('name: "招行信用卡"'));
+    expect(find.text('招行信用卡（Liabilities:CreditCard:CMB）'), findsOneWidget);
+  });
+
+  testWidgets('编辑交易：预填并保存修改', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    // 先记一笔
+    await tester.tap(find.byKey(const Key('add_txn')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('editor_narration')), '午餐');
+    await tester.tap(find.byKey(const Key('editor_account_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('editor_amount_0')), '35');
+    await tester.tap(find.byKey(const Key('editor_account_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('银行卡（Assets:Bank）').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+    expect(controller.doc.transactions, hasLength(1));
+
+    // 展开交易并点击编辑
+    await tester.tap(find.text('午餐'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextButton).last);
+    await tester.pumpAndSettle();
+
+    // 编辑器预填原内容
+    expect(find.text('编辑交易'), findsOneWidget);
+    final narration = tester.widget<TextField>(
+        find.byKey(const Key('editor_narration')));
+    expect(narration.controller!.text, '午餐');
+
+    // 修改金额与摘要；第二行金额清空以重新自动平衡
+    await tester.enterText(find.byKey(const Key('editor_narration')), '午餐改');
+    await tester.enterText(find.byKey(const Key('editor_amount_0')), '40');
+    await tester.enterText(find.byKey(const Key('editor_amount_1')), '');
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(controller.doc.transactions, hasLength(1));
+    final txn = controller.doc.transactions.single.txn;
+    expect(txn.narration, '午餐改');
+    expect(txn.postings.first.amount!.number.toPlainString(), '40');
+    expect(txn.postings.last.amount.toString(), '-40 CNY');
+    expect(checkBalance(txn).balanced, isTrue);
+    expect(find.text('午餐改'), findsOneWidget);
   });
 }

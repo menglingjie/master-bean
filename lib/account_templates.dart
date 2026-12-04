@@ -1,11 +1,14 @@
-/// 常用账户模板：中文标签 ↔ beancount 账户名。
+import 'package:master_bean_core/master_bean_core.dart';
+
+/// 常用账户模板：仅用于新建账本初始化与"添加账户"对话框。
+/// 别名（label）会以 `name` meta 写入账本 open 指令，之后完全以账本为准，
+/// 用户可在账户页修改，不依赖本模板。
 class AccountTemplate {
   final String account;
   final String label;
   final String currency;
 
-  const AccountTemplate(this.account, this.label,
-      {this.currency = 'CNY'});
+  const AccountTemplate(this.account, this.label, {this.currency = 'CNY'});
 }
 
 const defaultAccountTemplates = [
@@ -21,16 +24,10 @@ const defaultAccountTemplates = [
   AccountTemplate('Equity:Opening-Balances', '期初余额'),
 ];
 
-/// 账户的中文标签，无模板对应时返回 null。
-String? accountLabel(String account) {
-  for (final t in defaultAccountTemplates) {
-    if (t.account == account) return t.label;
-  }
-  return null;
-}
-
-/// 下拉显示文本：`餐饮（Expenses:Food）`，无标签时仅账户名。
-String accountDisplay(String account) {
-  final label = accountLabel(account);
-  return label == null ? account : '$label（$account）';
+/// 下拉/列表显示文本：有别名显示 `别名（账户名）`，否则仅账户名。
+String accountDisplay(OpenEntry entry) {
+  final name = entry.name;
+  return name == null || name.isEmpty
+      ? entry.account
+      : '$name（${entry.account}）';
 }

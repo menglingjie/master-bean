@@ -19,6 +19,14 @@ class MasterBeanApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
+        // 不打包字体文件：中文直接使用各平台系统字体（雅黑/苹方/Noto CJK）
+        fontFamilyFallback: const [
+          'Microsoft YaHei',
+          'PingFang SC',
+          'Noto Sans CJK SC',
+          'Source Han Sans SC',
+          'WenQuanYi Micro Hei',
+        ],
       ),
       home: LedgerHomePage(controller: controller),
     );

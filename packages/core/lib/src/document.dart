@@ -30,6 +30,20 @@ final class LedgerDocument {
   /// 追加交易：校验账户与日期，必要时自动补全空 posting；
   /// 不平衡且无法补全时抛 [StateError]，非法输入抛 [ArgumentError]。
   void appendTransaction(Transaction txn) {
+    final t = _prepare(txn);
+    _append(TransactionEntry(formatTransaction(t), txn: t));
+  }
+
+  /// 替换已有交易（编辑），原位置不变，其他条目不受影响。
+  void replaceTransaction(TransactionEntry entry, Transaction txn) {
+    final index = entries.indexOf(entry);
+    if (index < 0) throw StateError('交易条目不存在');
+    final t = _prepare(txn);
+    entries[index] = TransactionEntry(formatTransaction(t), txn: t);
+  }
+
+  /// 校验账户与日期，必要时自动补全空 posting，返回可入账的交易。
+  Transaction _prepare(Transaction txn) {
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(txn.date)) {
       throw ArgumentError('非法日期: ${txn.date}');
     }
@@ -45,14 +59,16 @@ final class LedgerDocument {
         throw StateError('交易未平衡，无法入账');
       }
     }
-    _append(TransactionEntry(formatTransaction(t), txn: t));
+    return t;
   }
 
   /// 追加 open 账户指令；账户重复或非法时抛异常。
+  /// [name] 为账户备注名称（中文别名），以 `name` meta 行写入，beancount 兼容。
   void appendOpen({
     required String date,
     required String account,
     List<String> currencies = const [],
+    String? name,
   }) {
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
       throw ArgumentError('非法日期: $date');
@@ -70,8 +86,36 @@ final class LedgerDocument {
     }
     final line = '$date open $account'
         '${currencies.isEmpty ? '' : ' ${currencies.join(',')}'}';
-    _append(OpenEntry([line],
-        date: date, account: account, currencies: currencies));
+    _append(OpenEntry(
+        [line, if (name != null && name.isNotEmpty) '  name: "$name"'],
+        date: date,
+        account: account,
+        currencies: currencies,
+        name: name));
+  }
+
+  /// 更新账户备注名称：替换/新增/删除 `name` meta 行，其他行原样保留。
+  /// [name] 为 null 或空字符串时删除别名。
+  void updateOpenName(OpenEntry entry, String? name) {
+    final index = entries.indexOf(entry);
+    if (index < 0) throw StateError('账户条目不存在');
+    final effective = (name == null || name.isEmpty) ? null : name;
+    final lines = <String>[entry.rawLines.first];
+    var replaced = false;
+    for (final line in entry.rawLines.skip(1)) {
+      if (RegExp(r'^\s+name:\s*').hasMatch(line)) {
+        replaced = true;
+        if (effective != null) lines.add('  name: "$effective"');
+      } else {
+        lines.add(line);
+      }
+    }
+    if (!replaced && effective != null) lines.add('  name: "$effective"');
+    entries[index] = OpenEntry(lines,
+        date: entry.date,
+        account: entry.account,
+        currencies: entry.currencies,
+        name: effective);
   }
 
   void _append(LedgerEntry entry) {

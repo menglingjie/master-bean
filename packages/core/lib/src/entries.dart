@@ -16,8 +16,15 @@ final class OpenEntry extends LedgerEntry {
   final String date;
   final String account;
   final List<String> currencies;
+
+  /// 账户备注名称（中文别名），来自 open 的 `name: "..."` meta 行。
+  final String? name;
+
   const OpenEntry(super.rawLines,
-      {required this.date, required this.account, this.currencies = const []});
+      {required this.date,
+      required this.account,
+      this.currencies = const [],
+      this.name});
 }
 
 final class CloseEntry extends LedgerEntry {
