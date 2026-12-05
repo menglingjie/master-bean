@@ -21,7 +21,9 @@
 
 ## 发布
 
-- 版本 0.3.0+8，tag v0.3.0；CI 含首个 Android 构建（结果待补）
+- 版本 0.3.0+8，tag v0.3.0；CI run 47531740083 成功（含首次 Android 构建，一次通过）
+- Release 8 个产物：三端 GUI + Android APK（16.8MB）+ 三端 CLI + SHA256SUMS
+- 下载页：https://github.com/menglingjie/master-bean/releases/tag/v0.3.0
 
 ## 遗留
 
