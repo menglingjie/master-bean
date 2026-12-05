@@ -72,6 +72,12 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void deleteTransaction(TransactionEntry entry) {
+    doc.deleteTransaction(entry);
+    dirty = true;
+    notifyListeners();
+  }
+
   void updateTransaction(TransactionEntry entry, Transaction txn) {
     doc.replaceTransaction(entry, txn);
     dirty = true;

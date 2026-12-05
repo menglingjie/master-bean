@@ -92,6 +92,36 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  Future<void> _deleteTransaction(TransactionEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除交易'),
+        content: Text(
+            '确定删除「${entry.txn.narration.isEmpty ? entry.txn.date : entry.txn.narration}」吗？此操作保存后不可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('delete_txn_confirm'),
+            style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      controller.deleteTransaction(entry);
+    } on Object catch (e) {
+      _showError('删除失败', e);
+    }
+  }
+
   Future<void> _addAccount() async {
     final result = await showDialog<(String, String, String, String?)>(
       context: context,
@@ -240,7 +270,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               const VerticalDivider(width: 1),
               Expanded(
                 child: _tab == 0
-                    ? _TransactionList(controller, onEdit: _editTransaction)
+                    ? _TransactionList(controller,
+                        onEdit: _editTransaction, onDelete: _deleteTransaction)
                     : _AccountList(controller,
                         onAdd: _addAccount, onEditName: _editAccountName),
               ),
@@ -275,8 +306,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 class _TransactionList extends StatelessWidget {
   final LedgerController controller;
   final void Function(TransactionEntry) onEdit;
+  final void Function(TransactionEntry) onDelete;
 
-  const _TransactionList(this.controller, {required this.onEdit});
+  const _TransactionList(this.controller,
+      {required this.onEdit, required this.onDelete});
 
   @override
   Widget build(BuildContext context) {
@@ -302,16 +335,30 @@ class _TransactionList extends StatelessWidget {
                 title: Text(p.account),
                 trailing: Text(p.amount?.toString() ?? '（留空）'),
               ),
-            if (!e.hasComplexPostings)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: Key('edit_txn_${t.date}_$i'),
-                  onPressed: () => onEdit(e),
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('编辑'),
-                ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!e.hasComplexPostings)
+                    TextButton.icon(
+                      key: Key('edit_txn_${t.date}_$i'),
+                      onPressed: () => onEdit(e),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('编辑'),
+                    ),
+                  TextButton.icon(
+                    key: Key('delete_txn_${t.date}_$i'),
+                    onPressed: () => onDelete(e),
+                    icon: Icon(Icons.delete_outline,
+                        size: 18, color: Theme.of(context).colorScheme.error),
+                    label: Text('删除',
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error)),
+                  ),
+                ],
               ),
+            ),
           ],
         );
       },

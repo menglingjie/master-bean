@@ -34,6 +34,12 @@ final class LedgerDocument {
     _append(TransactionEntry(formatTransaction(t), txn: t));
   }
 
+  /// 删除已有交易，其他条目不受影响。
+  void deleteTransaction(TransactionEntry entry) {
+    final removed = entries.remove(entry);
+    if (!removed) throw StateError('交易条目不存在');
+  }
+
   /// 替换已有交易（编辑），原位置不变，其他条目不受影响。
   void replaceTransaction(TransactionEntry entry, Transaction txn) {
     final index = entries.indexOf(entry);

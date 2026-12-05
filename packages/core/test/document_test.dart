@@ -152,6 +152,29 @@ void main() {
       );
     });
 
+    test('deleteTransaction 删除指定交易且不影响其他内容', () {
+      final doc = LedgerDocument.parse('2026-01-01 open Expenses:Food\n'
+          '\n'
+          '2026-01-02 * "午餐"\n'
+          '  Expenses:Food  35 CNY\n'
+          '  Assets:Bank  -35 CNY\n'
+          '\n'
+          '2026-01-03 * "地铁"\n'
+          '  Expenses:Transport  5 CNY\n'
+          '  Assets:Bank  -5 CNY\n');
+      doc.deleteTransaction(doc.transactions.first);
+      expect(doc.transactions, hasLength(1));
+      expect(doc.transactions.single.txn.narration, '地铁');
+      expect(doc.toText(), isNot(contains('午餐')));
+      expect(doc.toText(), contains('2026-01-01 open Expenses:Food'));
+      // 删除后重新解析正常
+      expect(LedgerDocument.parse(doc.toText()).transactions, hasLength(1));
+      // 再次删除同一条目（已不存在）抛错
+      final gone = doc.transactions.single;
+      doc.deleteTransaction(gone);
+      expect(() => doc.deleteTransaction(gone), throwsStateError);
+    });
+
     test('不平衡且无法补全时抛 StateError', () {
       final doc = LedgerDocument.parse('');
       expect(

@@ -146,7 +146,7 @@ void main() {
     // 展开交易并点击编辑
     await tester.tap(find.text('午餐'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(TextButton).last);
+    await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
 
     // 编辑器预填原内容
@@ -169,6 +169,35 @@ void main() {
     expect(txn.postings.last.amount.toString(), '-40 CNY');
     expect(checkBalance(txn).balanced, isTrue);
     expect(find.text('午餐改'), findsOneWidget);
+  });
+
+  testWidgets('删除交易：确认后从账本移除', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35 CNY\n'
+        '  Assets:Bank  -35 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    expect(find.text('午餐'), findsOneWidget);
+
+    await tester.tap(find.text('午餐'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    // 确认对话框
+    expect(find.text('删除交易'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('delete_txn_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(controller.doc.transactions, isEmpty);
+    expect(controller.dirty, isTrue);
+    expect(find.text('午餐'), findsNothing);
+    expect(find.text('还没有交易，点击右下角"记账"开始'), findsOneWidget);
   });
 
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
