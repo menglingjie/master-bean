@@ -66,7 +66,7 @@ void main() {
         expect(checkBalance(t.txn).balanced, isTrue);
       }
       expect(doc.transactions.last.txn.postings.last.amount.toString(),
-          '-5.5 CNY');
+          '-5.50 CNY');
 
       (code, out) = await run(['check', file]);
       expect(code, 0);
@@ -76,7 +76,7 @@ void main() {
     test('不平衡账本 check 返回 1', () async {
       final file = path('bad.bean');
       File(file).writeAsStringSync('2026-12-04 * "坏交易"\n'
-          '  Expenses:Food  35 CNY\n'
+          '  Expenses:Food  35.00 CNY\n'
           '  Assets:Bank:ICBC  -30 CNY\n');
       final (code, out) = await run(['check', file]);
       expect(code, 1);
@@ -136,7 +136,7 @@ void main() {
           '2026-01-01 open Expenses:Old\n'
           '2026-06-01 close Expenses:Old\n'
           '2026-12-04 * "午餐"\n'
-          '  Expenses:Food  35 CNY\n'
+          '  Expenses:Food  35.00 CNY\n'
           '  Assets:Bank:ICBC  -35 CNY\n');
       var (code, out) = await run(['accounts', file]);
       expect(code, 0);
@@ -146,7 +146,7 @@ void main() {
       (code, out) = await run(['txns', file]);
       expect(code, 0);
       expect(out, contains('午餐'));
-      expect(out, contains('Expenses:Food  35 CNY'));
+      expect(out, contains('Expenses:Food  35.00 CNY'));
     });
   });
 }

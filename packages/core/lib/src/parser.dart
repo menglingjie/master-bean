@@ -30,6 +30,9 @@ List<LedgerEntry> parseEntries(List<String> lines) {
   return [for (final g in groups) _parseEntry(g)];
 }
 
+/// 重新解析单个条目（rawLines 被外部修改后同步结构化数据）。
+LedgerEntry parseSingleEntry(List<String> rawLines) => _parseEntry(rawLines);
+
 LedgerEntry _parseEntry(List<String> lines) {
   final first = lines.first;
   if (!_dateLine.hasMatch(first)) return RawEntry(lines);

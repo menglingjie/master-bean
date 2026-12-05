@@ -42,7 +42,7 @@ class ReportPage extends StatelessWidget {
 String _fmt(Map<String, Decimal> amounts) {
   if (amounts.isEmpty) return '0';
   return amounts.entries
-      .map((e) => '${e.value.toPlainString()} ${e.key}')
+      .map((e) => '${e.value.toPlainString(minScale: 2)} ${e.key}')
       .join('\n');
 }
 
@@ -187,7 +187,7 @@ class _TrialBalance extends StatelessWidget {
         for (final e in report.trialResiduals.entries)
           ListTile(
             title: Text('${e.key} 总差额'),
-            trailing: Text(e.value.toPlainString()),
+            trailing: Text(e.value.toPlainString(minScale: 2)),
           ),
         if (report.trialResiduals.isEmpty)
           const ListTile(title: Text('暂无交易')),

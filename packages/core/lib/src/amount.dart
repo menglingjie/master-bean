@@ -11,6 +11,7 @@ final class Amount {
 
   static bool isValidCurrency(String code) => _currency.hasMatch(code);
 
+  /// 显示与序列化统一至少两位小数（财务惯例）。
   @override
-  String toString() => '${number.toPlainString()} $currency';
+  String toString() => '${number.toPlainString(minScale: 2)} $currency';
 }

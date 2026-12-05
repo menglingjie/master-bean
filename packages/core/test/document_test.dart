@@ -19,8 +19,8 @@ void main() {
           '2026-01-01 open Expenses:Food\n2026-01-01 open Assets:Bank\n'
           '\n'
           '2026-01-02 * "公司楼下" "午餐"\n'
-          '  Expenses:Food  35 CNY\n'
-          '  Assets:Bank  -35 CNY\n');
+          '  Expenses:Food  35.00 CNY\n'
+          '  Assets:Bank  -35.00 CNY\n');
       // 追加后重新解析仍平衡
       final reparsed = LedgerDocument.parse(doc.toText());
       expect(checkBalance(reparsed.transactions.single.txn).balanced, isTrue);
@@ -40,12 +40,12 @@ void main() {
       }
       expect(doc.toText(),
           '2026-01-02 * "午餐0"\n'
-          '  Expenses:Food  35 CNY\n'
-          '  Assets:Bank  -35 CNY\n'
+          '  Expenses:Food  35.00 CNY\n'
+          '  Assets:Bank  -35.00 CNY\n'
           '\n'
           '2026-01-03 * "午餐1"\n'
-          '  Expenses:Food  35 CNY\n'
-          '  Assets:Bank  -35 CNY\n');
+          '  Expenses:Food  35.00 CNY\n'
+          '  Assets:Bank  -35.00 CNY\n');
       final reparsed = LedgerDocument.parse(doc.toText());
       expect(reparsed.transactions, hasLength(2));
       for (final t in reparsed.transactions) {
@@ -121,12 +121,12 @@ void main() {
       final doc = LedgerDocument.parse('2026-01-01 open Expenses:Food\n'
           '\n'
           '2026-01-02 * "午餐"\n'
-          '  Expenses:Food  35 CNY\n'
-          '  Assets:Bank  -35 CNY\n'
+          '  Expenses:Food  35.00 CNY\n'
+          '  Assets:Bank  -35.00 CNY\n'
           '\n'
           '2026-01-03 * "地铁"\n'
-          '  Expenses:Transport  5 CNY\n'
-          '  Assets:Bank  -5 CNY\n');
+          '  Expenses:Transport  5.00 CNY\n'
+          '  Assets:Bank  -5.00 CNY\n');
       final target = doc.transactions.first;
       doc.replaceTransaction(
           target,
@@ -137,7 +137,7 @@ void main() {
       final txns = doc.transactions.toList();
       expect(txns, hasLength(2));
       expect(txns.first.txn.narration, '午餐改');
-      expect(txns.first.txn.postings.last.amount.toString(), '-40 CNY');
+      expect(txns.first.txn.postings.last.amount.toString(), '-40.00 CNY');
       expect(txns.last.txn.narration, '地铁');
       expect(checkBalance(txns.first.txn).balanced, isTrue);
       // 编辑不平衡的交易抛错
@@ -156,12 +156,12 @@ void main() {
       final doc = LedgerDocument.parse('2026-01-01 open Expenses:Food\n'
           '\n'
           '2026-01-02 * "午餐"\n'
-          '  Expenses:Food  35 CNY\n'
-          '  Assets:Bank  -35 CNY\n'
+          '  Expenses:Food  35.00 CNY\n'
+          '  Assets:Bank  -35.00 CNY\n'
           '\n'
           '2026-01-03 * "地铁"\n'
-          '  Expenses:Transport  5 CNY\n'
-          '  Assets:Bank  -5 CNY\n');
+          '  Expenses:Transport  5.00 CNY\n'
+          '  Assets:Bank  -5.00 CNY\n');
       doc.deleteTransaction(doc.transactions.first);
       expect(doc.transactions, hasLength(1));
       expect(doc.transactions.single.txn.narration, '地铁');
@@ -173,6 +173,48 @@ void main() {
       final gone = doc.transactions.single;
       doc.deleteTransaction(gone);
       expect(() => doc.deleteTransaction(gone), throwsStateError);
+    });
+
+    test('appendClose 关闭账户并防止重复', () {
+      final doc = LedgerDocument.parse('2026-01-01 open Assets:Bank CNY\n');
+      doc.appendClose(date: '2026-12-05', account: 'Assets:Bank');
+      expect(doc.toText(), contains('2026-12-05 close Assets:Bank'));
+      expect(doc.entries.whereType<CloseEntry>(), hasLength(1));
+      expect(() => doc.appendClose(date: '2026-12-05', account: 'Assets:Bank'),
+          throwsStateError);
+      expect(() => doc.appendClose(date: '2026-12-05', account: 'Assets:None'),
+          throwsStateError);
+    });
+
+    test('editAccount 修改日期货币别名与账户名级联', () {
+      final doc = LedgerDocument.parse('2026-01-01 open Assets:Bank CNY\n'
+          '  name: "银行卡"\n'
+          '2026-01-01 open Assets:Bank:ICBC CNY\n'
+          '2026-01-02 * "午餐"\n'
+          '  Expenses:Food  35.00 CNY\n'
+          '  Assets:Bank  -35.00 CNY\n'
+          '2026-01-03 balance Assets:Bank  9965 CNY\n');
+      final entry = doc.openDirectives.first;
+      doc.editAccount(entry,
+          date: '2025-06-01',
+          account: 'Assets:Bank:CMB',
+          currencies: ['CNY', 'USD'],
+          name: '招行储蓄卡');
+
+      final open = doc.openDirectives.first;
+      expect(open.date, '2025-06-01');
+      expect(open.account, 'Assets:Bank:CMB');
+      expect(open.currencies, ['CNY', 'USD']);
+      expect(open.name, '招行储蓄卡');
+      // 级联：posting 与 balance 中的账户名更新，且不影响 Assets:Bank:ICBC
+      expect(doc.transactions.single.txn.postings.last.account,
+          'Assets:Bank:CMB');
+      expect(doc.toText(), contains('balance Assets:Bank:CMB'));
+      expect(doc.toText(), contains('open Assets:Bank:ICBC CNY'));
+      expect(doc.toText(), isNot(contains('Assets:Bank  -35')));
+      // 重命名后重新解析一致
+      final reparsed = LedgerDocument.parse(doc.toText());
+      expect(reparsed.openDirectives.length, 2);
     });
 
     test('不平衡且无法补全时抛 StateError', () {

@@ -63,12 +63,19 @@ final class Decimal implements Comparable<Decimal> {
   }
 
   /// 普通十进制表示，保留自身 scale（如 35.00）。
-  String toPlainString() {
+  /// [minScale] 指定最小小数位，不足补零（如 minScale: 2 时 35 → 35.00）。
+  String toPlainString({int minScale = 0}) {
     final neg = unscaled.isNegative;
-    final abs = unscaled.abs().toString().padLeft(scale + 1, '0');
-    if (scale == 0) return '${neg ? '-' : ''}$abs';
-    final intPart = abs.substring(0, abs.length - scale);
-    final frac = abs.substring(abs.length - scale);
+    var digits = unscaled.abs().toString();
+    var effectiveScale = scale;
+    if (effectiveScale < minScale) {
+      digits = digits + '0' * (minScale - effectiveScale);
+      effectiveScale = minScale;
+    }
+    final abs = digits.padLeft(effectiveScale + 1, '0');
+    if (effectiveScale == 0) return '${neg ? '-' : ''}$abs';
+    final intPart = abs.substring(0, abs.length - effectiveScale);
+    final frac = abs.substring(abs.length - effectiveScale);
     return '${neg ? '-' : ''}$intPart.$frac';
   }
 

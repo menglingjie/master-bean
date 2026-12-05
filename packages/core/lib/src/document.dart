@@ -124,6 +124,86 @@ final class LedgerDocument {
         name: effective);
   }
 
+  /// 追加 close 指令；账户未 open 或已关闭时抛异常。
+  void appendClose({required String date, required String account}) {
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+      throw ArgumentError('非法日期: $date');
+    }
+    if (!openDirectives.any((e) => e.account == account)) {
+      throw StateError('账户未 open: $account');
+    }
+    if (entries.whereType<CloseEntry>().any((e) => e.account == account)) {
+      throw StateError('账户已关闭: $account');
+    }
+    _append(CloseEntry(['$date close $account'], date: date, account: account));
+  }
+
+  /// 编辑账户：开户日期/货币/别名，以及账户名（级联更新所有历史引用）。
+  /// 参数为 null 表示该项不变；[name] 传空字符串表示删除别名。
+  void editAccount(
+    OpenEntry entry, {
+    String? date,
+    String? account,
+    List<String>? currencies,
+    String? name,
+  }) {
+    final index = entries.indexOf(entry);
+    if (index < 0) throw StateError('账户条目不存在');
+    final oldAccount = entry.account;
+    final newAccount = account ?? oldAccount;
+    final newDate = date ?? entry.date;
+    final newCurrencies = currencies ?? entry.currencies;
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(newDate)) {
+      throw ArgumentError('非法日期: $newDate');
+    }
+    if (!Account.isValid(newAccount)) {
+      throw ArgumentError('非法账户: $newAccount');
+    }
+    for (final c in newCurrencies) {
+      if (!Amount.isValidCurrency(c)) {
+        throw ArgumentError('非法货币: $c');
+      }
+    }
+    if (newAccount != oldAccount &&
+        openDirectives.any((e) => e.account == newAccount)) {
+      throw StateError('目标账户已存在: $newAccount');
+    }
+    final firstLine = '$newDate open $newAccount'
+        '${newCurrencies.isEmpty ? '' : ' ${newCurrencies.join(',')}'}';
+    entries[index] = OpenEntry(
+        [firstLine, ...entry.rawLines.skip(1)],
+        date: newDate,
+        account: newAccount,
+        currencies: newCurrencies,
+        name: entry.name);
+    if (name != null) {
+      updateOpenName(entries[index] as OpenEntry, name);
+    }
+    if (newAccount != oldAccount) {
+      renameAccount(oldAccount, newAccount);
+    }
+  }
+
+  /// 级联重命名账户：open/close/balance/交易 posting 中的完整账户名 token
+  /// 全部替换并重新解析（不会误伤更长账户名的前缀匹配）。
+  void renameAccount(String oldAccount, String newAccount) {
+    if (!Account.isValid(newAccount)) {
+      throw ArgumentError('非法账户: $newAccount');
+    }
+    for (var i = 0; i < entries.length; i++) {
+      final e = entries[i];
+      final newLines = [
+        for (final line in e.rawLines)
+          line.replaceAllMapped(
+            RegExp('(?<![A-Za-z0-9:-])${RegExp.escape(oldAccount)}'
+                '(?![A-Za-z0-9:-])'),
+            (_) => newAccount,
+          ),
+      ];
+      entries[i] = parseSingleEntry(newLines);
+    }
+  }
+
   void _append(LedgerEntry entry) {
     // 空白文档（只有空行）视为空文档，避免追加后开头多余换行。
     if (entries.every((e) => e.rawLines.every((l) => l.trim().isEmpty))) {

@@ -8,6 +8,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 import '../account_templates.dart';
 import '../ledger_controller.dart';
 import 'add_account_dialog.dart';
+import 'edit_account_dialog.dart';
 import 'llm_entry_dialog.dart';
 import 'report_page.dart';
 import 'settings_dialog.dart';
@@ -25,6 +26,8 @@ class LedgerHomePage extends StatefulWidget {
 
 class _LedgerHomePageState extends State<LedgerHomePage> {
   int _tab = 0;
+  String? _month;
+  String _query = '';
 
   LedgerController get controller => widget.controller;
 
@@ -140,38 +143,56 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
-  Future<void> _editAccountName(OpenEntry entry) async {
-    final nameController = TextEditingController(text: entry.name ?? '');
-    final name = await showDialog<String>(
+  Future<void> _editAccount(OpenEntry entry) async {
+    final result = await showDialog<(String, String, String, String)>(
+      context: context,
+      builder: (_) => EditAccountDialog(entry: entry),
+    );
+    if (result == null || !mounted) return;
+    try {
+      controller.editAccount(
+        entry,
+        account: result.$1 == entry.account ? null : result.$1,
+        date: result.$2 == entry.date ? null : result.$2,
+        currencies: result.$3 == entry.currencies.join(',')
+            ? null
+            : result.$3
+                .split(',')
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty)
+                .toList(),
+        name: result.$4 == (entry.name ?? '') ? null : result.$4,
+      );
+    } on Object catch (e) {
+      _showError('编辑账户失败', e);
+    }
+  }
+
+  Future<void> _closeAccount(OpenEntry entry) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('备注名称（${entry.account}）'),
-        content: TextField(
-          key: const Key('edit_name_input'),
-          controller: nameController,
-          decoration: const InputDecoration(
-              labelText: '中文别名，留空则删除', hintText: '如 招行信用卡'),
-          autofocus: true,
-        ),
+        title: const Text('关闭账户'),
+        content: Text('确定关闭「${entry.name ?? entry.account}」吗？'
+            '关闭后不会再出现在记账账户列表中（历史交易保留）。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
           FilledButton(
-            key: const Key('edit_name_submit'),
-            onPressed: () =>
-                Navigator.pop(context, nameController.text.trim()),
-            child: const Text('确定'),
+            key: const Key('close_account_confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('关闭'),
           ),
         ],
       ),
     );
-    if (name == null || !mounted) return;
+    if (confirmed != true || !mounted) return;
     try {
-      controller.updateAccountName(entry, name);
+      controller.closeAccount(entry);
     } on Object catch (e) {
-      _showError('修改备注失败', e);
+      _showError('关闭账户失败', e);
     }
   }
 
@@ -282,10 +303,25 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               const VerticalDivider(width: 1),
               Expanded(
                 child: switch (_tab) {
-                  0 => _TransactionList(controller,
-                      onEdit: _editTransaction, onDelete: _deleteTransaction),
+                  0 => Column(children: [
+                      _TransactionFilter(
+                        months: controller.txnMonths,
+                        month: _month,
+                        onMonthChanged: (m) => setState(() => _month = m),
+                        onQueryChanged: (q) => setState(() => _query = q),
+                      ),
+                      Expanded(
+                        child: _TransactionList(controller,
+                            month: _month,
+                            query: _query,
+                            onEdit: _editTransaction,
+                            onDelete: _deleteTransaction),
+                      ),
+                    ]),
                   1 => _AccountList(controller,
-                      onAdd: _addAccount, onEditName: _editAccountName),
+                      onAdd: _addAccount,
+                      onEdit: _editAccount,
+                      onClose: _closeAccount),
                   _ => ReportPage(controller: controller),
                 },
               ),
@@ -317,19 +353,89 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 }
 
+/// 交易筛选栏：月份下拉 + 关键词搜索。
+class _TransactionFilter extends StatelessWidget {
+  final List<String> months;
+  final String? month;
+  final ValueChanged<String?> onMonthChanged;
+  final ValueChanged<String> onQueryChanged;
+
+  const _TransactionFilter({
+    required this.months,
+    required this.month,
+    required this.onMonthChanged,
+    required this.onQueryChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 170,
+            child: DropdownMenu<String?>(
+              key: const Key('txn_month_filter'),
+              expandedInsets: EdgeInsets.zero,
+              initialSelection: month,
+              dropdownMenuEntries: [
+                const DropdownMenuEntry<String?>(value: null, label: '全部月份'),
+                for (final m in months)
+                  DropdownMenuEntry<String?>(value: m, label: m),
+              ],
+              onSelected: onMonthChanged,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              key: const Key('txn_search'),
+              decoration: const InputDecoration(
+                hintText: '搜索摘要 / 收款方 / 账户',
+                prefixIcon: Icon(Icons.search),
+                isDense: true,
+              ),
+              onChanged: (q) => onQueryChanged(q.trim()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _TransactionList extends StatelessWidget {
   final LedgerController controller;
+  final String? month;
+  final String query;
   final void Function(TransactionEntry) onEdit;
   final void Function(TransactionEntry) onDelete;
 
   const _TransactionList(this.controller,
-      {required this.onEdit, required this.onDelete});
+      {required this.month,
+      required this.query,
+      required this.onEdit,
+      required this.onDelete});
 
   @override
   Widget build(BuildContext context) {
-    final txns = controller.transactions;
+    final txns = controller.transactions.where((e) {
+      final t = e.txn;
+      if (month != null && !t.date.startsWith(month!)) return false;
+      if (query.isNotEmpty) {
+        final hay =
+            '${t.narration} ${t.payee ?? ''} ${t.postings.map((p) => p.account).join(' ')}'
+                .toLowerCase();
+        if (!hay.contains(query.toLowerCase())) return false;
+      }
+      return true;
+    }).toList();
     if (txns.isEmpty) {
-      return const Center(child: Text('还没有交易，点击右下角"记账"开始'));
+      return Center(
+          child: Text(month != null || query.isNotEmpty
+              ? '没有符合筛选条件的交易'
+              : '还没有交易，点击右下角"记账"开始'));
     }
     return ListView.builder(
       itemCount: txns.length,
@@ -383,10 +489,11 @@ class _TransactionList extends StatelessWidget {
 class _AccountList extends StatelessWidget {
   final LedgerController controller;
   final VoidCallback onAdd;
-  final void Function(OpenEntry) onEditName;
+  final void Function(OpenEntry) onEdit;
+  final void Function(OpenEntry) onClose;
 
   const _AccountList(this.controller,
-      {required this.onAdd, required this.onEditName});
+      {required this.onAdd, required this.onEdit, required this.onClose});
 
   @override
   Widget build(BuildContext context) {
@@ -426,11 +533,18 @@ class _AccountList extends StatelessWidget {
                         children: [
                           if (isClosed) const Text('已关闭'),
                           IconButton(
-                            key: Key('edit_name_${a.account}'),
+                            key: Key('edit_account_${a.account}'),
                             icon: const Icon(Icons.edit_outlined, size: 18),
-                            tooltip: '修改备注名称',
-                            onPressed: () => onEditName(a),
+                            tooltip: '编辑账户',
+                            onPressed: () => onEdit(a),
                           ),
+                          if (!isClosed)
+                            IconButton(
+                              key: Key('close_account_${a.account}'),
+                              icon: const Icon(Icons.lock_outline, size: 18),
+                              tooltip: '关闭账户',
+                              onPressed: () => onClose(a),
+                            ),
                         ],
                       ),
                     );

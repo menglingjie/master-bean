@@ -37,7 +37,7 @@ void main() {
     final txn = controller.doc.transactions.single.txn;
     expect(checkBalance(txn).balanced, isTrue);
     expect(txn.postings.first.account, 'Expenses:Food');
-    expect(txn.postings.last.amount.toString(), '-35 CNY');
+    expect(txn.postings.last.amount.toString(), '-35.00 CNY');
     expect(controller.dirty, isTrue);
     expect(find.text('午餐'), findsOneWidget);
 
@@ -166,7 +166,7 @@ void main() {
     final txn = controller.doc.transactions.single.txn;
     expect(txn.narration, '午餐改');
     expect(txn.postings.first.amount!.number.toPlainString(), '40');
-    expect(txn.postings.last.amount.toString(), '-40 CNY');
+    expect(txn.postings.last.amount.toString(), '-40.00 CNY');
     expect(checkBalance(txn).balanced, isTrue);
     expect(find.text('午餐改'), findsOneWidget);
   });
@@ -221,18 +221,109 @@ void main() {
     await tester.tap(find.text('报表'));
     await tester.pumpAndSettle();
     expect(find.text('资产合计'), findsOneWidget);
-    expect(find.text('9965 CNY'), findsWidgets);
+    expect(find.text('9965.00 CNY'), findsWidgets);
     expect(find.text('净资产（资产 - 负债）'), findsOneWidget);
 
     await tester.tap(find.text('收支'));
     await tester.pumpAndSettle();
     expect(find.text('支出合计'), findsOneWidget);
-    expect(find.text('35 CNY'), findsWidgets);
+    expect(find.text('35.00 CNY'), findsWidgets);
 
     await tester.tap(find.text('试算平衡'));
     await tester.pumpAndSettle();
     expect(find.text('试算平衡'), findsWidgets);
     expect(find.text('不平衡交易（不含 complex）'), findsOneWidget);
+  });
+
+  testWidgets('交易筛选：按月份与关键词', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Expenses:Transport\n'
+        '2026-01-01 open Assets:Bank\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank  -35.00 CNY\n'
+        '2026-02-03 * "地铁"\n'
+        '  Expenses:Transport  5.00 CNY\n'
+        '  Assets:Bank  -5.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    expect(find.widgetWithText(ExpansionTile, '午餐'), findsOneWidget);
+    expect(find.widgetWithText(ExpansionTile, '地铁'), findsOneWidget);
+
+    // 月份筛选：2026-02 只剩地铁
+    await tester.tap(find.byKey(const Key('txn_month_filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2026-02').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ExpansionTile, '地铁'), findsOneWidget);
+    expect(find.widgetWithText(ExpansionTile, '午餐'), findsNothing);
+
+    // 关键词搜索：在全部月份中搜"午餐"
+    await tester.tap(find.byKey(const Key('txn_month_filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部月份').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('txn_search')), '午餐');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ExpansionTile, '午餐'), findsOneWidget);
+    expect(find.widgetWithText(ExpansionTile, '地铁'), findsNothing);
+
+    // 无结果提示
+    await tester.enterText(find.byKey(const Key('txn_search')), '不存在');
+    await tester.pumpAndSettle();
+    expect(find.text('没有符合筛选条件的交易'), findsOneWidget);
+  });
+
+  testWidgets('关闭账户后不再出现在可选账户中', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    expect(controller.activeAccounts.length, 10);
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('close_account_Assets:Cash')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('close_account_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(controller.activeAccounts.length, 9);
+    expect(controller.activeAccounts.map((a) => a.account),
+        isNot(contains('Assets:Cash')));
+    expect(controller.doc.toText(), contains('close Assets:Cash'));
+    expect(find.text('已关闭'), findsOneWidget);
+  });
+
+  testWidgets('编辑账户：修改账户名级联更新历史交易', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Assets:Bank CNY\n'
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank  -35.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('edit_account_Assets:Bank')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.byKey(const Key('edit_account_name')), 'Assets:Bank:CMB');
+    await tester.enterText(
+        find.byKey(const Key('edit_account_alias')), '招行储蓄卡');
+    await tester.tap(find.byKey(const Key('edit_account_submit')));
+    await tester.pumpAndSettle();
+
+    expect(controller.accounts.first.account, 'Assets:Bank:CMB');
+    expect(controller.accounts.first.name, '招行储蓄卡');
+    expect(controller.doc.transactions.single.txn.postings.last.account,
+        'Assets:Bank:CMB');
   });
 
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
@@ -273,6 +364,6 @@ void main() {
     final txn = controller.doc.transactions.single.txn;
     expect(txn.narration, '午饭');
     expect(checkBalance(txn).balanced, isTrue);
-    expect(txn.postings.last.amount.toString(), '-35 CNY');
+    expect(txn.postings.last.amount.toString(), '-35.00 CNY');
   });
 }

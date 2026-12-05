@@ -29,7 +29,7 @@ void main() {
       expect(txn.narration, '午饭');
       expect(txn.postings.first.amount!.number.toPlainString(), '35');
       expect(txn.postings.last.amount, isNull);
-      expect(autoBalance(txn).postings.last.amount.toString(), '-35 CNY');
+      expect(autoBalance(txn).postings.last.amount.toString(), '-35.00 CNY');
     });
 
     test('容忍 markdown 包裹与缺失日期', () {

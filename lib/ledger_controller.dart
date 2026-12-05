@@ -66,6 +66,34 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void editAccount(
+    OpenEntry entry, {
+    String? date,
+    String? account,
+    List<String>? currencies,
+    String? name,
+  }) {
+    doc.editAccount(entry,
+        date: date, account: account, currencies: currencies, name: name);
+    dirty = true;
+    notifyListeners();
+  }
+
+  void closeAccount(OpenEntry entry) {
+    doc.appendClose(date: today(), account: entry.account);
+    dirty = true;
+    notifyListeners();
+  }
+
+  /// 账本中交易出现过的月份（YYYY-MM，倒序），用于筛选。
+  List<String> get txnMonths {
+    final months = <String>{
+      for (final t in doc.transactions) t.txn.date.substring(0, 7),
+    }.toList();
+    months.sort((a, b) => b.compareTo(a));
+    return months;
+  }
+
   void updateAccountName(OpenEntry entry, String? name) {
     doc.updateOpenName(entry, name);
     dirty = true;
