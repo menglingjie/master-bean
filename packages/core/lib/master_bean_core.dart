@@ -10,4 +10,5 @@ export 'src/document.dart';
 export 'src/entries.dart';
 export 'src/formatter.dart';
 export 'src/llm.dart';
+export 'src/report.dart';
 export 'src/transaction.dart';

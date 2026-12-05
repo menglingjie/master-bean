@@ -1,10 +1,19 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'ledger_controller.dart';
 import 'ui/ledger_home_page.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // 移动端没有可靠的 HOME，配置文件放应用文档目录
+  if (Platform.isAndroid || Platform.isIOS) {
+    final dir = await getApplicationDocumentsDirectory();
+    LlmConfig.configPathOverride = '${dir.path}/config.json';
+  }
   runApp(MasterBeanApp(controller: LedgerController()));
 }
 

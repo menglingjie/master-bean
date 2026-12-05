@@ -44,7 +44,12 @@ class LlmConfig {
           'defaultPaymentAccount': defaultPaymentAccount,
       };
 
+  /// 移动端（Android/iOS）由 GUI 用 path_provider 设置覆盖路径。
+  static String? configPathOverride;
+
   static String defaultConfigPath() {
+    final override = configPathOverride;
+    if (override != null) return override;
     final home = Platform.environment['HOME'] ??
         Platform.environment['USERPROFILE'] ??
         '.';

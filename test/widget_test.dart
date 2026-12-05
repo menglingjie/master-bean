@@ -200,6 +200,41 @@ void main() {
     expect(find.text('还没有交易，点击右下角"记账"开始'), findsOneWidget);
   });
 
+  testWidgets('报表页：资产负债、收支、试算平衡', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Assets:Bank CNY\n'
+        '  name: "银行卡"\n'
+        '2026-01-01 open Expenses:Food\n'
+        '  name: "餐饮"\n'
+        '2026-01-01 open Equity:Opening-Balances\n'
+        '2026-01-01 * "期初"\n'
+        '  Assets:Bank  10000 CNY\n'
+        '  Equity:Opening-Balances  -10000 CNY\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35 CNY\n'
+        '  Assets:Bank  -35 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    expect(find.text('资产合计'), findsOneWidget);
+    expect(find.text('9965 CNY'), findsWidgets);
+    expect(find.text('净资产（资产 - 负债）'), findsOneWidget);
+
+    await tester.tap(find.text('收支'));
+    await tester.pumpAndSettle();
+    expect(find.text('支出合计'), findsOneWidget);
+    expect(find.text('35 CNY'), findsWidgets);
+
+    await tester.tap(find.text('试算平衡'));
+    await tester.pumpAndSettle();
+    expect(find.text('试算平衡'), findsWidgets);
+    expect(find.text('不平衡交易（不含 complex）'), findsOneWidget);
+  });
+
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
     final controller = LedgerController()..newLedger();
     final draft = Transaction(

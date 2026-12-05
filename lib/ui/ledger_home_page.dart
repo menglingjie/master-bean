@@ -9,6 +9,7 @@ import '../account_templates.dart';
 import '../ledger_controller.dart';
 import 'add_account_dialog.dart';
 import 'llm_entry_dialog.dart';
+import 'report_page.dart';
 import 'settings_dialog.dart';
 import 'transaction_editor.dart';
 
@@ -181,9 +182,16 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         type: FileType.custom,
         allowedExtensions: ['bean', 'beancount', 'txt'],
       );
-      final path = file?.path;
-      if (path == null || !mounted) return;
-      controller.open(path);
+      if (file == null || !mounted) return;
+      final path = file.path;
+      if (path != null) {
+        controller.open(path);
+      } else {
+        // 移动端 SAF：无本地路径，按内容读取
+        final bytes = await file.readAsBytes();
+        if (!mounted) return;
+        controller.openText(utf8.decode(bytes), null);
+      }
     } on Object catch (e) {
       _showError('打开失败', e);
     }
@@ -199,7 +207,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           bytes: Uint8List.fromList(utf8.encode(controller.doc.toText())),
         );
         if (uri == null) return;
-        controller.markSaved(uri.toFilePath());
+        controller.markSaved(uri.scheme == 'file' ? uri.toFilePath() : null);
       } else {
         controller.save();
       }
@@ -265,15 +273,21 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                     icon: Icon(Icons.account_tree_outlined),
                     label: Text('账户'),
                   ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.bar_chart_outlined),
+                    label: Text('报表'),
+                  ),
                 ],
               ),
               const VerticalDivider(width: 1),
               Expanded(
-                child: _tab == 0
-                    ? _TransactionList(controller,
-                        onEdit: _editTransaction, onDelete: _deleteTransaction)
-                    : _AccountList(controller,
-                        onAdd: _addAccount, onEditName: _editAccountName),
+                child: switch (_tab) {
+                  0 => _TransactionList(controller,
+                      onEdit: _editTransaction, onDelete: _deleteTransaction),
+                  1 => _AccountList(controller,
+                      onAdd: _addAccount, onEditName: _editAccountName),
+                  _ => ReportPage(controller: controller),
+                },
               ),
             ],
           ),

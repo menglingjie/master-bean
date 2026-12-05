@@ -84,8 +84,11 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void open(String path) {
-    doc = LedgerDocument.parse(File(path).readAsStringSync());
+  void open(String path) => openText(File(path).readAsStringSync(), path);
+
+  /// 从文本打开账本（移动端 SAF 读取后无本地路径时 path 为 null）。
+  void openText(String text, String? path) {
+    doc = LedgerDocument.parse(text);
     filePath = path;
     dirty = false;
     notifyListeners();
@@ -103,7 +106,8 @@ class LedgerController extends ChangeNotifier {
   }
 
   /// 文件已由外部（如原生保存对话框）写入后，同步状态。
-  void markSaved(String path) {
+  /// 移动端 SAF URI 无本地路径时传 null（下次保存仍走系统对话框）。
+  void markSaved(String? path) {
     filePath = path;
     dirty = false;
     notifyListeners();
