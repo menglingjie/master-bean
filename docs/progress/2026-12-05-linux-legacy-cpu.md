@@ -23,3 +23,9 @@
 - 用户实机验证 v0.2.2 后可关闭；若出现 SIGILL（非法指令）才需进一步处理（理论概率低）
 - CLI（mbean）为 Dart AOT，不含 Flutter 引擎，预计在老 CPU 可用，待用户确认
 - 本机 GitHub 上传链路不稳定（下载/push 正常，release 大文件上传 408），发版一律走 CI
+
+## 修复验证（当日完成）
+
+- CI run 47496323560 成功，v0.2.2 已发布
+- 下载 CI 产物验证：`readelf -n master_bean` 已无 ISA needed 标记，修复生效
+- 待用户在 2012 MBP 实机运行确认
