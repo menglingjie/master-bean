@@ -64,7 +64,13 @@ jobs:
 
       - name: 打包 GUI（Linux）
         if: matrix.target == 'linux'
-        run: tar -czf build/master_bean-linux-x86_64.tar.gz -C build/linux/x64/release --transform 's/^bundle/master_bean/' bundle
+        run: |
+          # 兼容老 CPU（2013 年 Haswell 之前）：CI 工具链会给可执行文件误加
+          # x86-64-v3 ISA 标记，glibc 据此拒绝加载（报 "CPU ISA level is lower
+          # than required"）。引擎的 AVX2 代码为运行时分派，移除标记即可。
+          find build/linux/x64/release/bundle -type f \( -name '*.so' -o -name 'master_bean' \) \
+            -exec objcopy --remove-section .note.gnu.property {} \; 2>/dev/null || true
+          tar -czf build/master_bean-linux-x86_64.tar.gz -C build/linux/x64/release --transform 's/^bundle/master_bean/' bundle
 
       - name: 打包 GUI（Windows）
         if: matrix.target == 'windows'
