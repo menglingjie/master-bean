@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'ledger_controller.dart';
 import 'ui/ledger_home_page.dart';
+import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,18 +30,10 @@ class MasterBeanApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'MasterBean',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
-        // 不打包字体文件：中文直接使用各平台系统字体（雅黑/苹方/Noto CJK）
-        fontFamilyFallback: const [
-          'Microsoft YaHei',
-          'PingFang SC',
-          'Noto Sans CJK SC',
-          'Source Han Sans SC',
-          'WenQuanYi Micro Hei',
-        ],
-      ),
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.system,
       home: LedgerHomePage(controller: controller, llmParser: llmParser),
     );
   }

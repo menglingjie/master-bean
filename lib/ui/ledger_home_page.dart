@@ -12,6 +12,7 @@ import 'edit_account_dialog.dart';
 import 'llm_entry_dialog.dart';
 import 'report_page.dart';
 import 'settings_dialog.dart';
+import 'theme.dart';
 import 'transaction_editor.dart';
 
 const _ledgerFileExtensions = ['bean', 'beancount', 'txt'];
@@ -251,119 +252,217 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  /// AppBar 标题：账本文件名（去掉目录）+ 未保存圆点，避免长路径挤爆一行。
+  String _ledgerTitle() {
+    final path = controller.filePath;
+    if (path == null) return '未命名账本';
+    final name = path.replaceAll(r'\', '/').split('/').last;
+    return name.isEmpty ? path : name;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final title = controller.filePath ?? '未命名账本';
-        return Scaffold(
-          appBar: AppBar(
-            title: Text('MasterBean  $title${controller.dirty ? ' *' : ''}'),
-            actions: [
-              IconButton(
-                key: const Key('settings'),
-                icon: const Icon(Icons.settings_outlined),
-                tooltip: 'LLM 设置',
-                onPressed: _openSettings,
-              ),
-              IconButton(
-                key: const Key('new_ledger'),
-                icon: const Icon(Icons.note_add_outlined),
-                tooltip: '新建账本（自动创建常用账户）',
-                onPressed: controller.newLedger,
-              ),
-              IconButton(
-                key: const Key('open_ledger'),
-                icon: const Icon(Icons.folder_open_outlined),
-                tooltip: '打开账本',
-                onPressed: _open,
-              ),
-              IconButton(
-                key: const Key('save_ledger'),
-                icon: const Icon(Icons.save_outlined),
-                tooltip: '保存',
-                onPressed: () => _save(),
-              ),
-              IconButton(
-                key: const Key('save_as_ledger'),
-                icon: const Icon(Icons.save_as_outlined),
-                tooltip: '另存为',
-                onPressed: () => _save(saveAs: true),
-              ),
-            ],
-          ),
-          body: Row(
-            children: [
-              NavigationRail(
-                selectedIndex: _tab,
-                onDestinationSelected: (i) => setState(() => _tab = i),
-                labelType: NavigationRailLabelType.all,
-                destinations: const [
-                  NavigationRailDestination(
-                    icon: Icon(Icons.receipt_long_outlined),
-                    label: Text('交易'),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 响应式（UI-2026-12-06 §3）：compact 底部导航，medium+ 左侧 Rail。
+        final compact = constraints.maxWidth < Breakpoints.compact;
+        return ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            return Scaffold(
+              appBar: AppBar(
+                title: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _ledgerTitle(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (controller.dirty)
+                      Padding(
+                        padding: const EdgeInsets.only(left: AppSpacing.xs),
+                        child: Text(
+                          '●',
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.primary,
+                              fontSize: 11),
+                        ),
+                      ),
+                  ],
+                ),
+                actions: [
+                  IconButton(
+                    key: const Key('settings'),
+                    icon: const Icon(Icons.settings_outlined),
+                    tooltip: 'LLM 设置',
+                    onPressed: _openSettings,
                   ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.account_tree_outlined),
-                    label: Text('账户'),
-                  ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.bar_chart_outlined),
-                    label: Text('报表'),
+                  PopupMenuButton<String>(
+                    key: const Key('ledger_menu'),
+                    tooltip: '账本操作',
+                    icon: const Icon(Icons.more_vert),
+                    onSelected: (value) {
+                      switch (value) {
+                        case 'new':
+                          controller.newLedger();
+                        case 'open':
+                          _open();
+                        case 'save':
+                          _save();
+                        case 'save_as':
+                          _save(saveAs: true);
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        key: Key('new_ledger'),
+                        value: 'new',
+                        child: ListTile(
+                          leading: Icon(Icons.note_add_outlined),
+                          title: Text('新建账本'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        key: Key('open_ledger'),
+                        value: 'open',
+                        child: ListTile(
+                          leading: Icon(Icons.folder_open_outlined),
+                          title: Text('打开账本'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        key: Key('save_ledger'),
+                        value: 'save',
+                        child: ListTile(
+                          leading: Icon(Icons.save_outlined),
+                          title: Text('保存'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        key: Key('save_as_ledger'),
+                        value: 'save_as',
+                        child: ListTile(
+                          leading: Icon(Icons.save_as_outlined),
+                          title: Text('另存为'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const VerticalDivider(width: 1),
-              Expanded(
-                child: switch (_tab) {
-                  0 => Column(children: [
-                      _TransactionFilter(
-                        months: controller.txnMonths,
-                        month: _month,
-                        onMonthChanged: (m) => setState(() => _month = m),
-                        onQueryChanged: (q) => setState(() => _query = q),
-                      ),
-                      Expanded(
-                        child: _TransactionList(controller,
-                            month: _month,
-                            query: _query,
-                            onEdit: _editTransaction,
-                            onDelete: _deleteTransaction),
-                      ),
-                    ]),
-                  1 => _AccountList(controller,
-                      onAdd: _addAccount,
-                      onEdit: _editAccount,
-                      onClose: _closeAccount),
-                  _ => ReportPage(controller: controller),
-                },
+              body: compact
+                  ? _buildBody(context)
+                  : Row(
+                      children: [
+                        NavigationRail(
+                          selectedIndex: _tab,
+                          onDestinationSelected: (i) =>
+                              setState(() => _tab = i),
+                          labelType: NavigationRailLabelType.all,
+                          destinations: const [
+                            NavigationRailDestination(
+                              icon: Icon(Icons.receipt_long_outlined),
+                              label: Text('交易'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.account_tree_outlined),
+                              label: Text('账户'),
+                            ),
+                            NavigationRailDestination(
+                              icon: Icon(Icons.bar_chart_outlined),
+                              label: Text('报表'),
+                            ),
+                          ],
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(child: _buildBody(context)),
+                      ],
+                    ),
+              bottomNavigationBar: compact
+                  ? NavigationBar(
+                      selectedIndex: _tab,
+                      onDestinationSelected: (i) => setState(() => _tab = i),
+                      destinations: const [
+                        NavigationDestination(
+                          icon: Icon(Icons.receipt_long_outlined),
+                          selectedIcon: Icon(Icons.receipt_long),
+                          label: '交易',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.account_tree_outlined),
+                          selectedIcon: Icon(Icons.account_tree),
+                          label: '账户',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.bar_chart_outlined),
+                          selectedIcon: Icon(Icons.bar_chart),
+                          label: '报表',
+                        ),
+                      ],
+                    )
+                  : null,
+              // FAB 横排：AI 记账在左、主操作在右，不再竖向堆叠遮挡列表。
+              floatingActionButton: Padding(
+                padding: EdgeInsets.only(bottom: compact ? AppSpacing.md : 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FloatingActionButton.small(
+                      key: const Key('ai_entry'),
+                      heroTag: 'ai_entry',
+                      tooltip: '一句话记账（LLM）',
+                      onPressed: _aiEntry,
+                      child: const Icon(Icons.auto_awesome),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    FloatingActionButton.extended(
+                      key: const Key('add_txn'),
+                      heroTag: 'add_txn',
+                      onPressed: _addTransaction,
+                      icon: const Icon(Icons.add),
+                      label: const Text('记账'),
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
-          floatingActionButton: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FloatingActionButton.small(
-                key: const Key('ai_entry'),
-                heroTag: 'ai_entry',
-                tooltip: '一句话记账（LLM）',
-                onPressed: _aiEntry,
-                child: const Icon(Icons.auto_awesome),
-              ),
-              const SizedBox(height: 12),
-              FloatingActionButton.extended(
-                key: const Key('add_txn'),
-                heroTag: 'add_txn',
-                onPressed: _addTransaction,
-                icon: const Icon(Icons.add),
-                label: const Text('记账'),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
+  }
+
+  /// tab 内容：交易 / 账户 / 报表。
+  Widget _buildBody(BuildContext context) {
+    return switch (_tab) {
+      0 => Column(children: [
+          _TransactionFilter(
+            months: controller.txnMonths,
+            month: _month,
+            onMonthChanged: (m) => setState(() => _month = m),
+            onQueryChanged: (q) => setState(() => _query = q),
+          ),
+          Expanded(
+            child: _TransactionList(controller,
+                month: _month,
+                query: _query,
+                onEdit: _editTransaction,
+                onDelete: _deleteTransaction),
+          ),
+        ]),
+      1 => _AccountList(controller,
+        onAdd: _addAccount,
+        onEdit: _editAccount,
+        onClose: _closeAccount),
+      _ => ReportPage(controller: controller),
+    };
   }
 }
 

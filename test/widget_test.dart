@@ -341,6 +341,35 @@ void main() {
         'Assets:Bank:CMB');
   });
 
+  testWidgets('响应式外壳：手机用底部导航，桌面用侧边导航，文件操作收纳进菜单',
+      (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    // 手机宽度：底部导航，无侧边栏
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+
+    // 桌宽宽度：侧边导航，无底部栏
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+
+    // 文件操作收纳进溢出菜单（不再平铺 5 个图标）
+    await tester.tap(find.byKey(const Key('ledger_menu')));
+    await tester.pumpAndSettle();
+    for (final label in ['新建账本', '打开账本', '保存', '另存为']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    await tester.tap(find.byKey(const Key('save_ledger')));
+    await tester.pumpAndSettle();
+    expect(find.text('新建账本'), findsNothing);
+  });
+
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
     final controller = LedgerController()..newLedger();
     final draft = Transaction(
