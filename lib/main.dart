@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'android_ledger_file.dart';
 import 'ledger_controller.dart';
+import 'ledger_session.dart';
 import 'ui/ledger_home_page.dart';
 import 'ui/theme.dart';
 
@@ -16,12 +18,36 @@ Future<void> main() async {
     LlmConfig.configPathOverride = '${dir.path}/config.json';
     LogConfig.configPathOverride = '${dir.path}/logging.json';
     LogConfig.directoryOverride = '${dir.path}/logs';
+    LastLedgerStore.pathOverride = '${dir.path}/last_ledger.json';
   }
   AppLogger.instance.configureFromConfig();
   // 自动保存默认开启，开关持久化在 save.json（设置页可改）。
   final controller = LedgerController()
     ..autoSave = AutoSaveConfig.load().enabled;
-  runApp(MasterBeanApp(controller: controller));
+  final session = LedgerSession(
+    controller: controller,
+    store: LastLedgerStore(),
+    readUri: Platform.isAndroid ? _readAndroidLedger : null,
+  );
+  final restoreError = await session.restore();
+
+  final messengerKey = GlobalKey<ScaffoldMessengerState>();
+  runApp(
+    MasterBeanApp(controller: controller, scaffoldMessengerKey: messengerKey),
+  );
+  if (restoreError != null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      messengerKey.currentState?.showSnackBar(
+        SnackBar(content: Text('无法打开上次账本：$restoreError')),
+      );
+    });
+  }
+}
+
+/// 读取已获持久授权的 Android SAF 账本，用于启动时恢复上次账本。
+Future<({String text, String name})> _readAndroidLedger(Uri uri) async {
+  final file = await const AndroidLedgerFileChannel().read(uri);
+  return (text: file.text, name: file.name);
 }
 
 class MasterBeanApp extends StatelessWidget {
@@ -30,12 +56,21 @@ class MasterBeanApp extends StatelessWidget {
   /// 测试注入用：替代真实 LLM 调用的解析函数。
   final Future<Transaction> Function(String input)? llmParser;
 
-  const MasterBeanApp({super.key, required this.controller, this.llmParser});
+  /// 启动恢复失败时用于显示提示。
+  final GlobalKey<ScaffoldMessengerState>? scaffoldMessengerKey;
+
+  const MasterBeanApp({
+    super.key,
+    required this.controller,
+    this.llmParser,
+    this.scaffoldMessengerKey,
+  });
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'MasterBean',
+      scaffoldMessengerKey: scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
