@@ -4,18 +4,47 @@ import 'package:master_bean_core/master_bean_core.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
+import 'widgets/empty_state.dart';
 import 'widgets/section_card.dart';
 
 /// 报表页（UI-2026-12-06 §6.5）：资产负债 / 收支 / 试算平衡。
-/// 净资产大卡置顶；收支带占比条；试算平衡状态卡。
-class ReportPage extends StatelessWidget {
+/// 净资产大卡置顶；收支带占比条与时间范围筛选；试算平衡状态卡。
+class ReportPage extends StatefulWidget {
   final LedgerController controller;
 
   const ReportPage({super.key, required this.controller});
 
   @override
+  State<ReportPage> createState() => _ReportPageState();
+}
+
+class _ReportPageState extends State<ReportPage> {
+  LedgerController get controller => widget.controller;
+
+  /// 收支表时间范围（闭区间）；null = 不限制该端（全部时间）。
+  /// 默认当前自然月；当月无交易时回退全部时间（避免打开就是空报表）。
+  DateTime? _from;
+  DateTime? _to;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    if (controller.txnMonths.contains(_monthKey(now))) {
+      _from = DateTime(now.year, now.month);
+      _to = DateTime(now.year, now.month + 1, 0);
+    }
+  }
+
+  void _setRange(DateTime? from, DateTime? to) {
+    setState(() {
+      _from = from;
+      _to = to;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final report = LedgerReport.build(controller.doc);
     final names = {for (final a in controller.accounts) a.account: a.name};
     return DefaultTabController(
       length: 3,
@@ -31,9 +60,15 @@ class ReportPage extends StatelessWidget {
           Expanded(
             child: TabBarView(
               children: [
-                _BalanceSheet(report: report, names: names),
-                _IncomeStatement(report: report, names: names),
-                _TrialBalance(report: report),
+                _BalanceSheet(report: controller.report, names: names),
+                _IncomeStatement(
+                  controller: controller,
+                  names: names,
+                  from: _from,
+                  to: _to,
+                  onRangeChanged: _setRange,
+                ),
+                _TrialBalance(report: controller.report),
               ],
             ),
           ),
@@ -99,37 +134,254 @@ class _BalanceSheet extends StatelessWidget {
   }
 }
 
-/// 收支表：支出/收入分区卡 + 占比条。
+/// 收支表：时间范围选择 + 支出/收入分区卡 + 占比条。
 class _IncomeStatement extends StatelessWidget {
-  final LedgerReport report;
+  final LedgerController controller;
   final Map<String, String?> names;
+  final DateTime? from;
+  final DateTime? to;
+  final void Function(DateTime? from, DateTime? to) onRangeChanged;
 
-  const _IncomeStatement({required this.report, required this.names});
+  const _IncomeStatement({
+    required this.controller,
+    required this.names,
+    required this.from,
+    required this.to,
+    required this.onRangeChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, 96),
+    // 账本中出现过的月份（YYYY-MM，倒序），供自然月/年快捷筛选。
+    final months = controller.txnMonths;
+    // 收支按时间范围汇总（core 侧过滤，复杂交易跳过）。
+    final report = LedgerReport.build(controller.doc, from: from, to: to);
+    final hasData = report.linesUnder('Expenses').isNotEmpty ||
+        report.linesUnder('Income').isNotEmpty;
+    return Column(
       children: [
-        _Section(
-          title: '支出',
-          lines: report.linesUnder('Expenses'),
-          total: report.totalUnder('Expenses'),
-          names: names,
-          bars: true,
-          barTone: AmountTone.expense,
+        // 时间范围选择器：固定不随列表滚动。
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.sm),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _RangeChip(
+              from: from,
+              to: to,
+              months: months,
+              onPick: onRangeChanged,
+            ),
+          ),
         ),
-        _Section(
-          title: '收入',
-          lines: report.linesUnder('Income'),
-          total: report.totalUnder('Income'),
-          names: names,
-          negated: true,
-          bars: true,
-          barTone: AmountTone.income,
+        Expanded(
+          child: hasData
+              ? ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg, 0, AppSpacing.lg, 96),
+                  children: [
+                    _Section(
+                      title: '支出',
+                      lines: report.linesUnder('Expenses'),
+                      total: report.totalUnder('Expenses'),
+                      names: names,
+                      bars: true,
+                      barTone: AmountTone.expense,
+                    ),
+                    _Section(
+                      title: '收入',
+                      lines: report.linesUnder('Income'),
+                      total: report.totalUnder('Income'),
+                      names: names,
+                      negated: true,
+                      bars: true,
+                      barTone: AmountTone.income,
+                    ),
+                  ],
+                )
+              : const EmptyState(
+                  icon: Icons.bar_chart_outlined,
+                  message: '该时间范围内暂无收支记录',
+                ),
         ),
       ],
+    );
+  }
+}
+
+/// 时间范围菜单项载荷。
+enum _RangeKind { thisMonth, thisYear, month, year, all, custom }
+
+class _RangePick {
+  final _RangeKind kind;
+
+  /// 自然月 `YYYY-MM` 或自然年 `YYYY`（仅 month/year 使用）。
+  final String? key;
+
+  const _RangePick(this.kind, {this.key});
+}
+
+/// 时间范围 chip：点击弹出菜单——本月/本年、自然月/自然年列表、
+/// 自定义范围（日期区间选择器）、全部时间。
+class _RangeChip extends StatefulWidget {
+  final DateTime? from;
+  final DateTime? to;
+  final List<String> months;
+  final void Function(DateTime? from, DateTime? to) onPick;
+
+  const _RangeChip({
+    required this.from,
+    required this.to,
+    required this.months,
+    required this.onPick,
+  });
+
+  @override
+  State<_RangeChip> createState() => _RangeChipState();
+}
+
+class _RangeChipState extends State<_RangeChip> {
+  /// 是否处于生效的范围筛选（全部时间时为中性样式）。
+  bool get _filtered => widget.from != null && widget.to != null;
+
+  void _pickRange(DateTime? from, DateTime? to) => widget.onPick(from, to);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final fg =
+        _filtered ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface;
+    return PopupMenuButton<_RangePick>(
+      key: const Key('report_range'),
+      tooltip: '时间范围',
+      onSelected: _select,
+      itemBuilder: (context) => _items(context),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: _filtered ? theme.colorScheme.primaryContainer : colors.card,
+          border: Border.all(
+              color: _filtered ? theme.colorScheme.primary : colors.border),
+          borderRadius: BorderRadius.circular(AppRadius.chip),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.date_range, size: 18),
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              _rangeLabel(widget.from, widget.to),
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: fg,
+                fontWeight: _filtered ? FontWeight.w600 : null,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Icon(Icons.expand_more, size: 18, color: fg),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<PopupMenuEntry<_RangePick>> _items(BuildContext context) {
+    final now = DateTime.now();
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final headerStyle =
+        theme.textTheme.labelMedium?.copyWith(color: colors.muted);
+    final years = {for (final m in widget.months) m.substring(0, 4)}.toList()
+      ..sort((a, b) => b.compareTo(a));
+    return [
+      PopupMenuItem(
+        value: const _RangePick(_RangeKind.thisMonth),
+        child: Text('本月 · ${now.year}年${now.month}月'),
+      ),
+      PopupMenuItem(
+        value: const _RangePick(_RangeKind.thisYear),
+        child: Text('本年 · ${now.year}年'),
+      ),
+      const PopupMenuDivider(),
+      if (widget.months.isNotEmpty) ...[
+        PopupMenuItem<_RangePick>(
+          enabled: false,
+          height: 36,
+          child: Text('按自然月份', style: headerStyle),
+        ),
+        for (final m in widget.months)
+          PopupMenuItem(
+            value: _RangePick(_RangeKind.month, key: m),
+            child: Text(_monthLabel(m)),
+          ),
+        PopupMenuItem<_RangePick>(
+          enabled: false,
+          height: 36,
+          child: Text('按自然年份', style: headerStyle),
+        ),
+        for (final y in years)
+          PopupMenuItem(
+            value: _RangePick(_RangeKind.year, key: y),
+            child: Text('$y年'),
+          ),
+        const PopupMenuDivider(),
+      ],
+      const PopupMenuItem(
+        value: _RangePick(_RangeKind.custom),
+        child: Text('自定义范围…'),
+      ),
+      const PopupMenuItem(
+        value: _RangePick(_RangeKind.all),
+        child: Text('全部时间'),
+      ),
+    ];
+  }
+
+  void _select(_RangePick pick) {
+    switch (pick.kind) {
+      case _RangeKind.thisMonth:
+        final now = DateTime.now();
+        _emitMonth(now.year, now.month);
+      case _RangeKind.thisYear:
+        final now = DateTime.now();
+        _emitYear(now.year);
+      case _RangeKind.month:
+        final p = pick.key!.split('-');
+        _emitMonth(int.parse(p[0]), int.parse(p[1]));
+      case _RangeKind.year:
+        _emitYear(int.parse(pick.key!));
+      case _RangeKind.all:
+        _pickRange(null, null);
+      case _RangeKind.custom:
+        _pickCustomRange();
+    }
+  }
+
+  void _emitMonth(int year, int month) =>
+      _pickRange(DateTime(year, month), DateTime(year, month + 1, 0));
+
+  void _emitYear(int year) => _pickRange(DateTime(year), DateTime(year, 12, 31));
+
+  /// 自定义范围：Material 日期区间选择器（闭区间，起止当日均计入）。
+  Future<void> _pickCustomRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 20),
+      lastDate: DateTime(now.year + 5, 12, 31),
+      initialDateRange: widget.from != null && widget.to != null
+          ? DateTimeRange(start: widget.from!, end: widget.to!)
+          : null,
+      helpText: '选择收支时间范围',
+      // 全屏日历模式的确认按钮文案取 saveText（confirmText 仅输入模式用）。
+      saveText: '确定',
+      cancelText: '取消',
+    );
+    if (picked == null || !mounted) return;
+    _pickRange(
+      DateTime(picked.start.year, picked.start.month, picked.start.day),
+      DateTime(picked.end.year, picked.end.month, picked.end.day),
     );
   }
 }
@@ -372,4 +624,37 @@ class _Line extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 当前自然月 key（YYYY-MM，与账本交易月份同格式）。
+String _monthKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
+
+/// 日期 → YYYY-MM-DD。
+String _dateKey(DateTime d) =>
+    '${_monthKey(d)}-${d.day.toString().padLeft(2, '0')}';
+
+/// 月份 key（YYYY-MM）→ `2026年12月`。
+String _monthLabel(String month) {
+  final p = month.split('-');
+  if (p.length != 2) return month;
+  final m = int.tryParse(p[1]);
+  return m == null ? month : '${p[0]}年$m月';
+}
+
+/// 范围标签：整月 → `2026年12月`；整年 → `2026年`；
+/// 其余 → `起 ~ 止`（同日只显示一天）；无范围 → `全部时间`。
+String _rangeLabel(DateTime? from, DateTime? to) {
+  if (from == null || to == null) return '全部时间';
+  final fullMonth = from.day == 1 &&
+      to.day == DateUtils.getDaysInMonth(to.year, to.month) &&
+      from.year == to.year &&
+      from.month == to.month;
+  if (fullMonth) return '${from.year}年${from.month}月';
+  final fullYear = from.day == 1 && from.month == 1 &&
+      to.day == 31 && to.month == 12 && from.year == to.year;
+  if (fullYear) return '${from.year}年';
+  final f = _dateKey(from);
+  final t = _dateKey(to);
+  return f == t ? f : '$f ~ $t';
 }
