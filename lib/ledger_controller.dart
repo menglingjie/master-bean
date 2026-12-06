@@ -25,11 +25,23 @@ class LedgerController extends ChangeNotifier {
   /// 异步自动保存写盘中（防止同一文档并发写）。
   bool _autoSaving = false;
 
+  /// Android SAF 文档 URI（content://）。非空时保存必须写回原文档，
+  /// 不能当作本地路径（file_picker 容易把缓存副本路径误当原文件）。
+  Uri? contentUri;
+
+  /// SAF 文档显示名，用于标题栏（content:// 没有可直接展示的本地路径）。
+  String? displayName;
+
   /// 关键操作日志；默认全局实例（未启用时为空操作）。
   final AppLogger logger;
 
-  LedgerController({LedgerDocument? document, this.filePath, AppLogger? logger})
-      : logger = logger ?? AppLogger.instance,
+  LedgerController({
+    LedgerDocument? document,
+    this.filePath,
+    this.contentUri,
+    this.displayName,
+    AppLogger? logger,
+  })  : logger = logger ?? AppLogger.instance,
         doc = document ?? LedgerDocument.parse('');
 
   static String today() {
@@ -52,7 +64,6 @@ class LedgerController extends ChangeNotifier {
         for (final a in accounts)
           if (!closedAccounts.contains(a.account)) a,
       ];
-
 
   /// 自动保存：仅开关打开且有未保存改动时执行。
   /// - 本地路径：同步写盘（失败只记日志，不中断用户操作）；
@@ -103,11 +114,14 @@ class LedgerController extends ChangeNotifier {
     _autoSaveIfEnabled();
     notifyListeners();
   }
+
   /// 新建账本，默认初始化一套常用账户（现金/银行卡/餐饮等），
   /// 模板中文别名以 name meta 写入账本。
   void newLedger({bool withDefaultAccounts = true}) {
     doc = LedgerDocument.parse('');
     filePath = null;
+    contentUri = null;
+    displayName = null;
     dirty = false;
     if (withDefaultAccounts) {
       for (final t in defaultAccountTemplates) {
@@ -245,17 +259,24 @@ class LedgerController extends ChangeNotifier {
   void open(String path) => openText(File(path).readAsStringSync(), path);
 
   /// 从文本打开账本（移动端 SAF 读取后无本地路径时 path 为 null）。
-  void openText(String text, String? path) {
+  /// Android SAF 文档额外传 [uri] 与 [name]，保存时写回该 content URI。
+  void openText(String text, String? path, {Uri? uri, String? name}) {
     try {
       doc = LedgerDocument.parse(text);
     } on Object catch (e, st) {
       logger.error('ledger.open_failed', e,
-          data: {'path': path}, stackTrace: st);
+          data: {'path': path, 'uri': uri?.toString()}, stackTrace: st);
       rethrow;
     }
     filePath = path;
+    contentUri = uri;
+    displayName = name;
     dirty = false;
-    logger.info('ledger.open', {'path': path, 'chars': text.length});
+    logger.info('ledger.open', {
+      'path': path,
+      'uri': uri?.toString(),
+      'chars': text.length,
+    });
     notifyListeners();
   }
 
@@ -273,17 +294,24 @@ class LedgerController extends ChangeNotifier {
       rethrow;
     }
     filePath = target;
+    contentUri = null;
+    displayName = null;
     dirty = false;
     logger.info('ledger.save', {'path': target, 'chars': text.length});
     notifyListeners();
   }
 
-  /// 文件已由外部（如原生保存对话框）写入后，同步状态。
-  /// 移动端 SAF URI 无本地路径时传 null（下次保存仍走系统对话框）。
-  void markSaved(String? path) {
+  /// 文件已由外部（如原生保存对话框 / SAF 内容通道）写入后，同步状态。
+  /// 移动端 SAF URI 无本地路径时 [path] 传 null；Android 传回 content [uri]。
+  void markSaved(String? path, {Uri? uri, String? name}) {
     filePath = path;
+    contentUri = uri;
+    displayName = name;
     dirty = false;
-    logger.info('ledger.mark_saved', {'path': path});
+    logger.info('ledger.mark_saved', {
+      'path': path,
+      'uri': uri?.toString(),
+    });
     notifyListeners();
   }
 

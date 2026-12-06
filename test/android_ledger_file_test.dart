@@ -1,0 +1,100 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:master_bean/android_ledger_file.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const channel = MethodChannel(
+    'io.github.menglingjie.master_bean/ledger_file',
+  );
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+  });
+
+  test('open 解码 URI、显示名与 UTF-8 内容', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'open');
+      return {
+        'uri': 'content://docs/primary%3Ame.bean',
+        'name': 'me.bean',
+        'bytes': Uint8List.fromList(
+          utf8.encode('2026-01-01 open Assets:Cash CNY\n'),
+        ),
+      };
+    });
+
+    final opened = await const AndroidLedgerFileChannel().open();
+
+    expect(opened, isNotNull);
+    expect(opened!.uri.toString(), 'content://docs/primary%3Ame.bean');
+    expect(opened.name, 'me.bean');
+    expect(opened.text, '2026-01-01 open Assets:Cash CNY\n');
+  });
+
+  test('open 取消时返回 null', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async => null);
+
+    expect(await const AndroidLedgerFileChannel().open(), isNull);
+  });
+
+  test('read 用已保存的 URI 恢复账本内容', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'read');
+      expect(call.arguments['uri'], 'content://docs/primary%3Ame.bean');
+      return {
+        'uri': 'content://docs/primary%3Ame.bean',
+        'name': 'me.bean',
+        'bytes': Uint8List.fromList(utf8.encode('restored')),
+      };
+    });
+
+    final file = await const AndroidLedgerFileChannel().read(
+      Uri.parse('content://docs/primary%3Ame.bean'),
+    );
+
+    expect(file.text, 'restored');
+    expect(file.name, 'me.bean');
+  });
+
+  test('saveAs 返回新位置，不要求内容回传', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'saveAs');
+      expect(call.arguments['fileName'], 'main.bean');
+      expect(call.arguments['bytes'], isA<Uint8List>());
+      return {'uri': 'content://docs/primary%3Anew.bean', 'name': 'new.bean'};
+    });
+
+    final saved = await const AndroidLedgerFileChannel().saveAs(
+      fileName: 'main.bean',
+      text: 'text',
+    );
+
+    expect(saved, isNotNull);
+    expect(saved!.uri.toString(), 'content://docs/primary%3Anew.bean');
+    expect(saved.name, 'new.bean');
+  });
+
+  test('write 把 URI 与内容传给原生通道', () async {
+    MethodCall? seen;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      seen = call;
+      return null;
+    });
+
+    await const AndroidLedgerFileChannel().write(
+      Uri.parse('content://docs/primary%3Ame.bean'),
+      'hello',
+    );
+
+    expect(seen, isNotNull);
+    expect(seen!.method, 'write');
+    expect(seen!.arguments['uri'], 'content://docs/primary%3Ame.bean');
+    expect(utf8.decode(seen!.arguments['bytes'] as Uint8List), 'hello');
+  });
+}

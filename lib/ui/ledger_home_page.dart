@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../android_ledger_file.dart';
 import '../ledger_controller.dart';
 import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
@@ -35,11 +36,30 @@ class LedgerHomePage extends StatefulWidget {
 class _LedgerHomePageState extends State<LedgerHomePage> {
   int _tab = 0;
 
+  /// Android SAF 文档读写通道；其他平台仍走 file_picker / dart:io。
+  final _androidFiles = const AndroidLedgerFileChannel();
+
   /// 时间筛选默认当前自然月（概览默认选中当前月）；null = 全部月份。
   late String? _month = _currentMonth();
   String _query = '';
 
   LedgerController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    // 自动保存写回：Android SAF 文档没有本地路径，需经平台通道异步写入；
+    // 其他平台 saveExternal 保持 null（本地路径由控制器同步写盘）。
+    controller.saveExternal = _writeBackAndroidDocument;
+  }
+
+  /// 写回当前打开的 SAF 原文档；无 SAF 目标时返回 false（保持未保存标记）。
+  Future<bool> _writeBackAndroidDocument(String text) async {
+    final uri = controller.contentUri;
+    if (uri == null) return false;
+    await _androidFiles.write(uri, text);
+    return true;
+  }
 
   /// 当前自然月 key（YYYY-MM）。
   static String _currentMonth() {
@@ -217,24 +237,35 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   Future<void> _open() async {
     try {
-      final isAndroid = defaultTargetPlatform == TargetPlatform.android;
-      final file = await FilePicker.pickFile(
-        dialogTitle: '打开账本',
-        // Android SAF 按 MIME 类型过滤，无法可靠识别自定义的 .bean 扩展名，
-        // 会把已保存的账本置灰；改为选中后按扩展名校验。
-        type: isAndroid ? FileType.any : FileType.custom,
-        allowedExtensions: isAndroid ? null : _ledgerFileExtensions,
-      );
-      if (file == null || !mounted) return;
-      if (isAndroid && !isSupportedLedgerFileName(file.name)) {
-        _showError('打开失败', '请选择 .bean、.beancount 或 .txt 账本文件');
+      // Android 必须保留 SAF 的 content:// 目标；file_picker 返回的是缓存副本，
+      // 写缓存副本不会改动用户选中的原文件。
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final opened = await _androidFiles.open();
+        if (opened == null || !mounted) return;
+        // 系统文件选择器无法可靠按 .bean 过滤，选中后按扩展名校验。
+        if (!isSupportedLedgerFileName(opened.name)) {
+          _showError('打开失败', '请选择 .bean、.beancount 或 .txt 账本文件');
+          return;
+        }
+        controller.openText(
+          opened.text,
+          null,
+          uri: opened.uri,
+          name: opened.name,
+        );
         return;
       }
+      final file = await FilePicker.pickFile(
+        dialogTitle: '打开账本',
+        type: FileType.custom,
+        allowedExtensions: _ledgerFileExtensions,
+      );
+      if (file == null || !mounted) return;
       final path = file.path;
       if (path != null) {
         controller.open(path);
       } else {
-        // 移动端 SAF：无本地路径，按内容读取
+        // 无本地路径时按内容读取（如 iOS 文件提供方）。
         final bytes = await file.readAsBytes();
         if (!mounted) return;
         controller.openText(utf8.decode(bytes), null);
@@ -246,15 +277,34 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   Future<void> _save({bool saveAs = false}) async {
     try {
-      if (saveAs || controller.filePath == null) {
-        // file_picker v13：saveFile 直接写入字节内容，返回保存位置
-        final uri = await FilePicker.saveFile(
-          dialogTitle: '保存账本',
-          fileName: 'main.bean',
-          bytes: Uint8List.fromList(utf8.encode(controller.doc.toText())),
+      final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+      final text = controller.doc.toText();
+      if (isAndroid && !saveAs && controller.contentUri != null) {
+        // 写回用户打开的 SAF 原文档，而不是应用缓存里的副本。
+        await _androidFiles.write(controller.contentUri!, text);
+        controller.markSaved(
+          null,
+          uri: controller.contentUri,
+          name: controller.displayName,
         );
-        if (uri == null) return;
-        controller.markSaved(uri.scheme == 'file' ? uri.toFilePath() : null);
+      } else if (saveAs || controller.filePath == null) {
+        if (isAndroid) {
+          final saved = await _androidFiles.saveAs(
+            fileName: 'main.bean',
+            text: text,
+          );
+          if (saved == null) return;
+          controller.markSaved(null, uri: saved.uri, name: saved.name);
+        } else {
+          // file_picker v13：saveFile 直接写入字节内容，返回保存位置
+          final uri = await FilePicker.saveFile(
+            dialogTitle: '保存账本',
+            fileName: 'main.bean',
+            bytes: Uint8List.fromList(utf8.encode(text)),
+          );
+          if (uri == null) return;
+          controller.markSaved(uri.scheme == 'file' ? uri.toFilePath() : null);
+        }
       } else {
         controller.save();
       }
@@ -297,7 +347,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   /// AppBar 标题：账本文件名（去掉目录）+ 未保存圆点，避免长路径挤爆一行。
   String _ledgerTitle() {
     final path = controller.filePath;
-    if (path == null) return '未命名账本';
+    if (path == null) {
+      return controller.displayName ?? '未命名账本';
+    }
     final name = path.replaceAll(r'\', '/').split('/').last;
     return name.isEmpty ? path : name;
   }
