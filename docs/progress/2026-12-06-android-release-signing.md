@@ -16,9 +16,10 @@
 - 本地 `flutter build apk --release --split-per-abi` 成功；arm64 APK 的 v2 签名验证通过，实际证书 SHA-256 与固定指纹完全一致。
 - CI 实测确认 GitHub Secrets 还原的密钥与本机一致；兼容 Build Tools 37 将 apksigner 输出改为 `V2 Signer: certificate ...` 的新格式，避免解析为空而误报证书不一致。
 
-## 下一步
+## 发布与用户迁移
 
-- 提交并发布 v0.3.3，观察 CI 的固定签名构建与证书校验。
+- v0.3.3 已发布：https://github.com/menglingjie/master-bean/releases/tag/v0.3.3
+- 发布 CI run 47621813320 全绿；Release APK 实际证书与固定指纹 `e36f570ad85de8582ccd7de17fcc42a5b8111be44f8b80bdb14adcfe544ecdb7` 一致。
 - 用户从旧版安装 v0.3.3 前需备份账本与应用配置、卸载旧版；从 v0.3.3 起后续版本可直接覆盖升级。
 
 ## 遗留
