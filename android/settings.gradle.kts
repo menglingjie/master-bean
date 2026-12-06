@@ -12,6 +12,8 @@ pluginManagement {
 
     repositories {
         google()
+        // Google 官方 Maven Central 镜像，避免 CI 访问 Central 时被限流。
+        maven(url = "https://maven-central.storage-download.googleapis.com/maven2")
         mavenCentral()
         gradlePluginPortal()
     }
