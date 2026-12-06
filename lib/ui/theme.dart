@@ -112,9 +112,9 @@ class AppColors extends ThemeExtension<AppColors> {
 abstract final class AppText {
   static const List<FontFeature> tabular = [FontFeature.tabularFigures()];
 
-  /// 概览大数字（净资产/本月结余）。
-  static TextStyle amountLg(Color color) => TextStyle(
-        fontSize: 28,
+  /// 概览大数字（净资产/本月结余）。[size] 供窄屏降档使用。
+  static TextStyle amountLg(Color color, {double size = 28}) => TextStyle(
+        fontSize: size,
         fontWeight: FontWeight.w600,
         color: color,
         fontFeatures: tabular,

@@ -47,6 +47,7 @@ class AmountText extends StatelessWidget {
     required this.currency,
     this.tone = AmountTone.neutral,
     this.showSign = false,
+    this.size = 15,
     this.style,
   }) : amounts = null;
 
@@ -56,6 +57,7 @@ class AmountText extends StatelessWidget {
     super.key,
     this.tone = AmountTone.neutral,
     this.showSign = false,
+    this.size = 15,
     this.style,
   })  : value = null,
         currency = null;
@@ -65,6 +67,7 @@ class AmountText extends StatelessWidget {
   final String? currency;
   final AmountTone tone;
   final bool showSign;
+  final double size;
   final TextStyle? style;
 
   String _prefix(Decimal v) {
@@ -101,6 +104,12 @@ class AmountText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(_text(), style: style ?? AppText.amountMd(_color(context)));
+    final base = style ?? AppText.amountMd(_color(context));
+    return Text(
+      _text(),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: base.copyWith(fontSize: size),
+    );
   }
 }

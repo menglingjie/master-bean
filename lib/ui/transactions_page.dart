@@ -109,73 +109,76 @@ class _OverviewCard extends StatelessWidget {
     final summary = controller.summary(month: month);
     final colors = AppTheme.colorsOf(context);
     final theme = Theme.of(context);
-    final netNegative = summary.net.values
-        .any((v) => v.isNegative);
+    final netNegative = summary.net.values.any((v) => v.isNegative);
     final netTone =
         netNegative ? AmountTone.expense : AmountTone.income;
 
-    Widget stat(String label, Map<String, Decimal> value, AmountTone tone) {
-      return Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label, style: theme.textTheme.bodySmall?.copyWith(color: colors.muted)),
-            const SizedBox(height: AppSpacing.xs),
-            AmountText.multi(
-              value,
-              tone: tone,
-              showSign: true,
-              style: AppText.amountMd(
-                  tone == AmountTone.income ? colors.income : colors.expense),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return SectionCard(
-      title: Text(
-        month == null ? '全部月份 · 收支概览' : '$month · 收支概览',
-        style: theme.textTheme.titleMedium,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+    // 窄屏大数字降档：等宽数字在部分中文字体下宽度接近全角。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final big = constraints.maxWidth >= 600 ? 28.0 : 22.0;
+        return SectionCard(
+          title: Text(
+            month == null ? '全部月份 · 收支概览' : '$month · 收支概览',
+            style: theme.textTheme.titleMedium,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              stat('支出', summary.expense, AmountTone.expense),
-              Container(
-                width: 1,
-                height: 36,
-                margin: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                color: colors.border,
+              _statRow(context, '支出', summary.expense, AmountTone.expense),
+              const SizedBox(height: AppSpacing.xs),
+              _statRow(context, '收入', summary.income, AmountTone.income),
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Divider(height: 1, color: colors.border),
               ),
-              stat('收入', summary.income, AmountTone.income),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-            child: Divider(height: 1, color: colors.border),
-          ),
-          Row(
-            children: [
-              Text('结余',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: colors.muted)),
-              const Spacer(),
-              AmountText.multi(
+              _statRow(
+                context,
+                '结余',
                 summary.net,
-                tone: netTone,
-                showSign: true,
-                style: AppText.amountLg(netNegative ? colors.expense : colors.income),
+                netTone,
+                size: big,
+                emphasize: true,
               ),
             ],
           ),
-        ],
-      ),
+        );
+      },
+    );
+  }
+
+  /// 「标签 + 右对齐金额」行；窄屏不溢出（超长数字省略而非撑破）。
+  Widget _statRow(
+    BuildContext context,
+    String label,
+    Map<String, Decimal> value,
+    AmountTone tone, {
+    double size = 15,
+    bool emphasize = false,
+  }) {
+    final colors = AppTheme.colorsOf(context);
+    final theme = Theme.of(context);
+    final color = tone == AmountTone.income ? colors.income : colors.expense;
+    return Row(
+      children: [
+        Text(
+          label,
+          style: emphasize
+              ? theme.textTheme.titleSmall
+              : theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+        ),
+        const Spacer(),
+        Flexible(
+          child: AmountText.multi(
+            value,
+            tone: tone,
+            showSign: true,
+            style: AppText.amountLg(color, size: size),
+          ),
+        ),
+      ],
     );
   }
 }

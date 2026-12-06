@@ -13,7 +13,7 @@ import 'llm_entry_dialog.dart';
 import 'report_page.dart';
 import 'settings_dialog.dart';
 import 'theme.dart';
-import 'transaction_editor.dart';
+import 'transaction_editor_page.dart';
 import 'transactions_page.dart';
 
 const _ledgerFileExtensions = ['bean', 'beancount', 'txt'];
@@ -47,9 +47,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 
   Future<void> _addTransaction() async {
-    final txn = await showDialog<Transaction>(
-      context: context,
-      builder: (_) => TransactionEditor(accounts: controller.activeAccounts),
+    final txn = await showTransactionEditor(
+      context,
+      accounts: controller.activeAccounts,
     );
     if (txn == null || !mounted) return;
     try {
@@ -61,16 +61,16 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   /// 一句话记账：LLM 生成草稿 → 打开编辑器预填 → 用户确认保存。
   Future<void> _aiEntry() async {
-    final draft = await showDialog<Transaction>(
-      context: context,
-      builder: (_) => LlmEntryDialog(
-          accounts: controller.activeAccounts, parser: widget.llmParser),
+    final draft = await showLlmEntryDialog(
+      context,
+      accounts: controller.activeAccounts,
+      parser: widget.llmParser,
     );
     if (draft == null || !mounted) return;
-    final txn = await showDialog<Transaction>(
-      context: context,
-      builder: (_) => TransactionEditor(
-          accounts: controller.activeAccounts, initial: draft),
+    final txn = await showTransactionEditor(
+      context,
+      accounts: controller.activeAccounts,
+      initial: draft,
     );
     if (txn == null || !mounted) return;
     try {
@@ -92,10 +92,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 
   Future<void> _editTransaction(TransactionEntry entry) async {
-    final txn = await showDialog<Transaction>(
-      context: context,
-      builder: (_) => TransactionEditor(
-          accounts: controller.activeAccounts, initial: entry.txn),
+    final txn = await showTransactionEditor(
+      context,
+      accounts: controller.activeAccounts,
+      initial: entry.txn,
     );
     if (txn == null || !mounted) return;
     try {

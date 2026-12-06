@@ -1,22 +1,57 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
-/// 一句话记账输入框：调用 LLM 生成交易草稿并返回（由调用方打开编辑器）。
-/// [parser] 可注入自定义解析函数（测试用），默认走 LlmConfig + LlmClient。
-class LlmEntryDialog extends StatefulWidget {
+import 'settings_dialog.dart';
+import 'theme.dart';
+
+/// 打开「一句话记账」输入（UI-2026-12-06 §6.3）：
+/// 紧凑屏走底部弹板，中/大屏走对话框。返回 LLM 生成的交易草稿
+/// （由调用方打开编辑器预填，用户确认后才落账）。
+Future<Transaction?> showLlmEntryDialog(
+  BuildContext context, {
+  required List<OpenEntry> accounts,
+  Future<Transaction> Function(String input)? parser,
+}) {
+  final compact = MediaQuery.sizeOf(context).width < Breakpoints.compact;
+  final content = LlmEntrySheet(accounts: accounts, parser: parser);
+  if (compact) {
+    return showModalBottomSheet<Transaction>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppTheme.colorsOf(context).card,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
+      ),
+      builder: (_) => content,
+    );
+  }
+  return showDialog<Transaction>(
+    context: context,
+    builder: (_) => content,
+  );
+}
+
+/// 自然语言输入 → LLM 草稿。示例 chips、生成中状态、未配置直达设置。
+class LlmEntrySheet extends StatefulWidget {
   final List<OpenEntry> accounts;
   final Future<Transaction> Function(String input)? parser;
 
-  const LlmEntryDialog({super.key, required this.accounts, this.parser});
+  const LlmEntrySheet({super.key, required this.accounts, this.parser});
 
   @override
-  State<LlmEntryDialog> createState() => _LlmEntryDialogState();
+  State<LlmEntrySheet> createState() => _LlmEntrySheetState();
 }
 
-class _LlmEntryDialogState extends State<LlmEntryDialog> {
+class _LlmEntrySheetState extends State<LlmEntrySheet> {
   final _input = TextEditingController();
   bool _busy = false;
   String? _error;
+
+  static const _examples = ['午饭 35 元', '昨天打车 12.5', '工资 20000'];
+
+  bool get _configured => LlmConfig.load() != null;
 
   @override
   void dispose() {
@@ -54,63 +89,151 @@ class _LlmEntryDialogState extends State<LlmEntryDialog> {
         .parseEntry(input, accounts: widget.accounts);
   }
 
+  Future<void> _openSettings() async {
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => SettingsDialog(accounts: widget.accounts),
+    );
+    if (mounted) setState(() {}); // 配置后刷新未配置提示
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('一句话记账'),
-      content: SizedBox(
-        width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              key: const Key('llm_input'),
-              controller: _input,
-              autofocus: true,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                hintText: '如：午饭 35 元 / 昨天打车 12.5 / 工资 20000',
-                labelText: '用自然语言描述这笔账',
-              ),
-              onSubmitted: (_) => _generate(),
-            ),
-            const SizedBox(height: 12),
-            if (_busy)
-              const Row(children: [
-                SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
-                SizedBox(width: 8),
-                Text('正在请 LLM 生成…'),
-              ]),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_error!,
-                    style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontSize: 13)),
-              ),
-            if (!_busy && _error == null)
-              Text('生成后会进入记账页面，确认或修改后再保存。',
-                  style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final compact = MediaQuery.sizeOf(context).width < Breakpoints.compact;
+
+    final body = Padding(
+      padding: EdgeInsets.only(
+        left: AppSpacing.xl,
+        right: AppSpacing.xl,
+        top: compact ? AppSpacing.md : AppSpacing.xl,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + AppSpacing.xl,
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton.icon(
-          key: const Key('llm_generate'),
-          onPressed: _busy ? null : _generate,
-          icon: const Icon(Icons.auto_awesome, size: 18),
-          label: const Text('生成'),
-        ),
-      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (compact)
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: colors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          Text('一句话记账', style: theme.textTheme.titleLarge),
+          const SizedBox(height: AppSpacing.lg),
+          TextField(
+            key: const Key('llm_input'),
+            controller: _input,
+            autofocus: true,
+            enabled: !_busy,
+            maxLines: 2,
+            minLines: 1,
+            decoration: const InputDecoration(
+              hintText: '如：午饭 35 元 / 昨天打车 12.5 / 工资 20000',
+              labelText: '用自然语言描述这笔账',
+            ),
+            onSubmitted: (_) => _generate(),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              for (final e in _examples)
+                ActionChip(
+                  key: Key('llm_example_$e'),
+                  label: Text(e, style: theme.textTheme.labelMedium),
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          _input.text = e;
+                          _input.selection = TextSelection.collapsed(
+                              offset: _input.text.length);
+                        },
+                ),
+            ],
+          ),
+          if (!_configured) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Icon(Icons.warning_amber_rounded,
+                    size: 16, color: theme.colorScheme.error),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text('未配置 LLM',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: theme.colorScheme.error)),
+                ),
+                TextButton(
+                  onPressed: _openSettings,
+                  child: const Text('去设置'),
+                ),
+              ],
+            ),
+          ],
+          if (_busy) ...[
+            const SizedBox(height: AppSpacing.md),
+            Row(children: [
+              const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: AppSpacing.sm),
+              Text('正在请 LLM 生成…', style: theme.textTheme.bodySmall),
+            ]),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(_error!,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.error)),
+          ],
+          if (!_busy && _error == null && _configured) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text('生成后会进入记账页面，确认或修改后再保存。',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: colors.muted)),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: _busy ? null : () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                flex: 2,
+                child: FilledButton.icon(
+                  key: const Key('llm_generate'),
+                  onPressed: _busy ? null : _generate,
+                  icon: const Icon(Icons.auto_awesome, size: 18),
+                  label: const Text('生成'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    if (compact) return body;
+    // 中/大屏：对话框
+    return Dialog(
+      child: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(child: body),
+      ),
     );
   }
 }

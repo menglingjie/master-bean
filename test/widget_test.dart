@@ -9,6 +9,12 @@ import 'package:master_bean/ui/widgets/section_card.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 void main() {
+  /// 编辑器字段可能在对话框滚动区内，先滚动到可见再操作。
+  Future<void> ensureVisible(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
+
   test('账本文件扩展名校验支持大小写并拒绝其他文件', () {
     for (final name in [
       'main.bean',
@@ -31,21 +37,26 @@ void main() {
     await tester.tap(find.byKey(const Key('add_txn')));
     await tester.pumpAndSettle();
 
+    await ensureVisible(tester, find.byKey(const Key('editor_narration')));
     await tester.enterText(find.byKey(const Key('editor_narration')), '午餐');
 
     // 账户 1：下拉选择 餐饮（Expenses:Food）
+    await ensureVisible(tester, find.byKey(const Key('editor_account_0')));
     await tester.tap(find.byKey(const Key('editor_account_0')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('餐饮（Expenses:Food）').last);
     await tester.pumpAndSettle();
+    await ensureVisible(tester, find.byKey(const Key('editor_amount_0')));
     await tester.enterText(find.byKey(const Key('editor_amount_0')), '35');
 
     // 账户 2：下拉选择 银行卡（Assets:Bank），金额留空自动平衡
+    await ensureVisible(tester, find.byKey(const Key('editor_account_1')));
     await tester.tap(find.byKey(const Key('editor_account_1')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('银行卡（Assets:Bank）').last);
     await tester.pumpAndSettle();
 
+    await ensureVisible(tester, find.byKey(const Key('editor_submit')));
     await tester.tap(find.byKey(const Key('editor_submit')));
     await tester.pumpAndSettle();
 
@@ -145,6 +156,7 @@ void main() {
     // 先记一笔
     await tester.tap(find.byKey(const Key('add_txn')));
     await tester.pumpAndSettle();
+    await ensureVisible(tester, find.byKey(const Key('editor_narration')));
     await tester.enterText(find.byKey(const Key('editor_narration')), '午餐');
     await tester.tap(find.byKey(const Key('editor_account_0')));
     await tester.pumpAndSettle();
@@ -170,9 +182,13 @@ void main() {
     expect(narration.controller!.text, '午餐');
 
     // 修改金额与摘要；第二行金额清空以重新自动平衡
+    await ensureVisible(tester, find.byKey(const Key('editor_narration')));
     await tester.enterText(find.byKey(const Key('editor_narration')), '午餐改');
+    await ensureVisible(tester, find.byKey(const Key('editor_amount_0')));
     await tester.enterText(find.byKey(const Key('editor_amount_0')), '40');
+    await ensureVisible(tester, find.byKey(const Key('editor_amount_1')));
     await tester.enterText(find.byKey(const Key('editor_amount_1')), '');
+    await ensureVisible(tester, find.byKey(const Key('editor_submit')));
     await tester.tap(find.byKey(const Key('editor_submit')));
     await tester.pumpAndSettle();
 
@@ -399,6 +415,75 @@ void main() {
     await tester.tap(find.byKey(const Key('save_ledger')));
     await tester.pumpAndSettle();
     expect(find.text('新建账本'), findsNothing);
+  });
+
+  testWidgets('紧凑屏记账：全屏编辑器 + hero金额联动 + 实时平衡徽标',
+      (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('add_txn')));
+    await tester.pumpAndSettle();
+
+    // 紧凑屏 = 全屏页：关闭按钮与底部操作栏（而非对话框）
+    expect(find.byKey(const Key('editor_close')), findsOneWidget);
+    expect(find.byKey(const Key('editor_cancel')), findsOneWidget);
+
+    // hero 金额双向联动到第一行分录
+    await tester.enterText(find.byKey(const Key('editor_amount_top')), '35');
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('editor_amount_0')))
+            .controller!
+            .text,
+        '35');
+
+    // 日期：日历选择器可打开
+    await ensureVisible(tester, find.byKey(const Key('editor_date_pick')));
+    await tester.tap(find.byKey(const Key('editor_date_pick')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarDatePicker), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    // 分录账户 1：餐饮
+    await ensureVisible(tester, find.byKey(const Key('editor_narration')));
+    await tester.enterText(find.byKey(const Key('editor_narration')), '午餐');
+    await ensureVisible(tester, find.byKey(const Key('editor_account_0')));
+    await tester.tap(find.byKey(const Key('editor_account_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）').last);
+    await tester.pumpAndSettle();
+
+    // 账户 2 留空 → 「自动平衡」；填入 40 → 差额 5；改 35 → 已平衡
+    await ensureVisible(tester, find.byKey(const Key('editor_account_1')));
+    await tester.tap(find.byKey(const Key('editor_account_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('银行卡（Assets:Bank）').last);
+    await tester.pumpAndSettle();
+    expect(find.text('自动平衡'), findsOneWidget);
+
+    await ensureVisible(tester, find.byKey(const Key('editor_amount_1')));
+    await tester.enterText(find.byKey(const Key('editor_amount_1')), '40');
+    await tester.pumpAndSettle();
+    expect(find.text('差额 75.00 CNY'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('editor_amount_1')), '-35');
+    await tester.pumpAndSettle();
+    expect(find.text('已平衡'), findsOneWidget);
+
+    await ensureVisible(tester, find.byKey(const Key('editor_submit')));
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+    // 回到交易页（全屏页关闭），交易已写入
+    expect(find.byKey(const Key('editor_close')), findsNothing);
+    expect(controller.doc.transactions, hasLength(1));
+    expect(checkBalance(controller.doc.transactions.single.txn).balanced,
+        isTrue);
   });
 
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {

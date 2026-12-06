@@ -1,0 +1,699 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:master_bean_core/master_bean_core.dart';
+
+import '../account_templates.dart';
+import '../ledger_controller.dart';
+import 'llm_entry_dialog.dart';
+import 'theme.dart';
+import 'widgets/amount_text.dart';
+import 'widgets/section_card.dart';
+
+/// 打开记账编辑器（UI-2026-12-06 §6.2）：
+/// 紧凑屏走全屏页（拇指操作、完整宽度），中/大屏走居中对话框。
+Future<Transaction?> showTransactionEditor(
+  BuildContext context, {
+  required List<OpenEntry> accounts,
+  Transaction? initial,
+}) {
+  // 始终走路由：紧凑屏/中屏的外观由页面 build 时依据自身宽度决定
+  // （调用点宽度在布局切换期可能不准确，见 widget 测试）。
+  return Navigator.of(context).push<Transaction>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) =>
+          TransactionEditorPage(accounts: accounts, initial: initial),
+    ),
+  );
+}
+
+/// 手工记账：大金额 hero 卡 + 基本信息 + 动态分录行 + 实时平衡指示。
+/// 账户从账本已 open 的账户中下拉选择（显示账本内别名）；留空一行金额自动平衡。
+/// 传入 [initial] 时为编辑模式，预填原交易内容。
+class TransactionEditorPage extends StatefulWidget {
+  final List<OpenEntry> accounts;
+  final Transaction? initial;
+
+  const TransactionEditorPage({super.key, required this.accounts, this.initial});
+
+  @override
+  State<TransactionEditorPage> createState() => _TransactionEditorPageState();
+}
+
+class _PostingRow {
+  String? account;
+  final amount = TextEditingController();
+  final currency = TextEditingController(text: 'CNY');
+
+  void dispose() {
+    amount.dispose();
+    currency.dispose();
+  }
+}
+
+class _TransactionEditorPageState extends State<TransactionEditorPage> {
+  final _date = TextEditingController();
+  final _payee = TextEditingController();
+  final _narration = TextEditingController();
+  final _rows = <_PostingRow>[];
+
+  /// hero 金额框与第一行分录双向联动（共享数据源是 [_rows][0]）。
+  late final _topAmount = TextEditingController();
+  String? _amountError;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    if (initial != null) {
+      _date.text = initial.date;
+      _payee.text = initial.payee ?? '';
+      _narration.text = initial.narration;
+      for (final p in initial.postings) {
+        final row = _PostingRow()..account = p.account;
+        row.amount.text = p.amount?.number.toPlainString() ?? '';
+        row.currency.text = p.amount?.currency ?? 'CNY';
+        _rows.add(row);
+      }
+    } else {
+      _date.text = LedgerController.today();
+    }
+    while (_rows.length < 2) {
+      _rows.add(_PostingRow());
+    }
+    _topAmount.text = _rows.first.amount.text;
+  }
+
+  @override
+  void dispose() {
+    _date.dispose();
+    _payee.dispose();
+    _narration.dispose();
+    _topAmount.dispose();
+    for (final r in _rows) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
+  /// 第一行金额 → hero 金额框。
+  void _syncTopFromRow() {
+    final text = _rows.first.amount.text;
+    if (_topAmount.text != text) {
+      _topAmount.value = TextEditingValue(
+          text: text, selection: TextSelection.collapsed(offset: text.length));
+    }
+    setState(() {}); // 刷新平衡徽标
+  }
+
+  /// hero 金额框 → 第一行金额。
+  void _syncRowFromTop(String text) {
+    if (_rows.first.amount.text != text) {
+      _rows.first.amount.value = TextEditingValue(
+          text: text, selection: TextSelection.collapsed(offset: text.length));
+    }
+    setState(() {});
+  }
+
+  /// AI 填充：唤出 LLM 输入框，用生成结果替换当前表单内容。
+  Future<void> _aiFill() async {
+    final txn = await showLlmEntryDialog(
+      context,
+      accounts: widget.accounts,
+    );
+    if (txn == null || !mounted) return;
+    setState(() {
+      _amountError = null;
+      _date.text = txn.date;
+      _payee.text = txn.payee ?? '';
+      _narration.text = txn.narration;
+      for (final r in _rows) {
+        r.dispose();
+      }
+      _rows.clear();
+      for (final p in txn.postings) {
+        final row = _PostingRow()..account = p.account;
+        row.amount.text = p.amount?.number.toPlainString() ?? '';
+        row.currency.text = p.amount?.currency ?? 'CNY';
+        _rows.add(row);
+      }
+      while (_rows.length < 2) {
+        _rows.add(_PostingRow());
+      }
+      _topAmount.text = _rows.first.amount.text;
+    });
+  }
+
+  /// 当前表单构造的预览交易（金额解析失败按留空处理，提交时再内联报错）。
+  Transaction _preview() {
+    final postings = [
+      for (final r in _rows)
+        if (r.account != null)
+          Posting(
+            r.account!,
+            _parseAmount(r.amount.text, r.currency.text),
+          ),
+    ];
+    return Transaction(
+      date: _date.text.trim(),
+      payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
+      narration: _narration.text.trim(),
+      postings: postings,
+    );
+  }
+
+  Amount? _parseAmount(String text, String currency) {
+    final t = text.trim();
+    if (t.isEmpty) return null;
+    try {
+      return Amount(Decimal.parse(t), currency.trim());
+    } on Object {
+      return null;
+    }
+  }
+
+  void _submit() {
+    final postings = <Posting>[];
+    for (final r in _rows) {
+      if (r.account == null) continue;
+      final text = r.amount.text.trim();
+      if (text.isEmpty) {
+        postings.add(Posting(r.account!));
+        continue;
+      }
+      try {
+        postings.add(Posting(
+            r.account!, Amount(Decimal.parse(text), r.currency.text.trim())));
+      } on FormatException catch (e) {
+        setState(() => _amountError = '金额格式不正确：${e.message}');
+        return;
+      }
+    }
+    Navigator.pop(
+      context,
+      Transaction(
+        date: _date.text.trim(),
+        payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
+        narration: _narration.text.trim(),
+        postings: postings,
+      ),
+    );
+  }
+
+  Future<void> _pickDate() async {
+    final current = DateTime.tryParse(_date.text.trim()) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _date.text = _formatDate(picked));
+  }
+
+  static String _formatDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    // 用 LayoutBuilder 判定档位（约束变化即时可靠）。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < Breakpoints.compact;
+        if (compact) return _fullscreen(context);
+        // 中/大屏：居中对话框 + 遮罩，视觉等同 showDialog。
+        return Scaffold(
+          backgroundColor: const Color(0x99000000),
+          body: Center(child: _dialog(context)),
+        );
+      },
+    );
+  }
+
+  // ---------- 外壳：全屏页（紧凑屏） ----------
+
+  Widget _fullscreen(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          key: const Key('editor_close'),
+          icon: const Icon(Icons.close),
+          tooltip: '放弃',
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(widget.initial == null ? '记一笔' : '编辑交易'),
+        actions: [
+          IconButton(
+            key: const Key('editor_ai'),
+            icon: const Icon(Icons.auto_awesome),
+            tooltip: 'AI 填充（自然语言生成）',
+            onPressed: _aiFill,
+          ),
+        ],
+        bottom: _appBarDivider(context),
+      ),
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: _form(context, true),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: AppTheme.colorsOf(context).card,
+            border: Border(
+                top: BorderSide(color: AppTheme.colorsOf(context).border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  key: const Key('editor_cancel'),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  key: const Key('editor_submit'),
+                  onPressed: _submit,
+                  child: const Text('入账'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  PreferredSizeWidget _appBarDivider(BuildContext context) => PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(
+          height: 1,
+          color: AppTheme.colorsOf(context).border,
+        ),
+      );
+
+  // ---------- 外壳：居中对话框（中/大屏） ----------
+
+  Widget _dialog(BuildContext context) {
+    final theme = Theme.of(context);
+    return Dialog(
+      child: Container(
+        width: 560,
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(widget.initial == null ? '记一笔' : '编辑交易',
+                    style: theme.textTheme.titleLarge),
+                const Spacer(),
+                IconButton(
+                  key: const Key('editor_ai'),
+                  icon: const Icon(Icons.auto_awesome),
+                  tooltip: 'AI 填充（自然语言生成）',
+                  onPressed: _aiFill,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Flexible(
+              child: SingleChildScrollView(child: _form(context, false)),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  key: const Key('editor_cancel'),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                FilledButton(
+                  key: const Key('editor_submit'),
+                  onPressed: _submit,
+                  child: const Text('入账'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------- 表单 ----------
+
+  Widget _form(BuildContext context, bool compact) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final first = _rows.first;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.accounts.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Text('还没有账户，请先到"账户"页添加账户',
+                style: TextStyle(color: theme.colorScheme.error)),
+          ),
+        // hero 金额卡：与第一行分录双向联动。
+        SectionCard(
+          title: Text('金额', style: theme.textTheme.titleMedium),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('editor_amount_top'),
+                      controller: _topAmount,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      textAlign: TextAlign.end,
+                      style: AppText.amountLg(theme.colorScheme.onSurface),
+                      decoration: const InputDecoration(
+                        hintText: '0.00',
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
+                      ),
+                      onChanged: _syncRowFromTop,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  _CurrencyChip(
+                    controller: first.currency,
+                    onChanged: () => setState(() {}),
+                  ),
+                ],
+              ),
+              if (_amountError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: Text(_amountError!,
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: theme.colorScheme.error)),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text('默认填入第一行分录金额',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: colors.muted)),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        // 基本信息。
+        SectionCard(
+          title: Text('基本信息', style: theme.textTheme.titleMedium),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('editor_date'),
+                controller: _date,
+                decoration: InputDecoration(
+                  labelText: '日期 YYYY-MM-DD',
+                  suffixIcon: IconButton(
+                    key: const Key('editor_date_pick'),
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    tooltip: '选择日期',
+                    onPressed: _pickDate,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                key: const Key('editor_payee'),
+                controller: _payee,
+                decoration: const InputDecoration(labelText: '收款方（可空）'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                key: const Key('editor_narration'),
+                controller: _narration,
+                decoration: const InputDecoration(labelText: '摘要'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        // 分录行 + 实时平衡指示。
+        SectionCard(
+          title: Text('分录', style: theme.textTheme.titleMedium),
+          trailing: _BalanceBadge(preview: _preview()),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, row) in _rows.indexed) ...[
+                if (i > 0) const Divider(height: AppSpacing.lg),
+                _PostingRowEditor(
+                  index: i,
+                  row: row,
+                  accounts: widget.accounts,
+                  compact: compact,
+                  onAmountChanged: _syncTopFromRow,
+                  onCurrencyChanged: () => setState(() {}),
+                  onRemove: _rows.length <= 2
+                      ? null
+                      : () => setState(() {
+                            final removed = _rows.removeAt(i);
+                            removed.dispose();
+                          }),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('editor_add_row'),
+                  onPressed: () => setState(() => _rows.add(_PostingRow())),
+                  icon: const Icon(Icons.add),
+                  label: const Text('添加账户行'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// hero 卡内的币种选择 chip：短小、不占宽度。
+class _CurrencyChip extends StatelessWidget {
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+
+  const _CurrencyChip({required this.controller, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      key: const Key('editor_currency_top'),
+      tooltip: '货币',
+      padding: EdgeInsets.zero,
+      onSelected: (v) {
+        controller.text = v;
+        onChanged();
+      },
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: 'CNY', child: Text('CNY')),
+        PopupMenuItem(value: 'USD', child: Text('USD')),
+        PopupMenuItem(value: 'EUR', child: Text('EUR')),
+        PopupMenuItem(value: 'HKD', child: Text('HKD')),
+        PopupMenuItem(value: 'JPY', child: Text('JPY')),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+        decoration: BoxDecoration(
+          border: Border.all(color: AppTheme.colorsOf(context).border),
+          borderRadius: BorderRadius.circular(AppRadius.chip),
+        ),
+        child: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (context, value, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(value.text.isEmpty ? 'CNY' : value.text,
+                  style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(width: AppSpacing.xs),
+              const Icon(Icons.arrow_drop_down, size: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 单条分录编辑：紧凑屏「账户独占一行 / 金额+币种+删除一行」，
+/// 中/大屏四控件同行。
+class _PostingRowEditor extends StatelessWidget {
+  final int index;
+  final _PostingRow row;
+  final List<OpenEntry> accounts;
+  final bool compact;
+  final VoidCallback onAmountChanged;
+  final VoidCallback onCurrencyChanged;
+  final VoidCallback? onRemove;
+
+  const _PostingRowEditor({
+    required this.index,
+    required this.row,
+    required this.accounts,
+    required this.compact,
+    required this.onAmountChanged,
+    required this.onCurrencyChanged,
+    this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final accountField = DropdownMenu<String>(
+      key: Key('editor_account_$index'),
+      expandedInsets: EdgeInsets.zero,
+      hintText: '选择账户',
+      enabled: accounts.isNotEmpty,
+      initialSelection: row.account,
+      dropdownMenuEntries: [
+        for (final a in accounts)
+          DropdownMenuEntry(value: a.account, label: accountDisplay(a)),
+      ],
+      onSelected: (v) {
+        row.account = v;
+        onCurrencyChanged(); // 触发重建
+      },
+    );
+
+    final amountField = TextField(
+      key: Key('editor_amount_$index'),
+      controller: row.amount,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: index == 0 ? '金额' : '金额（留空自动平衡）',
+      ),
+      onChanged: (_) => onAmountChanged(),
+    );
+
+    final currencyField = SizedBox(
+      width: 96,
+      child: TextField(
+        key: Key('editor_currency_$index'),
+        controller: row.currency,
+        decoration: const InputDecoration(labelText: '货币'),
+        onChanged: (_) => onCurrencyChanged(),
+      ),
+    );
+
+    final removeButton = IconButton(
+      key: Key('editor_remove_$index'),
+      icon: const Icon(Icons.remove_circle_outline),
+      tooltip: '删除此行',
+      onPressed: onRemove,
+    );
+
+    if (!compact) {
+      return Row(
+        children: [
+          Expanded(flex: 3, child: accountField),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(flex: 2, child: amountField),
+          const SizedBox(width: AppSpacing.sm),
+          currencyField,
+          removeButton,
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        accountField,
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          children: [
+            Expanded(flex: 3, child: amountField),
+            const SizedBox(width: AppSpacing.sm),
+            currencyField,
+            const SizedBox(width: AppSpacing.xs),
+            removeButton,
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 分录卡标题右侧的实时平衡徽标。
+class _BalanceBadge extends StatelessWidget {
+  final Transaction preview;
+
+  const _BalanceBadge({required this.preview});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final report = checkBalance(preview);
+
+    if (report.hasEmptyPosting) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.autorenew, size: 14, color: colors.muted),
+          const SizedBox(width: AppSpacing.xs),
+          Text('自动平衡',
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.muted)),
+        ],
+      );
+    }
+    if (report.balanced) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.check_circle_outline, size: 14, color: colors.income),
+          const SizedBox(width: AppSpacing.xs),
+          Text('已平衡',
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.income)),
+        ],
+      );
+    }
+    final residual = report.residuals.entries
+        .firstWhere((e) => !e.value.isZero, orElse: () => report.residuals.entries.first);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.error_outline, size: 14, color: colors.expense),
+        const SizedBox(width: AppSpacing.xs),
+        Text(
+          '差额 ${formatCurrencyValue(residual.value)} ${residual.key}',
+          style: theme.textTheme.bodySmall?.copyWith(color: colors.expense),
+        ),
+      ],
+    );
+  }
+}
