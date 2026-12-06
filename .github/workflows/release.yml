@@ -99,7 +99,38 @@ jobs:
           flutter-version: '3.50.1'
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release --split-per-abi
+      - name: 配置 Android 发布签名
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          : "${ANDROID_KEYSTORE_BASE64:?缺少 GitHub Secret ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?缺少 GitHub Secret ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?缺少 GitHub Secret ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?缺少 GitHub Secret ANDROID_KEY_PASSWORD}"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/master-bean-release.jks"
+          cat > android/key.properties <<EOF
+          storeFile=$RUNNER_TEMP/master-bean-release.jks
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+          chmod 600 android/key.properties "$RUNNER_TEMP/master-bean-release.jks"
+      - name: 构建 Android APK
+        run: flutter build apk --release --split-per-abi
+      - name: 校验 Android 发布证书
+        run: |
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          EXPECTED="$(tr -d ' :\r\n' < android/release-cert.sha256 | tr 'A-F' 'a-f')"
+          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ' :\r\n' | tr 'A-F' 'a-f')"
+          if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::APK 签名证书与 android/release-cert.sha256 不一致，拒绝发布。"
+            exit 1
+          fi
+          echo "APK 发布证书 SHA-256：$ACTUAL"
       - run: cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/master_bean-android-arm64-v8a.apk
       - uses: actions/upload-artifact@v4
         with:

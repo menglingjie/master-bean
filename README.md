@@ -49,7 +49,9 @@ GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型�
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.3.2**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
+从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.3.3**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
+
+**Android 升级说明**：v0.3.0–v0.3.2 使用了各次 CI 构建的临时签名，无法直接升级到固定签名的 v0.3.3。请先备份账本并记录应用配置，再卸载旧版、安装 v0.3.3；从 v0.3.3 起，后续版本可正常覆盖升级。
 
 ## 发布流程（维护者）
 
@@ -61,6 +63,8 @@ git push origin v0.2.0
 ```
 
 发布说明（可选）：提交 `docs/release/<tag>.md`，CI 会作为 Release notes；缺省自动生成。macOS 包未签名；Android 当前提供 arm64 APK，iOS 发布待后续里程碑。
+
+Android release 签名私钥与口令通过仓库 Secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 提供。私钥及口令须另有安全备份，不得提交到仓库；CI 会按 `android/release-cert.sha256` 校验最终 APK，证书不一致时拒绝发布。
 
 ## 文档与留痕
 
