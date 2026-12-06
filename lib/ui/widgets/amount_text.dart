@@ -1,0 +1,106 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:master_bean_core/master_bean_core.dart';
+
+import '../theme.dart';
+
+/// Decimal 便捷判定（core 未提供，展示层使用）。
+extension DecimalDisplay on Decimal {
+  bool get isNegative => compareTo(Decimal.fromInt(0)) < 0;
+
+  Decimal get abs => isNegative ? -this : this;
+}
+
+/// 金额语义色角色。
+enum AmountTone { income, expense, neutral }
+
+/// 千分位格式化：35 → 35.00，-12000 → -12,000.00。
+String formatCurrencyValue(Decimal value, {int minScale = 2}) {
+  final plain = value.toPlainString(minScale: minScale);
+  final negative = plain.startsWith('-');
+  final body = negative ? plain.substring(1) : plain;
+  final dot = body.indexOf('.');
+  final intPart = dot < 0 ? body : body.substring(0, dot);
+  final rest = dot < 0 ? '' : body.substring(dot);
+  final grouped = intPart.replaceAllMapped(
+      RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]},');
+  return '${negative ? '-' : ''}$grouped$rest';
+}
+
+/// 多货币汇总的展示文本（如 `1,280.00 CNY · 12.00 USD`）。
+String formatAmountsMap(Map<String, Decimal> amounts, {int minScale = 2}) {
+  if (amounts.isEmpty) return '0.00';
+  return amounts.entries
+      .map((e) =>
+          '${formatCurrencyValue(e.value, minScale: minScale)} ${e.key}')
+      .join(' · ');
+}
+
+/// 金额文本：等宽数字（tabular figures）+ 语义色 + 右对齐工具（§4.2）。
+///
+/// [AmountTone.expense]/[AmountTone.income] 配 [showSign] 时加 `-`/`+` 前缀；
+/// neutral 按数值正负自动加 `-`。
+class AmountText extends StatelessWidget {
+  /// 单币种金额。
+  const AmountText(
+    this.value, {
+    super.key,
+    required this.currency,
+    this.tone = AmountTone.neutral,
+    this.showSign = false,
+    this.style,
+  }) : amounts = null;
+
+  /// 多币种汇总（key 为货币代码）。
+  const AmountText.multi(
+    this.amounts, {
+    super.key,
+    this.tone = AmountTone.neutral,
+    this.showSign = false,
+    this.style,
+  })  : value = null,
+        currency = null;
+
+  final Decimal? value;
+  final Map<String, Decimal>? amounts;
+  final String? currency;
+  final AmountTone tone;
+  final bool showSign;
+  final TextStyle? style;
+
+  String _prefix(Decimal v) {
+    if (showSign) {
+      return switch (tone) {
+        AmountTone.income => '+',
+        AmountTone.expense => '-',
+        AmountTone.neutral => v.isNegative ? '-' : '',
+      };
+    }
+    return v.isNegative ? '-' : '';
+  }
+
+  Color _color(BuildContext context) {
+    final colors = AppTheme.colorsOf(context);
+    return switch (tone) {
+      AmountTone.income => colors.income,
+      AmountTone.expense => colors.expense,
+      AmountTone.neutral => Theme.of(context).colorScheme.onSurface,
+    };
+  }
+
+  String _text() {
+    final multi = amounts;
+    if (multi != null) {
+      if (multi.isEmpty) return '0.00';
+      return multi.entries
+          .map((e) => '${_prefix(e.value)}'
+              '${formatCurrencyValue(e.value)} ${e.key}')
+          .join(' · ');
+    }
+    return '${_prefix(value!)}${formatCurrencyValue(value!)} $currency';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(_text(), style: style ?? AppText.amountMd(_color(context)));
+  }
+}

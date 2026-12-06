@@ -85,6 +85,41 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 收支汇总（展示层聚合，纯读取不改状态）：
+  /// 支出 = Expenses:* 各 posting 绝对值之和；收入 = Income:* 绝对值之和；
+  /// 结余 = 收入 - 支出。均按货币分列，[month] 为 YYYY-MM（null=全部）。
+  ({Map<String, Decimal> expense, Map<String, Decimal> income, Map<String, Decimal> net})
+      summary({String? month}) {
+    final expense = <String, Decimal>{};
+    final income = <String, Decimal>{};
+
+    void add(Map<String, Decimal> map, Posting p) {
+      final a = p.amount;
+      if (a == null) return;
+      final raw = a.number;
+      final value = raw.compareTo(Decimal.fromInt(0)) < 0 ? -raw : raw;
+      map.update(a.currency, (v) => v + value, ifAbsent: () => value);
+    }
+
+    for (final e in doc.transactions) {
+      final txn = e.txn;
+      if (month != null && !txn.date.startsWith(month)) continue;
+      for (final p in txn.postings) {
+        if (p.account.startsWith('Expenses:')) {
+          add(expense, p);
+        } else if (p.account.startsWith('Income:')) {
+          add(income, p);
+        }
+      }
+    }
+    final net = <String, Decimal>{};
+    for (final c in {...expense.keys, ...income.keys}) {
+      net[c] = (income[c] ?? Decimal.fromInt(0)) -
+          (expense[c] ?? Decimal.fromInt(0));
+    }
+    return (expense: expense, income: income, net: net);
+  }
+
   /// 账本中交易出现过的月份（YYYY-MM，倒序），用于筛选。
   List<String> get txnMonths {
     final months = <String>{

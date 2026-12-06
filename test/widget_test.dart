@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean/ledger_controller.dart';
 import 'package:master_bean/main.dart';
 import 'package:master_bean/ui/ledger_home_page.dart';
+import 'package:master_bean/ui/widgets/section_card.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 void main() {
@@ -158,10 +159,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.doc.transactions, hasLength(1));
 
-    // 展开交易并点击编辑
+    // 点击交易行直接打开编辑器（新交互：点行=编辑）
     await tester.tap(find.text('午餐'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
 
     // 编辑器预填原内容
@@ -199,7 +198,8 @@ void main() {
     await tester.pumpWidget(MasterBeanApp(controller: controller));
     expect(find.text('午餐'), findsOneWidget);
 
-    await tester.tap(find.text('午餐'));
+    // 新交互：行尾 ⋮ 菜单 → 删除
+    await tester.tap(find.byKey(const Key('txn_more_2026-01-02')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
@@ -265,31 +265,62 @@ void main() {
       ),
     );
     await tester.pumpWidget(MasterBeanApp(controller: controller));
-    expect(find.widgetWithText(ExpansionTile, '午餐'), findsOneWidget);
-    expect(find.widgetWithText(ExpansionTile, '地铁'), findsOneWidget);
+    // 搜索框自身也匹配文本，断言一律限定在交易列表内
+    Finder txnRow(String text) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(text));
+    expect(txnRow('午餐'), findsOneWidget);
+    expect(txnRow('地铁'), findsOneWidget);
 
-    // 月份筛选：2026-02 只剩地铁
-    await tester.tap(find.byKey(const Key('txn_month_filter')));
+    // 月份筛选：2026-02 只剩地铁（月份 chips）
+    await tester.tap(find.text('2026-02'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2026-02').last);
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(ExpansionTile, '地铁'), findsOneWidget);
-    expect(find.widgetWithText(ExpansionTile, '午餐'), findsNothing);
+    expect(txnRow('地铁'), findsOneWidget);
+    expect(txnRow('午餐'), findsNothing);
 
-    // 关键词搜索：在全部月份中搜"午餐"
-    await tester.tap(find.byKey(const Key('txn_month_filter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('全部月份').last);
+    // 关键词搜索：回到全部月份后搜"午餐"
+    await tester.tap(find.text('全部月份'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('txn_search')), '午餐');
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(ExpansionTile, '午餐'), findsOneWidget);
-    expect(find.widgetWithText(ExpansionTile, '地铁'), findsNothing);
+    expect(txnRow('午餐'), findsOneWidget);
+    expect(txnRow('地铁'), findsNothing);
 
     // 无结果提示
     await tester.enterText(find.byKey(const Key('txn_search')), '不存在');
     await tester.pumpAndSettle();
     expect(find.text('没有符合筛选条件的交易'), findsOneWidget);
+  });
+
+  testWidgets('交易页概览卡：支出/收入/结余与金额语义色', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Income:Salary\n'
+        '2026-01-01 open Assets:Bank\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank  -35.00 CNY\n'
+        '2026-01-05 * "工资"\n'
+        '  Income:Salary  -12000.00 CNY\n'
+        '  Assets:Bank  12000.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    // 概览卡（页面第一张 SectionCard）：支出/收入/结余
+    Finder overview(String text) => find.descendant(
+        of: find.byType(SectionCard).first, matching: find.text(text));
+    expect(overview('支出'), findsOneWidget);
+    expect(overview('收入'), findsOneWidget);
+    expect(overview('结余'), findsOneWidget);
+    expect(overview('-35.00 CNY'), findsOneWidget);
+    expect(overview('+12,000.00 CNY'), findsOneWidget);
+    expect(overview('+11,965.00 CNY'), findsOneWidget);
+
+    // 筛选到 2026-01 月份后概览联动（该账本全部交易均在 1 月）
+    await tester.tap(find.text('2026-01'));
+    await tester.pumpAndSettle();
+    expect(overview('+11,965.00 CNY'), findsOneWidget);
   });
 
   testWidgets('关闭账户后不再出现在可选账户中', (tester) async {

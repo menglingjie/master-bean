@@ -14,6 +14,7 @@ import 'report_page.dart';
 import 'settings_dialog.dart';
 import 'theme.dart';
 import 'transaction_editor.dart';
+import 'transactions_page.dart';
 
 const _ledgerFileExtensions = ['bean', 'beancount', 'txt'];
 
@@ -442,160 +443,22 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   /// tab 内容：交易 / 账户 / 报表。
   Widget _buildBody(BuildContext context) {
     return switch (_tab) {
-      0 => Column(children: [
-          _TransactionFilter(
-            months: controller.txnMonths,
-            month: _month,
-            onMonthChanged: (m) => setState(() => _month = m),
-            onQueryChanged: (q) => setState(() => _query = q),
-          ),
-          Expanded(
-            child: _TransactionList(controller,
-                month: _month,
-                query: _query,
-                onEdit: _editTransaction,
-                onDelete: _deleteTransaction),
-          ),
-        ]),
+      0 => TransactionsPage(
+          controller: controller,
+          month: _month,
+          query: _query,
+          onMonthChanged: (m) => setState(() => _month = m),
+          onQueryChanged: (q) => setState(() => _query = q),
+          onEdit: _editTransaction,
+          onDelete: _deleteTransaction,
+          onAdd: _addTransaction,
+        ),
       1 => _AccountList(controller,
         onAdd: _addAccount,
         onEdit: _editAccount,
         onClose: _closeAccount),
       _ => ReportPage(controller: controller),
     };
-  }
-}
-
-/// 交易筛选栏：月份下拉 + 关键词搜索。
-class _TransactionFilter extends StatelessWidget {
-  final List<String> months;
-  final String? month;
-  final ValueChanged<String?> onMonthChanged;
-  final ValueChanged<String> onQueryChanged;
-
-  const _TransactionFilter({
-    required this.months,
-    required this.month,
-    required this.onMonthChanged,
-    required this.onQueryChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 170,
-            child: DropdownMenu<String?>(
-              key: const Key('txn_month_filter'),
-              expandedInsets: EdgeInsets.zero,
-              initialSelection: month,
-              dropdownMenuEntries: [
-                const DropdownMenuEntry<String?>(value: null, label: '全部月份'),
-                for (final m in months)
-                  DropdownMenuEntry<String?>(value: m, label: m),
-              ],
-              onSelected: onMonthChanged,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              key: const Key('txn_search'),
-              decoration: const InputDecoration(
-                hintText: '搜索摘要 / 收款方 / 账户',
-                prefixIcon: Icon(Icons.search),
-                isDense: true,
-              ),
-              onChanged: (q) => onQueryChanged(q.trim()),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TransactionList extends StatelessWidget {
-  final LedgerController controller;
-  final String? month;
-  final String query;
-  final void Function(TransactionEntry) onEdit;
-  final void Function(TransactionEntry) onDelete;
-
-  const _TransactionList(this.controller,
-      {required this.month,
-      required this.query,
-      required this.onEdit,
-      required this.onDelete});
-
-  @override
-  Widget build(BuildContext context) {
-    final txns = controller.transactions.where((e) {
-      final t = e.txn;
-      if (month != null && !t.date.startsWith(month!)) return false;
-      if (query.isNotEmpty) {
-        final hay =
-            '${t.narration} ${t.payee ?? ''} ${t.postings.map((p) => p.account).join(' ')}'
-                .toLowerCase();
-        if (!hay.contains(query.toLowerCase())) return false;
-      }
-      return true;
-    }).toList();
-    if (txns.isEmpty) {
-      return Center(
-          child: Text(month != null || query.isNotEmpty
-              ? '没有符合筛选条件的交易'
-              : '还没有交易，点击右下角"记账"开始'));
-    }
-    return ListView.builder(
-      itemCount: txns.length,
-      itemBuilder: (context, i) {
-        final e = txns[i];
-        final t = e.txn;
-        final title =
-            t.payee == null ? t.narration : '${t.payee} · ${t.narration}';
-        return ExpansionTile(
-          leading: Text(t.date),
-          title: Text(title.isEmpty ? '（无摘要）' : title),
-          trailing: e.hasComplexPostings ? const Text('complex') : null,
-          children: [
-            for (final p in t.postings)
-              ListTile(
-                dense: true,
-                title: Text(p.account),
-                trailing: Text(p.amount?.toString() ?? '（留空）'),
-              ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!e.hasComplexPostings)
-                    TextButton.icon(
-                      key: Key('edit_txn_${t.date}_$i'),
-                      onPressed: () => onEdit(e),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('编辑'),
-                    ),
-                  TextButton.icon(
-                    key: Key('delete_txn_${t.date}_$i'),
-                    onPressed: () => onDelete(e),
-                    icon: Icon(Icons.delete_outline,
-                        size: 18, color: Theme.of(context).colorScheme.error),
-                    label: Text('删除',
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error)),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
   }
 }
 
