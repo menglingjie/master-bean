@@ -10,7 +10,7 @@ MasterBean：跨平台（Windows/Linux/macOS/Android/iOS）复式记账软件，
 - 账本核心：`packages/core`（pub 包名 `master_bean_core`），纯 Dart，禁止依赖 Flutter，保证可独立测试、未来可复用
 - CLI：`packages/cli`（pub 包名 `master_bean_cli`，可执行名 `mbean`），与 Flutter UI 并列前端（ADR-0003），账本逻辑只放 core
 - 根工程与 CLI 均通过 path 依赖引用 core；两个 package 均为 `publish_to: none`
-- 文档：`docs/adr/`（架构决策）、`docs/progress/`（进度日志）、`docs/release/<tag>.md`（发布说明，CI 读取）
+- 文档：`docs/adr/`（架构决策）、`docs/release/<tag>.md`（发布说明，CI 读取）、`docs/progress/`（本地进度日志，2026-12-06 起已加入 `.gitignore`，不再入库，仅本机留存）
 - CI：`.github/workflows/release.yml`，推送 `v*` tag 触发：强制测试（UI/core/cli）→ Linux/Windows/macOS 构建 GUI 与 CLI → 自动上传 GitHub Release；Flutter 版本固定 3.50.1
 
 ## 本机环境
@@ -31,7 +31,7 @@ MasterBean：跨平台（Windows/Linux/macOS/Android/iOS）复式记账软件，
 
 ## 工作约定
 
-1. **留痕**：每次工作结束（或中断前）在 `docs/progress/` 写/更新当日日志：完成内容、下一步、遗留问题；重要技术决策在 `docs/adr/` 新增 ADR（编号递增，格式见已有文件）
+1. **留痕**：每次工作结束（或中断前）在 `docs/progress/` 写/更新当日日志：完成内容、下一步、遗留问题（2026-12-06 起该目录仅本地留存，不提交）；重要技术决策在 `docs/adr/` 新增 ADR（编号递增，格式见已有文件）
 2. **提交**：语义化提交（`feat:` / `fix:` / `docs:` / `test:` / `chore:` / `refactor:`），小步提交；里程碑完成后更新 README 里程碑状态
 3. **核心库**：复式校验、beancount 解析/序列化等逻辑放 `packages/core`，UI 层只做展示与交互
 4. **beancount 兼容**：只实现明确的子集（见 ADR），遇到不支持的指令必须保留原文、不丢数据

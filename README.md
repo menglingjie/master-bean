@@ -82,7 +82,7 @@ Android release 签名私钥与口令通过仓库 Secrets `ANDROID_KEYSTORE_BASE
 ## 文档与留痕
 
 - `docs/adr/`：架构决策记录（ADR），重要技术决策均在此留痕
-- `docs/progress/`：进度日志，每次工作记录完成内容、下一步与遗留问题，便于随时中断续做
+- `docs/progress/`：进度日志（`2026-12-06` 起转为本地留存，已加入 `.gitignore`、不再入库），每次工作记录完成内容、下一步与遗留问题，便于随时中断续做
 
 ## 开发
 

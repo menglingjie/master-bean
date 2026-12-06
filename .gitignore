@@ -50,6 +50,9 @@ app.*.map.json
 # 本地工具/技能数据（非项目源码）
 /.opencode/
 
+# 进度日志：本地留存，不公开入库（历史约定见 AGENTS.md）
+docs/progress/
+
 # Kotlin 编译会话产物
 /.kotlin/
 .android/

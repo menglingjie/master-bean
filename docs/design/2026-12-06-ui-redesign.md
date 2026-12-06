@@ -317,7 +317,7 @@ compact 全屏页 / 桌面对话框；表单分区「服务」「默认扣款账
   - `lib/ui/add_account_dialog.dart`（重画）、`report_page.dart`（重画）
 - **余额计算**：账户页/概览卡需要按账户余额，复用 `LedgerReport.build(controller.doc)`（已有 lines 含每账户余额），在 controller 加一个 `LedgerReport get report` getter + 缓存（同一 notifyListeners 周期内重建无压力，账本量级小，不做 memo）。
 - **测试同步更新**：`test/widget_test.dart` 中依赖 `ExpansionTile`/文本的用例改为点行打开编辑器（`find.text('午餐')` 仍可用：标题文本不变）；新增键值必须覆盖上面列出的全部既有键。全量 `flutter test` + `flutter analyze` 通过为验收标准。
-- **文档**：新增 ADR-0005（UI 重构决策）：mobile-first 断点、底部导航、全屏录入、无新依赖等；`docs/progress/` 当日日志；README 里程碑更新。
+- **文档**：新增 ADR-0005（UI 重构决策）：mobile-first 断点、底部导航、全屏录入、无新依赖等；`docs/progress/` 当日日志（本地留存，不再入库）；README 里程碑更新。
 
 ---
 
