@@ -40,6 +40,12 @@ GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型�
 
 使用：GUI 右下角 ✨ 按钮，或记账/编辑页面内的 ✨（AI 填充）；CLI：`mbean quick main.bean "午饭 35 元"`。
 
+## 日志（可选，默认关闭）
+
+日志用于排查 LLM 交互与账本操作问题。默认不写任何文件；在 `~/.master_bean/logging.json`（Windows 为 `%USERPROFILE%\.master_bean\logging.json`）中设置 `{"enabled": true}` 后，按天写入 `~/.master_bean/logs/mbean-YYYY-MM-DD.log`（JSON Lines）。也可用环境变量 `MBEAN_LOG=1` 开启、`MBEAN_LOG_DIR` 指定目录。
+
+日志会记录 LLM 的提示词、用户输入、模型响应与解析结果，以及账本打开/保存、交易与账户增删改等关键操作；**不会记录 API Key**。日志目录可在配置中用 `directory` 字段覆盖。GUI 设置页开关待 UI 重构完成后接入。
+
 ## 下载
 
 从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.3.2**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。

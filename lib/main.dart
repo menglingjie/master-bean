@@ -10,11 +10,14 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 移动端没有可靠的 HOME，配置文件放应用文档目录
+  // 移动端没有可靠的 HOME，配置与日志放应用文档目录
   if (Platform.isAndroid || Platform.isIOS) {
     final dir = await getApplicationDocumentsDirectory();
     LlmConfig.configPathOverride = '${dir.path}/config.json';
+    LogConfig.configPathOverride = '${dir.path}/logging.json';
+    LogConfig.directoryOverride = '${dir.path}/logs';
   }
+  AppLogger.instance.configureFromConfig();
   runApp(MasterBeanApp(controller: LedgerController()));
 }
 

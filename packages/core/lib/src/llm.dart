@@ -5,6 +5,7 @@ import 'dart:io';
 import 'amount.dart';
 import 'decimal.dart';
 import 'entries.dart';
+import 'logging.dart';
 import 'transaction.dart';
 
 /// LLM 配置：OpenAI 兼容 API（baseUrl 如 https://api.openai.com/v1
@@ -97,7 +98,11 @@ class LlmConfig {
 class LlmClient {
   final LlmConfig config;
 
-  const LlmClient(this.config);
+  /// 日志写入器；默认使用全局 [AppLogger.instance]（未启用时为空操作）。
+  final AppLogger logger;
+
+  LlmClient(this.config, {AppLogger? logger})
+      : logger = logger ?? AppLogger.instance;
 
   Future<Transaction> parseEntry(
     String input, {
@@ -117,6 +122,16 @@ class LlmClient {
       ],
     });
 
+    // 只记录请求内容与提示词，不记录 apiKey。
+    logger.info('llm.request', {
+      'baseUrl': config.baseUrl,
+      'model': config.model,
+      'currency': currency,
+      'today': today,
+      'input': input,
+      'systemPrompt': system,
+    });
+
     final client = HttpClient();
     try {
       final base = config.baseUrl.endsWith('/')
@@ -133,21 +148,46 @@ class LlmClient {
       final response = await request.close().timeout(
           const Duration(seconds: 60));
       final text = await response.transform(utf8.decoder).join();
+      logger.info('llm.response', {
+        'statusCode': response.statusCode,
+        'body': text,
+      });
       if (response.statusCode != 200) {
         throw StateError('LLM 请求失败 (${response.statusCode}): $text');
       }
       final decoded = jsonDecode(text) as Map<String, dynamic>;
       final content = decoded['choices'][0]['message']['content'] as String;
-      return parseDraft(content,
+      final txn = parseDraft(content,
           accounts: accounts, currency: currency, today: today);
-    } on SocketException catch (e) {
+      logger.info('llm.draft', _draftLog(txn));
+      return txn;
+    } on SocketException catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
       throw StateError('无法连接 LLM 服务: ${e.message}');
-    } on TimeoutException {
+    } on TimeoutException catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
       throw StateError('LLM 请求超时');
+    } on Object catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
+      rethrow;
     } finally {
       client.close();
     }
   }
+
+  static Map<String, Object?> _draftLog(Transaction txn) => {
+        'date': txn.date,
+        'payee': txn.payee,
+        'narration': txn.narration,
+        'postings': [
+          for (final p in txn.postings)
+            {
+              'account': p.account,
+              'amount': p.amount?.number.toPlainString(),
+              'currency': p.amount?.currency,
+            },
+        ],
+      };
 
   /// 解析 LLM 输出的 JSON 草稿并校验（账户必须已 open、金额/日期合法）。
   /// 独立出来便于无网络测试。

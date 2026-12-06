@@ -11,8 +11,12 @@ class LedgerController extends ChangeNotifier {
   String? filePath;
   bool dirty = false;
 
-  LedgerController({LedgerDocument? document, this.filePath})
-      : doc = document ?? LedgerDocument.parse('');
+  /// 关键操作日志；默认全局实例（未启用时为空操作）。
+  final AppLogger logger;
+
+  LedgerController({LedgerDocument? document, this.filePath, AppLogger? logger})
+      : logger = logger ?? AppLogger.instance,
+        doc = document ?? LedgerDocument.parse('');
 
   static String today() {
     final n = DateTime.now();
@@ -51,6 +55,7 @@ class LedgerController extends ChangeNotifier {
       }
       dirty = true;
     }
+    logger.info('ledger.new', {'withDefaultAccounts': withDefaultAccounts});
     notifyListeners();
   }
 
@@ -62,6 +67,12 @@ class LedgerController extends ChangeNotifier {
   }) {
     doc.appendOpen(
         date: date, account: account, currencies: currencies, name: name);
+    logger.info('account.add', {
+      'date': date,
+      'account': account,
+      'currencies': currencies,
+      'name': name,
+    });
     dirty = true;
     notifyListeners();
   }
@@ -75,12 +86,20 @@ class LedgerController extends ChangeNotifier {
   }) {
     doc.editAccount(entry,
         date: date, account: account, currencies: currencies, name: name);
+    logger.info('account.edit', {
+      'oldAccount': entry.account,
+      'date': date,
+      'account': account,
+      'currencies': currencies,
+      'name': name,
+    });
     dirty = true;
     notifyListeners();
   }
 
   void closeAccount(OpenEntry entry) {
     doc.appendClose(date: today(), account: entry.account);
+    logger.info('account.close', {'account': entry.account});
     dirty = true;
     notifyListeners();
   }
@@ -131,18 +150,26 @@ class LedgerController extends ChangeNotifier {
 
   void updateAccountName(OpenEntry entry, String? name) {
     doc.updateOpenName(entry, name);
+    logger.info('account.rename', {'account': entry.account, 'name': name});
     dirty = true;
     notifyListeners();
   }
 
   void deleteTransaction(TransactionEntry entry) {
     doc.deleteTransaction(entry);
+    logger.info('transaction.delete', {
+      'txn': formatTransaction(entry.txn).join('\n'),
+    });
     dirty = true;
     notifyListeners();
   }
 
   void updateTransaction(TransactionEntry entry, Transaction txn) {
     doc.replaceTransaction(entry, txn);
+    logger.info('transaction.update', {
+      'old': formatTransaction(entry.txn).join('\n'),
+      'new': formatTransaction(txn).join('\n'),
+    });
     dirty = true;
     notifyListeners();
   }
@@ -151,9 +178,16 @@ class LedgerController extends ChangeNotifier {
 
   /// 从文本打开账本（移动端 SAF 读取后无本地路径时 path 为 null）。
   void openText(String text, String? path) {
-    doc = LedgerDocument.parse(text);
+    try {
+      doc = LedgerDocument.parse(text);
+    } on Object catch (e, st) {
+      logger.error('ledger.open_failed', e,
+          data: {'path': path}, stackTrace: st);
+      rethrow;
+    }
     filePath = path;
     dirty = false;
+    logger.info('ledger.open', {'path': path, 'chars': text.length});
     notifyListeners();
   }
 
@@ -162,9 +196,17 @@ class LedgerController extends ChangeNotifier {
     if (target == null) {
       throw StateError('未指定保存路径');
     }
-    File(target).writeAsStringSync(doc.toText());
+    final text = doc.toText();
+    try {
+      File(target).writeAsStringSync(text);
+    } on Object catch (e, st) {
+      logger.error('ledger.save_failed', e,
+          data: {'path': target}, stackTrace: st);
+      rethrow;
+    }
     filePath = target;
     dirty = false;
+    logger.info('ledger.save', {'path': target, 'chars': text.length});
     notifyListeners();
   }
 
@@ -173,11 +215,15 @@ class LedgerController extends ChangeNotifier {
   void markSaved(String? path) {
     filePath = path;
     dirty = false;
+    logger.info('ledger.mark_saved', {'path': path});
     notifyListeners();
   }
 
   void addTransaction(Transaction txn) {
     doc.appendTransaction(txn);
+    logger.info('transaction.add', {
+      'txn': formatTransaction(txn).join('\n'),
+    });
     dirty = true;
     notifyListeners();
   }

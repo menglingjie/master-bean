@@ -81,6 +81,9 @@ void main() {
     var statusCode = 200;
 
     setUp(() async {
+      lastRequest = null;
+      responseBody = '';
+      statusCode = 200;
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       baseUrl = 'http://127.0.0.1:${server.port}/v1';
       server.listen((request) async {
@@ -153,6 +156,39 @@ void main() {
         () => client.parseEntry('x', accounts: accounts),
         throwsStateError,
       );
+    });
+
+    test('启用日志时记录请求与响应，且不含 apiKey', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': '{"date":"2026-12-04","narration":"午饭","postings":['
+                  '{"account":"Expenses:Food","amount":"35"},'
+                  '{"account":"Assets:Bank","amount":null}]}'
+            }
+          }
+        ]
+      });
+      final tmp = Directory.systemTemp.createTempSync('llm_log_test');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final logger = AppLogger(enabled: true, directory: tmp.path);
+      final client = LlmClient(
+        LlmConfig(
+            baseUrl: baseUrl, apiKey: 'super-secret', model: 'test-model'),
+        logger: logger,
+      );
+      await client.parseEntry('午饭 35 元', accounts: accounts,
+          now: DateTime(2026, 12, 4));
+
+      final file = tmp.listSync().whereType<File>().single;
+      final text = file.readAsStringSync();
+      expect(text, contains('llm.request'));
+      expect(text, contains('llm.response'));
+      expect(text, contains('llm.draft'));
+      expect(text, contains('午饭 35 元'));
+      expect(text, contains('Expenses:Food'));
+      expect(text, isNot(contains('super-secret')));
     });
   });
 

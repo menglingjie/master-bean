@@ -5,6 +5,8 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 /// CLI 入口，返回进程退出码。所有账本逻辑委托 master_bean_core。
 Future<int> runMbean(List<String> args) async {
+  AppLogger.instance.configureFromConfig();
+  AppLogger.instance.info('cli.run', {'args': args});
   final runner = CommandRunner<int>(
       'mbean', 'MasterBean 命令行记账（beancount 兼容）')
     ..addCommand(AccountsCommand())
