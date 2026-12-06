@@ -19,22 +19,38 @@
   - `packages/cli`：`dart analyze` 无问题，9 测试全过；
   - 根工程：`flutter analyze` 仅 1 个 info（`lib/ui/ledger_home_page.dart` 多余 `dart:typed_data` import，属在改文件，未动）；`flutter test` 12 测试全过。合计 64 测试。
 
+## Android 工具链补充
+
+按用户要求补装 Android 开发环境，所有大文件均使用国内镜像：
+
+- Android SDK 安装到 `~/sdk/android-sdk`，包含 command-line tools **24.0**、platform-tools **37.0.3**、platform **android-36**、build-tools **36.0.0**、NDK **28.2.13676358**（匹配 Flutter 3.50.1 默认版本）；Gradle 构建时另自动补齐 platform **android-35** 与 CMake **3.22.1**。
+- SDK 组件经腾讯云镜像 `https://mirrors.cloud.tencent.com/AndroidSDK/` 下载，command-line tools SHA1 校验通过：`004febf4fc1c08a429c3a8bb9811ce5b48c69652`。
+- `~/bin/android`、`~/bin/sdkmanager` 增加镜像包装器，后续安装/升级 SDK 组件仍走腾讯云；`~/.bashrc`、`~/.profile` 增加 `ANDROID_HOME`、`ANDROID_SDK_ROOT`、`SDK_TEST_BASE_URL` 与相关 PATH。
+- `flutter config --android-sdk ~/sdk/android-sdk` 已持久化 Flutter 使用的 SDK 路径；SDK licenses 已接受。
+- Gradle **9.5.0** 发行包经腾讯云镜像下载并预热 wrapper 缓存；`~/.gradle/init.d/domestic-mirrors.gradle` 将 Google Maven / Maven Central / Gradle Plugin Portal 重定向到阿里云镜像，Flutter 构件重定向到 `storage.flutter-io.cn`。
+- `flutter build apk --debug` 成功，产物为 `build/app/outputs/flutter-apk/app-debug.apk`（约 159MB），Android 构建链路端到端可用。
+- 验证结果：
+  - `flutter doctor -v`：Android toolchain ✓（SDK 36.0.0、platform android-36、build-tools 36.0.0、licenses accepted）；
+  - `packages/core` 43 测试、`packages/cli` 9 测试全部通过；
+  - 根工程 `flutter test` 有 2 个交易编辑器交互用例失败，原因是同时进行的 P3 全屏交易编辑器重构改变了旧测试的点击层级，与 Android 环境安装无关；其余用例通过。
+
 ## 环境状态（flutter doctor）
 
 - Flutter 3.50.1 / Dart 3.14.0 ✓（未入 PATH，按 AGENTS.md 约定用 `~/sdk/flutter/bin/flutter` 全路径调用）
 - Linux 桌面工具链 ✓（clang/cmake/ninja/GTK 等已由用户 apt 安装，release 构建验证通过）
-- Android 工具链 ✗：`/usr/lib/android-sdk` 只有 platform-tools，缺 cmdline-tools/platforms/build-tools；Java 17 已有。经用户确认暂不安装。
+- Android 工具链 ✓：`~/sdk/android-sdk`，SDK 36.0.0 / platform android-36 / build-tools 36.0.0 / NDK 28.2.13676358，licenses accepted，APK 构建验证通过。
 - Chrome ✓（Web 目标可用）
 - PATH 提示（flutter/dart not on path）为 AGENTS.md 约定行为，有意忽略。
 
 ## 下一步
 
-1. 环境本身已完备（桌面目标）。可直接 `flutter run -d linux`、`flutter test`、`flutter analyze`。
-2. Android SDK：经确认**暂不安装**（AGENTS.md 环境约定只列 Flutter/Dart/gh）。待需要构建 APK 时再装 cmdline-tools + platforms + build-tools 到 `~/sdk/android-sdk`。
-3. 修复 `ledger_home_page.dart` 的 `unnecessary_import` info（用户在手改动中）。
-4. 在具备环境的前提下继续 `2026-12-06-android-open-bean.md` 的下一步：Android 打开账真实机验证。
+1. 桌面与 Android 构建环境均已完备。可直接运行 `flutter run -d linux`、`flutter build apk`，或在 `flutter doctor --android-licenses` 后连接真机调试。
+2. 继续完成正在进行的 P3 交易编辑器重构，并同步调整 `test/widget_test.dart` 中旧版弹窗交互的 2 个失败用例。
+3. 在具备环境的前提下继续 `2026-12-06-android-open-bean.md` 的下一步：Android 打开账真实机验证。
 
 ## 遗留问题
 
 - `flutter --version` 首次运行时会 `git fetch` GitHub 检查更新，国内网络可能失败（RPC failed），仅提示、不影响使用；每日一次的版本检查同样。
+- 系统 apt 包 `/usr/lib/android-sdk/platform-tools/adb` 与 SDK 内 adb 并存，`flutter doctor` 会提示 multiple adb binaries；当前 PATH 优先使用 `~/sdk/android-sdk` 版本，不影响构建。
+- 未安装 Android Emulator 与系统镜像；当前可通过 USB 真机调试，如需模拟器再单独安装。
 - iOS 目标需 macOS 机器，本机不涉及。
