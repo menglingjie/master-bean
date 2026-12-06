@@ -10,7 +10,7 @@ import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
 import 'llm_entry_dialog.dart';
 import 'report_page.dart';
-import 'settings_dialog.dart';
+import 'settings_page.dart';
 import 'theme.dart';
 import 'transaction_editor_page.dart';
 import 'transactions_page.dart';
@@ -80,9 +80,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 
   Future<void> _openSettings() async {
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => SettingsDialog(accounts: controller.activeAccounts),
+    final saved = await showSettings(
+      context,
+      accounts: controller.activeAccounts,
     );
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context)
@@ -247,6 +247,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       } else {
         controller.save();
       }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('已保存')));
     } on Object catch (e) {
       _showError('保存失败', e);
     }
@@ -410,7 +413,17 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                           ],
                         ),
                         const VerticalDivider(width: 1),
-                        Expanded(child: _buildBody(context)),
+                        Expanded(
+                          child: constraints.maxWidth >= Breakpoints.medium
+                              ? Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                        maxWidth: 960),
+                                    child: _buildBody(context),
+                                  ),
+                                )
+                              : _buildBody(context),
+                        ),
                       ],
                     ),
               bottomNavigationBar: compact

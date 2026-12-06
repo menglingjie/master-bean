@@ -495,8 +495,10 @@ void main() {
     await tester.tap(find.byKey(const Key('editor_date_pick')));
     await tester.pumpAndSettle();
     expect(find.byType(CalendarDatePicker), findsOneWidget);
-    await tester.tap(find.text('取消'));
+    // 点遮罩关闭（对话框按钮在测试视口外时更稳）
+    await tester.tapAt(const Offset(4, 4));
     await tester.pumpAndSettle();
+    expect(find.byType(CalendarDatePicker), findsNothing);
 
     // 分录账户 1：餐饮
     await ensureVisible(tester, find.byKey(const Key('editor_narration')));

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
-import 'settings_dialog.dart';
+import 'settings_page.dart';
 import 'theme.dart';
 
 /// 打开「一句话记账」输入（UI-2026-12-06 §6.3）：
@@ -90,10 +90,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
   }
 
   Future<void> _openSettings() async {
-    await showDialog<bool>(
-      context: context,
-      builder: (_) => SettingsDialog(accounts: widget.accounts),
-    );
+    await showSettings(context, accounts: widget.accounts);
     if (mounted) setState(() {}); // 配置后刷新未配置提示
   }
 
