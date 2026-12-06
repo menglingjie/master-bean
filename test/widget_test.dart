@@ -589,6 +589,41 @@ void main() {
         isTrue);
   });
 
+  testWidgets('设置页可开关日志并立即生效', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('master_bean_log_ui');
+    final oldLlmPath = LlmConfig.configPathOverride;
+    final oldLogPath = LogConfig.configPathOverride;
+    final oldLogDir = LogConfig.directoryOverride;
+    LlmConfig.configPathOverride = '${tmp.path}/config.json';
+    LogConfig.configPathOverride = '${tmp.path}/logging.json';
+    LogConfig.directoryOverride = '${tmp.path}/logs';
+    AppLogger.instance.configure(enabled: false);
+    addTearDown(() {
+      LlmConfig.configPathOverride = oldLlmPath;
+      LogConfig.configPathOverride = oldLogPath;
+      LogConfig.directoryOverride = oldLogDir;
+      AppLogger.instance.configure(enabled: false);
+      tmp.deleteSync(recursive: true);
+    });
+
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+
+    expect(AppLogger.instance.enabled, isFalse);
+    await ensureVisible(tester, find.byKey(const Key('logging_enabled')));
+    await tester.tap(find.byKey(const Key('logging_enabled')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('llm_settings_save')));
+    await tester.pumpAndSettle();
+
+    expect(AppLogger.instance.enabled, isTrue);
+    final logConfigFile = File('${tmp.path}/logging.json');
+    expect(logConfigFile.existsSync(), isTrue);
+    expect(logConfigFile.readAsStringSync(), contains('"enabled": true'));
+  });
+
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
     final controller = LedgerController()..newLedger();
     final draft = Transaction(

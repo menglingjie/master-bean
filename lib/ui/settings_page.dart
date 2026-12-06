@@ -4,7 +4,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 import 'theme.dart';
 import 'widgets/section_card.dart';
 
-/// 打开 LLM 设置页（UI-2026-12-06 §6.6）：紧凑屏全屏页，中/大屏对话框。
+/// 打开设置页（UI-2026-12-06 §6.6）：紧凑屏全屏页，中/大屏对话框。
 /// 保存成功返回 true（调用方弹 SnackBar 提示）。
 Future<bool?> showSettings(
   BuildContext context, {
@@ -18,8 +18,8 @@ Future<bool?> showSettings(
   );
 }
 
-/// LLM 设置：OpenAI 兼容 API + 默认扣款账户。
-/// 保存到本地配置文件（~/.master_bean/config.json，Windows 为 %USERPROFILE%\.master_bean\）。
+/// 设置：LLM（OpenAI 兼容 API + 默认扣款账户）与诊断日志开关。
+/// 保存到本地配置文件（~/.master_bean/config.json、logging.json）。
 class SettingsPage extends StatefulWidget {
   final List<OpenEntry> accounts;
 
@@ -34,6 +34,8 @@ class _SettingsPageState extends State<SettingsPage> {
   final _apiKey = TextEditingController();
   final _model = TextEditingController();
   String? _defaultPayment;
+  bool _loggingEnabled = false;
+  String? _logDirectory;
 
   @override
   void initState() {
@@ -43,6 +45,10 @@ class _SettingsPageState extends State<SettingsPage> {
     _apiKey.text = config?.apiKey ?? '';
     _model.text = config?.model ?? '';
     _defaultPayment = config?.defaultPaymentAccount;
+
+    final logConfig = LogConfig.load();
+    _loggingEnabled = logConfig.enabled;
+    _logDirectory = logConfig.directory;
   }
 
   @override
@@ -60,6 +66,16 @@ class _SettingsPageState extends State<SettingsPage> {
       model: _model.text.trim(),
       defaultPaymentAccount: _defaultPayment,
     ).save();
+
+    final logConfig =
+        LogConfig(enabled: _loggingEnabled, directory: _logDirectory);
+    logConfig.save();
+    // 立即生效，无需重启。
+    AppLogger.instance.configure(
+      enabled: logConfig.enabled,
+      directory: logConfig.directory,
+    );
+
     Navigator.pop(context, true);
   }
 
@@ -81,7 +97,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 tooltip: '放弃',
                 onPressed: () => Navigator.pop(context),
               ),
-              title: const Text('LLM 设置'),
+              title: const Text('设置'),
               bottom: PreferredSize(
                 preferredSize: const Size.fromHeight(1),
                 child: Container(
@@ -142,8 +158,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('LLM 设置（一句话记账）',
-                        style: theme.textTheme.titleLarge),
+                    Text('设置', style: theme.textTheme.titleLarge),
                     const SizedBox(height: AppSpacing.lg),
                     Flexible(child: SingleChildScrollView(child: form)),
                     const SizedBox(height: AppSpacing.lg),
@@ -179,7 +194,8 @@ class _SettingsPageState extends State<SettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionCard(
-          title: Text('服务', style: theme.textTheme.titleMedium),
+          title:
+              Text('LLM 服务（一句话记账）', style: theme.textTheme.titleMedium),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -240,6 +256,47 @@ class _SettingsPageState extends State<SettingsPage> {
                             : '${a.name}（${a.account}）'),
                 ],
                 onSelected: (v) => setState(() => _defaultPayment = v),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SectionCard(
+          title: Text('诊断日志', style: theme.textTheme.titleMedium),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('启用本地日志',
+                            style: theme.textTheme.titleSmall),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          '记录 LLM 交互与账本关键操作，默认关闭',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppTheme.colorsOf(context).muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('logging_enabled'),
+                    value: _loggingEnabled,
+                    onChanged: (v) => setState(() => _loggingEnabled = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                '日志目录：${_logDirectory ?? LogConfig.defaultDirectory()}\n'
+                '启用后按天写入 mbean-YYYY-MM-DD.log；不会记录 API Key。',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: AppTheme.colorsOf(context).muted),
               ),
             ],
           ),

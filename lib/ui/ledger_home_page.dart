@@ -86,7 +86,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     );
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('LLM 设置已保存')));
+          .showSnackBar(const SnackBar(content: Text('设置已保存')));
     }
   }
 
@@ -328,7 +328,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                   IconButton(
                     key: const Key('settings'),
                     icon: const Icon(Icons.settings_outlined),
-                    tooltip: 'LLM 设置',
+                    tooltip: '设置',
                     onPressed: _openSettings,
                   ),
                   PopupMenuButton<String>(

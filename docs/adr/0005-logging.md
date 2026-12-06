@@ -28,7 +28,7 @@
    - **绝不记录 apiKey**；日志中只出现 baseUrl、model 与请求/响应正文
    - 未启用时所有写入为空操作，不创建目录或文件
    - 日志写入异常被静默忽略，绝不影响记账主流程
-6. **运行时开关**：`AppLogger.instance.configure(...)` / `configureFromConfig()` 可在不重启的情况下切换；后续 UI 重构完成后在设置页加入开关。
+6. **运行时开关**：`AppLogger.instance.configure(...)` / `configureFromConfig()` 可在不重启的情况下切换；GUI 设置页“诊断日志”开关保存后立即调用 `configure` 生效。
 
 ## 理由
 
