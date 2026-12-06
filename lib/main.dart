@@ -18,7 +18,10 @@ Future<void> main() async {
     LogConfig.directoryOverride = '${dir.path}/logs';
   }
   AppLogger.instance.configureFromConfig();
-  runApp(MasterBeanApp(controller: LedgerController()));
+  // 自动保存默认开启，开关持久化在 save.json（设置页可改）。
+  final controller = LedgerController()
+    ..autoSave = AutoSaveConfig.load().enabled;
+  runApp(MasterBeanApp(controller: controller));
 }
 
 class MasterBeanApp extends StatelessWidget {

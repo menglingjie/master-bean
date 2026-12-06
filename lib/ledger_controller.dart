@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,19 @@ class LedgerController extends ChangeNotifier {
   LedgerDocument doc;
   String? filePath;
   bool dirty = false;
+
+  /// 自动保存开关（默认开，见设置页）：开启且有可写回位置时，
+  /// 每次改动后立即写盘；失败只记日志，不影响记账主流程。
+  bool autoSave = true;
+
+  /// 无本地路径时的自动保存写回实现（如 Android SAF content:// 文档，
+  /// 需经平台通道异步写入）；由 UI 注入，null 表示仅支持本地文件路径。
+  /// 实现返回 false 表示当前没有可写回的目标（如尚未保存过的新账本），
+  /// 此时保持未保存标记；写失败应抛错。
+  Future<bool> Function(String text)? saveExternal;
+
+  /// 异步自动保存写盘中（防止同一文档并发写）。
+  bool _autoSaving = false;
 
   /// 关键操作日志；默认全局实例（未启用时为空操作）。
   final AppLogger logger;
@@ -39,6 +53,56 @@ class LedgerController extends ChangeNotifier {
           if (!closedAccounts.contains(a.account)) a,
       ];
 
+
+  /// 自动保存：仅开关打开且有未保存改动时执行。
+  /// - 本地路径：同步写盘（失败只记日志，不中断用户操作）；
+  /// - 无本地路径（Android SAF 等）：交给注入的 [saveExternal] 异步写回，
+  ///   串行执行，写盘期间的新改动会在此次写盘完成后接着落盘。
+  void _autoSaveIfEnabled() {
+    if (!autoSave || !dirty) return;
+    if (filePath != null) {
+      try {
+        save();
+      } on Object catch (e, st) {
+        logger.error('ledger.autosave_failed', e,
+            data: {'path': filePath}, stackTrace: st);
+      }
+      return;
+    }
+    if (saveExternal == null) return;
+    unawaited(_autoSaveExternal());
+  }
+
+  Future<void> _autoSaveExternal() async {
+    if (_autoSaving) return;
+    _autoSaving = true;
+    try {
+      while (dirty && saveExternal != null) {
+        final text = doc.toText();
+        bool written;
+        try {
+          written = await saveExternal!(text);
+        } on Object catch (e, st) {
+          // 失败不重试，保持 dirty 等下一次改动再触发
+          logger.error('ledger.autosave_failed', e, stackTrace: st);
+          return;
+        }
+        // 无写回目标（未命名账本等）：保持未保存标记，等用户手动保存
+        if (!written) return;
+        dirty = false;
+        logger.info('ledger.autosave', {'chars': text.length});
+        notifyListeners();
+      }
+    } finally {
+      _autoSaving = false;
+    }
+  }
+
+  /// 改动统一出口：先尝试自动保存，再通知界面刷新。
+  void _notifyChanged() {
+    _autoSaveIfEnabled();
+    notifyListeners();
+  }
   /// 新建账本，默认初始化一套常用账户（现金/银行卡/餐饮等），
   /// 模板中文别名以 name meta 写入账本。
   void newLedger({bool withDefaultAccounts = true}) {
@@ -56,7 +120,7 @@ class LedgerController extends ChangeNotifier {
       dirty = true;
     }
     logger.info('ledger.new', {'withDefaultAccounts': withDefaultAccounts});
-    notifyListeners();
+    _notifyChanged();
   }
 
   void addAccount({
@@ -74,7 +138,7 @@ class LedgerController extends ChangeNotifier {
       'name': name,
     });
     dirty = true;
-    notifyListeners();
+    _notifyChanged();
   }
 
   void editAccount(
@@ -94,14 +158,14 @@ class LedgerController extends ChangeNotifier {
       'name': name,
     });
     dirty = true;
-    notifyListeners();
+    _notifyChanged();
   }
 
   void closeAccount(OpenEntry entry) {
     doc.appendClose(date: today(), account: entry.account);
     logger.info('account.close', {'account': entry.account});
     dirty = true;
-    notifyListeners();
+    _notifyChanged();
   }
 
   /// 收支汇总（展示层聚合，纯读取不改状态）：
@@ -156,7 +220,7 @@ class LedgerController extends ChangeNotifier {
     doc.updateOpenName(entry, name);
     logger.info('account.rename', {'account': entry.account, 'name': name});
     dirty = true;
-    notifyListeners();
+    _notifyChanged();
   }
 
   void deleteTransaction(TransactionEntry entry) {
@@ -165,7 +229,7 @@ class LedgerController extends ChangeNotifier {
       'txn': formatTransaction(entry.txn).join('\n'),
     });
     dirty = true;
-    notifyListeners();
+    _notifyChanged();
   }
 
   void updateTransaction(TransactionEntry entry, Transaction txn) {
@@ -175,7 +239,7 @@ class LedgerController extends ChangeNotifier {
       'new': formatTransaction(txn).join('\n'),
     });
     dirty = true;
-    notifyListeners();
+    _notifyChanged();
   }
 
   void open(String path) => openText(File(path).readAsStringSync(), path);
@@ -229,6 +293,6 @@ class LedgerController extends ChangeNotifier {
       'txn': formatTransaction(txn).join('\n'),
     });
     dirty = true;
-    notifyListeners();
+    _notifyChanged();
   }
 }

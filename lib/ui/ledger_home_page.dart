@@ -94,6 +94,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       accounts: controller.activeAccounts,
     );
     if (saved == true && mounted) {
+      // 自动保存等开关保存后立即生效，无需重启。
+      controller.autoSave = AutoSaveConfig.load().enabled;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('设置已保存')));
     }

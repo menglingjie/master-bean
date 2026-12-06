@@ -20,6 +20,8 @@ Future<bool?> showSettings(
 
 /// 设置：LLM（OpenAI 兼容 API + 默认扣款账户）与诊断日志开关。
 /// 保存到本地配置文件（~/.master_bean/config.json、logging.json）。
+/// 设置：自动保存、LLM（OpenAI 兼容 API + 默认扣款账户）与诊断日志开关。
+/// 保存到本地配置文件（~/.master_bean/save.json、config.json、logging.json）。
 class SettingsPage extends StatefulWidget {
   final List<OpenEntry> accounts;
 
@@ -36,6 +38,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _defaultPayment;
   bool _loggingEnabled = false;
   String? _logDirectory;
+  bool _autoSave = true;
 
   @override
   void initState() {
@@ -49,6 +52,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final logConfig = LogConfig.load();
     _loggingEnabled = logConfig.enabled;
     _logDirectory = logConfig.directory;
+
+    _autoSave = AutoSaveConfig.load().enabled;
   }
 
   @override
@@ -75,6 +80,8 @@ class _SettingsPageState extends State<SettingsPage> {
       enabled: logConfig.enabled,
       directory: logConfig.directory,
     );
+
+    AutoSaveConfig(enabled: _autoSave).save();
 
     Navigator.pop(context, true);
   }
@@ -194,6 +201,47 @@ class _SettingsPageState extends State<SettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionCard(
+          title: Text('自动保存', style: theme.textTheme.titleMedium),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('改动后自动写入账本文件',
+                            style: theme.textTheme.titleSmall),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          '默认开启；记账、增删账户等操作后立即保存',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppTheme.colorsOf(context).muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('autosave_enabled'),
+                    value: _autoSave,
+                    onChanged: (v) => setState(() => _autoSave = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                '自动保存需要有已保存的账本文件：新建未命名账本，或移动端'
+                '通过系统选择器打开、尚未保存过的账本，仍需手动保存一次。',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: AppTheme.colorsOf(context).muted),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SectionCard(
           title:
               Text('LLM 服务（一句话记账）', style: theme.textTheme.titleMedium),
           child: Column(
@@ -304,6 +352,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: AppSpacing.md),
         Text(
           '配置文件：${LlmConfig.defaultConfigPath()}\n'
+          '自动保存开关：${AutoSaveConfig.defaultConfigPath()}\n'
           'Key 以明文保存在本机，请注意安全。'
           '支持 OpenAI 兼容服务（DeepSeek、通义、Ollama 等）。',
           style: theme.textTheme.bodySmall
