@@ -14,6 +14,7 @@
 - Release CI 缺少签名 Secret 时直接失败；构建后使用 `apksigner` 对照 `android/release-cert.sha256` 校验最终 APK，防止误换证书。
 - 新增 ADR-0006、v0.3.3 发布说明和 README 迁移说明。
 - 本地 `flutter build apk --release --split-per-abi` 成功；arm64 APK 的 v2 签名验证通过，实际证书 SHA-256 与固定指纹完全一致。
+- CI 实测确认 GitHub Secrets 还原的密钥与本机一致；兼容 Build Tools 37 将 apksigner 输出改为 `V2 Signer: certificate ...` 的新格式，避免解析为空而误报证书不一致。
 
 ## 下一步
 
