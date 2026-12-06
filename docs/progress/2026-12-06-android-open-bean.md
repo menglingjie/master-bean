@@ -13,13 +13,17 @@ Android 可以保存 `.bean` 账本，但重新打开时文件在系统选择器
 - `lib/ui/ledger_home_page.dart`：Android 打开账本改用 `FileType.any`，不再依赖系统对自定义扩展名的 MIME 推断；其他平台保留原扩展名过滤。
 - Android 选中文件后按扩展名校验，仅接受 `.bean`、`.beancount`、`.txt`，不区分大小写；其他文件显示错误提示。
 - `test/widget_test.dart`：新增账本文件扩展名大小写与非法文件测试。
+- Android Gradle 增加 Google 官方 Maven Central 镜像，解决 CI 连续两次因 Central HTTP 429 限流导致的 APK 构建失败。
 
 ## 验证
 
 - 已核对 `android_file_picker 2.2.2` 原生实现，确认上述过滤行为。
-- `git diff --check` 通过。
-- 本机文档所述 `~/sdk/flutter/bin/flutter` 不存在，且 PATH 中无 Flutter/Dart，暂无法运行 `flutter test`、`flutter analyze` 和 Android 构建。
+- 本机 `flutter analyze` 零问题，UI 12 个测试全绿。
+- Release CI 强制测试通过（core 43 + CLI 9 + UI 12 = 64），静态检查零问题。
+- 三桌面端、Android APK 与 Release 任务全部成功；实机选择文件仍待用户验证。
 
-## 下一步
+## 发布
 
-- 在具备 Flutter SDK 的环境运行 UI 测试与静态检查，并构建 Android APK 实机验证保存后可重新选择打开。
+- 版本 0.3.2+10，tag `v0.3.2`，发布提交 `ca970a1ddac10bc1a2e262d761a048cf8d19f4af`。
+- CI run 47606935476 成功；Release 8 个产物齐全（含 Android APK 与 SHA256SUMS）。
+- 下载页：https://github.com/menglingjie/master-bean/releases/tag/v0.3.2
