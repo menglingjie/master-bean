@@ -139,6 +139,10 @@ class LedgerController extends ChangeNotifier {
     return (expense: expense, income: income, net: net);
   }
 
+  /// 全账本报表（各账户余额/试算），账户页与报表页共用。
+  /// complex 交易跳过（ADR-0002）。每次调用重建，账本量级小无需缓存。
+  LedgerReport get report => LedgerReport.build(doc);
+
   /// 账本中交易出现过的月份（YYYY-MM，倒序），用于筛选。
   List<String> get txnMonths {
     final months = <String>{

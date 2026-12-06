@@ -1,8 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 调用 LLM / 同步等所有网络请求都需要 INTERNET 权限。
+         Flutter 模板只在 debug/profile 清单中声明，release APK 会因此无法联网。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- usesCleartextTraffic：允许用户配置 http:// 的 OpenAI 兼容服务
+         （如局域网 Ollama / LM Studio）。Android 9+ 默认禁止明文 HTTP。 -->
     <application
         android:label="master_bean"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

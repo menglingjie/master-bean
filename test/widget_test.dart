@@ -106,6 +106,9 @@ void main() {
     await tester.tap(find.byKey(const Key('add_account')));
     await tester.pumpAndSettle();
 
+    // 选择模板 chip「餐饮」，再填写自定义账户名（优先于模板）
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const Key('account_custom')), 'Expenses:Books');
     await tester.tap(find.byKey(const Key('account_submit')));
@@ -130,6 +133,9 @@ void main() {
     await tester.tap(find.byKey(const Key('add_account')));
     await tester.pumpAndSettle();
 
+    // 选择模板 chip「信用卡」验证默认货币联动，再填自定义名
+    await tester.tap(find.text('信用卡'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('account_custom')),
         'Liabilities:CreditCard:CMB');
     await tester.enterText(
@@ -355,6 +361,9 @@ void main() {
     expect(controller.activeAccounts.map((a) => a.account),
         isNot(contains('Assets:Cash')));
     expect(controller.doc.toText(), contains('close Assets:Cash'));
+    // 已关闭账户排在列表末尾，滚动到底再断言
+    await tester.fling(find.byType(ListView), const Offset(0, -2000), 2000);
+    await tester.pumpAndSettle();
     expect(find.text('已关闭'), findsOneWidget);
   });
 
@@ -386,6 +395,42 @@ void main() {
     expect(controller.accounts.first.name, '招行储蓄卡');
     expect(controller.doc.transactions.single.txn.postings.last.account,
         'Assets:Bank:CMB');
+  });
+
+  testWidgets('账户页：按组展示并显示各账户余额', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Assets:Bank CNY\n'
+        '  name: "银行卡"\n'
+        '2026-01-01 open Expenses:Food\n'
+        '  name: "餐饮"\n'
+        '2026-01-01 open Equity:Opening-Balances\n'
+        '2026-01-01 * "期初"\n'
+        '  Assets:Bank  10000 CNY\n'
+        '  Equity:Opening-Balances  -10000 CNY\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35 CNY\n'
+        '  Assets:Bank  -35 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+
+    // 分组表头
+    expect(find.text('资产'), findsOneWidget);
+    expect(find.text('权益'), findsOneWidget);
+    expect(find.text('支出'), findsOneWidget);
+    // 别名/账户路径两行展示
+    expect(find.text('银行卡（Assets:Bank）'), findsOneWidget);
+    expect(find.text('Assets:Bank'), findsOneWidget);
+    // 余额：银行 9965、期初 -10,000、餐饮 35（列表懒加载，逐屏断言先滚动）
+    expect(find.text('9,965.00 CNY'), findsOneWidget);
+    await tester.fling(find.byType(ListView), const Offset(0, -600), 2000);
+    await tester.pumpAndSettle();
+    expect(find.text('-10,000.00 CNY'), findsOneWidget);
+    expect(find.text('35.00 CNY'), findsOneWidget);
   });
 
   testWidgets('响应式外壳：手机用底部导航，桌面用侧边导航，文件操作收纳进菜单',

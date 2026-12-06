@@ -70,15 +70,14 @@ class AmountText extends StatelessWidget {
   final double size;
   final TextStyle? style;
 
-  String _prefix(Decimal v) {
-    if (showSign) {
-      return switch (tone) {
-        AmountTone.income => '+',
-        AmountTone.expense => '-',
-        AmountTone.neutral => v.isNegative ? '-' : '',
-      };
-    }
-    return v.isNegative ? '-' : '';
+  /// 前缀：仅在 showSign 且指定语义色时加 +/-；数字自身符号已由格式化保留。
+  String _prefix() {
+    if (!showSign) return '';
+    return switch (tone) {
+      AmountTone.income => '+',
+      AmountTone.expense => '-',
+      AmountTone.neutral => '',
+    };
   }
 
   Color _color(BuildContext context) {
@@ -95,21 +94,22 @@ class AmountText extends StatelessWidget {
     if (multi != null) {
       if (multi.isEmpty) return '0.00';
       return multi.entries
-          .map((e) => '${_prefix(e.value)}'
-              '${formatCurrencyValue(e.value)} ${e.key}')
+          .map((e) =>
+              '${_prefix()}${formatCurrencyValue(e.value)} ${e.key}')
           .join(' · ');
     }
-    return '${_prefix(value!)}${formatCurrencyValue(value!)} $currency';
+    return '${_prefix()}${formatCurrencyValue(value!)} $currency';
   }
 
   @override
   Widget build(BuildContext context) {
     final base = style ?? AppText.amountMd(_color(context));
+    final resolved = size > 0 ? base.copyWith(fontSize: size) : base;
     return Text(
       _text(),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: base.copyWith(fontSize: size),
+      style: resolved,
     );
   }
 }

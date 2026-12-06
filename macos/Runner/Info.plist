@@ -28,5 +28,13 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用于连接局域网内的 LLM 服务（如 Ollama、LM Studio）完成一句话记账。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- 允许访问局域网内的 http 服务；公网仍要求 HTTPS。 -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

@@ -5,10 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
-import '../account_templates.dart';
 import '../ledger_controller.dart';
-import 'add_account_dialog.dart';
 import 'edit_account_dialog.dart';
+import 'accounts_page.dart';
 import 'llm_entry_dialog.dart';
 import 'report_page.dart';
 import 'settings_dialog.dart';
@@ -253,6 +252,34 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  /// 交易页 FAB：AI 记账在左、主操作在右，横排不遮挡列表。
+  Widget _entryFab(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+          bottom: MediaQuery.sizeOf(context).height < 700 ? AppSpacing.md : 0),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FloatingActionButton.small(
+            key: const Key('ai_entry'),
+            heroTag: 'ai_entry',
+            tooltip: '一句话记账（LLM）',
+            onPressed: _aiEntry,
+            child: const Icon(Icons.auto_awesome),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          FloatingActionButton.extended(
+            key: const Key('add_txn'),
+            heroTag: 'add_txn',
+            onPressed: _addTransaction,
+            icon: const Icon(Icons.add),
+            label: const Text('记账'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// AppBar 标题：账本文件名（去掉目录）+ 未保存圆点，避免长路径挤爆一行。
   String _ledgerTitle() {
     final path = controller.filePath;
@@ -409,30 +436,18 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                       ],
                     )
                   : null,
-              // FAB 横排：AI 记账在左、主操作在右，不再竖向堆叠遮挡列表。
-              floatingActionButton: Padding(
-                padding: EdgeInsets.only(bottom: compact ? AppSpacing.md : 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FloatingActionButton.small(
-                      key: const Key('ai_entry'),
-                      heroTag: 'ai_entry',
-                      tooltip: '一句话记账（LLM）',
-                      onPressed: _aiEntry,
-                      child: const Icon(Icons.auto_awesome),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    FloatingActionButton.extended(
-                      key: const Key('add_txn'),
-                      heroTag: 'add_txn',
-                      onPressed: _addTransaction,
-                      icon: const Icon(Icons.add),
-                      label: const Text('记账'),
-                    ),
-                  ],
-                ),
-              ),
+              // FAB 随 tab 切换：交易页=记账入口，账户页=添加账户。
+              floatingActionButton: switch (_tab) {
+                0 => _entryFab(context),
+                1 => FloatingActionButton.extended(
+                    key: const Key('add_account'),
+                    heroTag: 'add_account',
+                    onPressed: _addAccount,
+                    icon: const Icon(Icons.add),
+                    label: const Text('添加账户'),
+                  ),
+                _ => null,
+              },
             );
           },
         );
@@ -453,81 +468,13 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           onDelete: _deleteTransaction,
           onAdd: _addTransaction,
         ),
-      1 => _AccountList(controller,
-        onAdd: _addAccount,
-        onEdit: _editAccount,
-        onClose: _closeAccount),
+      1 => AccountsPage(
+          controller: controller,
+          onAdd: _addAccount,
+          onEdit: _editAccount,
+          onClose: _closeAccount,
+        ),
       _ => ReportPage(controller: controller),
     };
-  }
-}
-
-class _AccountList extends StatelessWidget {
-  final LedgerController controller;
-  final VoidCallback onAdd;
-  final void Function(OpenEntry) onEdit;
-  final void Function(OpenEntry) onClose;
-
-  const _AccountList(this.controller,
-      {required this.onAdd, required this.onEdit, required this.onClose});
-
-  @override
-  Widget build(BuildContext context) {
-    final accounts = controller.accounts;
-    final closed = controller.closedAccounts;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.icon(
-              key: const Key('add_account'),
-              onPressed: onAdd,
-              icon: const Icon(Icons.add),
-              label: const Text('添加账户'),
-            ),
-          ),
-        ),
-        Expanded(
-          child: accounts.isEmpty
-              ? const Center(child: Text('账本中还没有 open 的账户，点击上方"添加账户"'))
-              : ListView.builder(
-                  itemCount: accounts.length,
-                  itemBuilder: (context, i) {
-                    final a = accounts[i];
-                    final isClosed = closed.contains(a.account);
-                    return ListTile(
-                      title: Text(accountDisplay(a)),
-                      subtitle: Text([
-                        if (a.name != null) a.account,
-                        a.currencies.join(', '),
-                        '开户 ${a.date}',
-                      ].where((s) => s.isNotEmpty).join('  ·  ')),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isClosed) const Text('已关闭'),
-                          IconButton(
-                            key: Key('edit_account_${a.account}'),
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            tooltip: '编辑账户',
-                            onPressed: () => onEdit(a),
-                          ),
-                          if (!isClosed)
-                            IconButton(
-                              key: Key('close_account_${a.account}'),
-                              icon: const Icon(Icons.lock_outline, size: 18),
-                              tooltip: '关闭账户',
-                              onPressed: () => onClose(a),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
   }
 }
