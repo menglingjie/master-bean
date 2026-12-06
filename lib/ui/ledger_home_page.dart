@@ -34,10 +34,19 @@ class LedgerHomePage extends StatefulWidget {
 
 class _LedgerHomePageState extends State<LedgerHomePage> {
   int _tab = 0;
-  String? _month;
+
+  /// 时间筛选默认当前自然月（概览默认选中当前月）；null = 全部月份。
+  late String? _month = _currentMonth();
   String _query = '';
 
   LedgerController get controller => widget.controller;
+
+  /// 当前自然月 key（YYYY-MM）。
+  static String _currentMonth() {
+    final n = DateTime.now();
+    return '${n.year.toString().padLeft(4, '0')}-'
+        '${n.month.toString().padLeft(2, '0')}';
+  }
 
   void _showError(String prefix, Object e) {
     if (!mounted) return;

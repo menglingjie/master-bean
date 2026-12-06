@@ -7,10 +7,12 @@ import 'widgets/amount_text.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/section_card.dart';
 
-/// 交易页（UI-2026-12-06 §6.1）：收支概览卡 + 搜索 + 月份 chips + 按日分组列表。
+/// 交易页（UI-2026-12-06 §6.1）：可收起工具条 + 按日分组列表。
 ///
 /// 交互定稿：点行 = 编辑；行尾 ⋮ 菜单 = 编辑/删除。
-class TransactionsPage extends StatelessWidget {
+/// 概览 / 搜索 / 时间筛选默认收起（手风琴式互斥展开），不占用列表空间；
+/// 时间筛选默认选中当前自然月。
+class TransactionsPage extends StatefulWidget {
   final LedgerController controller;
   final String? month;
   final String query;
@@ -32,45 +34,91 @@ class TransactionsPage extends StatelessWidget {
     required this.onAdd,
   });
 
-  String get _emptyMessage => month != null || query.isNotEmpty
-      ? '没有符合筛选条件的交易'
-      : '还没有交易，点击右下角"记账"开始';
+  @override
+  State<TransactionsPage> createState() => _TransactionsPageState();
+}
+
+/// 工具条可展开的面板（手风琴：同时只展开一个）。
+enum _FilterPanel { none, overview, search, month }
+
+class _TransactionsPageState extends State<TransactionsPage> {
+  _FilterPanel _panel = _FilterPanel.none;
+
+  /// 月份 chips：账本出现过的月份 ∪ 当前选中月份，
+  /// 让「当月无交易」的默认选中态在 chips 上依然可见。
+  List<String> get _months {
+    final all = {...widget.controller.txnMonths, ?widget.month}.toList();
+    all.sort((a, b) => b.compareTo(a));
+    return all;
+  }
+
+  String get _emptyMessage => widget.controller.transactions.isEmpty
+      ? '还没有交易，点击右下角"记账"开始'
+      : '没有符合筛选条件的交易';
+
+  void _toggle(_FilterPanel panel) {
+    setState(() => _panel = _panel == panel ? _FilterPanel.none : panel);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final names = {for (final a in controller.accounts) a.account: a.name};
-    final txns = filterTransactions(controller, month, query);
+    final names = {for (final a in widget.controller.accounts) a.account: a.name};
+    final txns = filterTransactions(widget.controller, widget.month, widget.query);
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.sm),
-          child: _OverviewCard(controller: controller, month: month),
+        _FilterBar(
+          month: widget.month,
+          query: widget.query,
+          openPanel: _panel,
+          onToggle: _toggle,
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-          child: _SearchField(query: query, onChanged: onQueryChanged),
+        // 展开面板的高度动画；收起时不占列表空间。
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_panel == _FilterPanel.overview)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg,
+                      AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
+                  child: _OverviewCard(
+                      controller: widget.controller, month: widget.month),
+                ),
+              if (_panel == _FilterPanel.search)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg,
+                      AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
+                  child: _SearchField(
+                      query: widget.query, onChanged: widget.onQueryChanged),
+                ),
+              if (_panel == _FilterPanel.month)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: _MonthChips(
+                    months: _months,
+                    month: widget.month,
+                    onChanged: widget.onMonthChanged,
+                  ),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: AppSpacing.md),
-        _MonthChips(
-          months: controller.txnMonths,
-          month: month,
-          onChanged: onMonthChanged,
-        ),
-        const SizedBox(height: AppSpacing.sm),
         Expanded(
           child: txns.isEmpty
               ? EmptyState(
                   icon: Icons.receipt_long_outlined,
                   message: _emptyMessage,
                   actionLabel: '记一笔',
-                  onAction: onAdd,
+                  onAction: widget.onAdd,
                 )
               : _GroupedList(
                   entries: txns,
                   names: names,
-                  onEdit: onEdit,
-                  onDelete: onDelete,
+                  onEdit: widget.onEdit,
+                  onDelete: widget.onDelete,
                 ),
         ),
       ],
@@ -97,6 +145,160 @@ List<TransactionEntry> filterTransactions(
   }).toList();
 }
 
+/// 工具条：概览 / 搜索 / 时间筛选 三枚开关，默认收起。
+class _FilterBar extends StatelessWidget {
+  final String? month;
+  final String query;
+  final _FilterPanel openPanel;
+  final ValueChanged<_FilterPanel> onToggle;
+
+  const _FilterBar({
+    required this.month,
+    required this.query,
+    required this.openPanel,
+    required this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.sm),
+      child: Row(
+        children: [
+          // 左侧：概览 / 搜索（紧凑，不需要 chevron）
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _FilterToggle(
+                key: const Key('txn_toggle_overview'),
+                icon: Icons.query_stats_outlined,
+                label: '概览',
+                active: openPanel == _FilterPanel.overview,
+                onTap: () => onToggle(_FilterPanel.overview),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              _FilterToggle(
+                key: const Key('txn_toggle_search'),
+                icon: Icons.search,
+                label: '搜索',
+                active: openPanel == _FilterPanel.search,
+                // 面板收起但关键词仍生效时，用角标提示。
+                dot: query.isNotEmpty,
+                onTap: () => onToggle(_FilterPanel.search),
+              ),
+            ],
+          ),
+          // 右侧：时间筛选（当前选中月），超窄屏时才允许省略标签。
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: _FilterToggle(
+                key: const Key('txn_toggle_month'),
+                icon: Icons.calendar_today_outlined,
+                label: month ?? '全部月份',
+                active: openPanel == _FilterPanel.month,
+                chevron: true,
+                onTap: () => onToggle(_FilterPanel.month),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 工具条开关：描边 chip 样式，激活态用主题主色容器，chevron 随展开旋转。
+class _FilterToggle extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final bool dot;
+
+  /// 是否显示可展开指示（chevron 随展开旋转）。
+  final bool chevron;
+  final VoidCallback onTap;
+
+  const _FilterToggle({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.dot = false,
+    this.chevron = false,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final fg =
+        active ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface;
+    return Material(
+      color: active ? theme.colorScheme.primaryContainer : colors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.chip),
+        side: BorderSide(
+            color: active ? theme.colorScheme.primary : colors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm, vertical: AppSpacing.sm),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: fg),
+              const SizedBox(width: AppSpacing.xs),
+              Flexible(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: fg,
+                        fontWeight: active ? FontWeight.w600 : null,
+                      ),
+                    ),
+                    if (dot)
+                      Positioned(
+                        top: -1,
+                        right: -5,
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              if (chevron)
+                AnimatedRotation(
+                  turns: active ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  child: Icon(Icons.expand_more, size: 16, color: fg),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 某月/全部收支概览：支出、收入双栏 + 结余大数字。
 class _OverviewCard extends StatelessWidget {
   final LedgerController controller;
@@ -109,6 +311,7 @@ class _OverviewCard extends StatelessWidget {
     final summary = controller.summary(month: month);
     final colors = AppTheme.colorsOf(context);
     final theme = Theme.of(context);
+    final m = month;
     final netNegative = summary.net.values.any((v) => v.isNegative);
     final netTone =
         netNegative ? AmountTone.expense : AmountTone.income;
@@ -119,7 +322,7 @@ class _OverviewCard extends StatelessWidget {
         final big = constraints.maxWidth >= 600 ? 28.0 : 22.0;
         return SectionCard(
           title: Text(
-            month == null ? '全部月份 · 收支概览' : '$month · 收支概览',
+            m == null ? '全部月份 · 收支概览' : '${_monthLabel(m)} · 收支概览',
             style: theme.textTheme.titleMedium,
           ),
           child: Column(
@@ -218,6 +421,8 @@ class _SearchFieldState extends State<_SearchField> {
       child: TextField(
         key: const Key('txn_search'),
         controller: _controller,
+        // 搜索面板展开即聚焦，省一次点击。
+        autofocus: true,
         decoration: InputDecoration(
           hintText: '搜索摘要 / 收款方 / 账户',
           prefixIcon: const Icon(Icons.search),
@@ -571,4 +776,12 @@ String _dateLabel(String date) {
   final md = '${d.month.toString().padLeft(2, '0')}月'
       '${d.day.toString().padLeft(2, '0')}日';
   return '$md 周${weekdays[d.weekday - 1]}';
+}
+
+/// 月份 key（YYYY-MM）→ `2026年12月`。
+String _monthLabel(String month) {
+  final parts = month.split('-');
+  if (parts.length != 2) return month;
+  final m = int.tryParse(parts[1]);
+  return m == null ? month : '${parts[0]}年$m月';
 }
