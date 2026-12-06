@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
@@ -13,6 +14,13 @@ import 'llm_entry_dialog.dart';
 import 'report_page.dart';
 import 'settings_dialog.dart';
 import 'transaction_editor.dart';
+
+const _ledgerFileExtensions = ['bean', 'beancount', 'txt'];
+
+bool isSupportedLedgerFileName(String name) {
+  final lowerName = name.toLowerCase();
+  return _ledgerFileExtensions.any((ext) => lowerName.endsWith('.$ext'));
+}
 
 class LedgerHomePage extends StatefulWidget {
   final LedgerController controller;
@@ -198,12 +206,19 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   Future<void> _open() async {
     try {
+      final isAndroid = defaultTargetPlatform == TargetPlatform.android;
       final file = await FilePicker.pickFile(
         dialogTitle: '打开账本',
-        type: FileType.custom,
-        allowedExtensions: ['bean', 'beancount', 'txt'],
+        // Android SAF 按 MIME 类型过滤，无法可靠识别自定义的 .bean 扩展名，
+        // 会把已保存的账本置灰；改为选中后按扩展名校验。
+        type: isAndroid ? FileType.any : FileType.custom,
+        allowedExtensions: isAndroid ? null : _ledgerFileExtensions,
       );
       if (file == null || !mounted) return;
+      if (isAndroid && !isSupportedLedgerFileName(file.name)) {
+        _showError('打开失败', '请选择 .bean、.beancount 或 .txt 账本文件');
+        return;
+      }
       final path = file.path;
       if (path != null) {
         controller.open(path);

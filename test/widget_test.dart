@@ -4,9 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean/ledger_controller.dart';
 import 'package:master_bean/main.dart';
+import 'package:master_bean/ui/ledger_home_page.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 void main() {
+  test('账本文件扩展名校验支持大小写并拒绝其他文件', () {
+    for (final name in [
+      'main.bean',
+      'MAIN.BEAN',
+      'ledger.Beancount',
+      'a.txt',
+    ]) {
+      expect(isSupportedLedgerFileName(name), isTrue, reason: name);
+    }
+    for (final name in ['mainbean', 'main.bean.bak', 'main.pdf', 'bean']) {
+      expect(isSupportedLedgerFileName(name), isFalse, reason: name);
+    }
+  });
+
   testWidgets('新建账本带常用账户，记账下拉选择账户并自动平衡', (tester) async {
     final controller = LedgerController()..newLedger();
     await tester.pumpWidget(MasterBeanApp(controller: controller));
