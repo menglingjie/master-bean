@@ -137,7 +137,7 @@ class _OverviewCard extends StatelessWidget {
               _statRow(
                 context,
                 '结余',
-                summary.net,
+                absAmounts(summary.net),
                 netTone,
                 size: big,
                 emphasize: true,

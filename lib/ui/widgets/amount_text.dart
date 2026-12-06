@@ -26,6 +26,11 @@ String formatCurrencyValue(Decimal value, {int minScale = 2}) {
   return '${negative ? '-' : ''}$grouped$rest';
 }
 
+/// 取各货币绝对值：配合语义色 + showSign 展示「正负方向由颜色/前缀表达」的
+/// 场景（结余/净资产），避免数字自身符号与 tone 前缀叠加成 `--`。
+Map<String, Decimal> absAmounts(Map<String, Decimal> values) =>
+    {for (final e in values.entries) e.key: e.value.abs};
+
 /// 多货币汇总的展示文本（如 `1,280.00 CNY · 12.00 USD`）。
 String formatAmountsMap(Map<String, Decimal> amounts, {int minScale = 2}) {
   if (amounts.isEmpty) return '0.00';

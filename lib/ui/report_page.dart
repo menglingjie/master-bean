@@ -72,7 +72,7 @@ class _BalanceSheet extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerRight,
             child: AmountText.multi(
-              net,
+              absAmounts(net),
               tone: netNegative ? AmountTone.expense : AmountTone.income,
               showSign: true,
               style: AppText.amountLg(netNegative

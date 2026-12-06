@@ -660,6 +660,18 @@ class _BalanceBadge extends StatelessWidget {
     final colors = AppTheme.colorsOf(context);
     final report = checkBalance(preview);
 
+    // 尚未选择任何账户：不显示"已平衡"，避免误导。
+    if (preview.postings.isEmpty) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.edit_note_outlined, size: 14, color: colors.muted),
+          const SizedBox(width: AppSpacing.xs),
+          Text('待填写',
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.muted)),
+        ],
+      );
+    }
     if (report.hasEmptyPosting) {
       return Row(
         mainAxisSize: MainAxisSize.min,

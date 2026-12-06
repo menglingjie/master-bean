@@ -348,6 +348,59 @@ void main() {
     expect(overview('+11,965.00 CNY'), findsOneWidget);
   });
 
+  testWidgets('负结余不叠符号：概览卡与净资产显示单个负号', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n'
+        '2026-01-01 open Income:Salary\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  1280.00 CNY\n'
+        '  Assets:Bank  -1280.00 CNY\n'
+        '2026-02-03 * "工资"\n'
+        '  Income:Salary  -20000.00 CNY\n'
+        '  Assets:Bank  20000.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    // 概览卡：1 月净支出 1280（负结余）→ -1,280.00 CNY，不得出现 --
+    Finder overview(String text) => find.descendant(
+        of: find.byType(SectionCard).first, matching: find.text(text));
+    expect(overview('-35.00 CNY'), findsNothing);
+    // 默认全部月份：净 +18,720
+    expect(overview('+18,720.00 CNY'), findsOneWidget);
+    // 切到 1 月（纯支出月）→ 负结余（支出与结余同值，共两处）
+    await tester.tap(find.text('2026-01'));
+    await tester.pumpAndSettle();
+    expect(overview('-1,280.00 CNY'), findsNWidgets(2));
+    expect(overview('--1,280.00 CNY'), findsNothing);
+
+    // 报表净资产：1 月筛选同样只影响概览；全账本净资产 = 20000-1280 > 0
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    expect(find.text('+18,720.00 CNY'), findsOneWidget);
+    expect(find.textContaining('--'), findsNothing);
+  });
+
+  testWidgets('净资产为负时显示单个负号', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank  -35.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    expect(find.text('-35.00 CNY'), findsWidgets);
+    expect(find.textContaining('--'), findsNothing);
+  });
+
   testWidgets('关闭账户后不再出现在可选账户中', (tester) async {
     final controller = LedgerController()..newLedger();
     await tester.pumpWidget(MasterBeanApp(controller: controller));
