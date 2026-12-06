@@ -15,6 +15,45 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// 交易页工具条面板（概览/搜索/时间筛选）默认收起，测试按需展开。
+  Future<void> openTxnPanel(WidgetTester tester, String key) async {
+    await tester.tap(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+  }
+
+  /// ISO 日期（YYYY-MM-DD），便于按「当前月」构造账本。
+  String isoDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  /// 当前自然月 key（YYYY-MM）。
+  String monthKeyOf(DateTime d) => isoDate(d).substring(0, 7);
+
+  /// 英文月份名（日期选择器语义标签用，测试默认 en_US 本地化）。
+  const monthNamesEn = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  /// 日期区间选择器中「当月 d 日」的单元格（按语义标签定位，避免相邻月份干扰）。
+  Finder dayCell(WidgetTester tester, int day) {
+    final now = DateTime.now();
+    return find.bySemanticsLabel(RegExp(
+        '^$day, [A-Za-z]+, '
+        '${monthNamesEn[now.month - 1]} $day, ${now.year}'));
+  }
+
   test('账本文件扩展名校验支持大小写并拒绝其他文件', () {
     for (final name in [
       'main.bean',
@@ -218,6 +257,10 @@ void main() {
       ),
     );
     await tester.pumpWidget(MasterBeanApp(controller: controller));
+    // 时间筛选默认当前自然月：先展开面板切到全部月份
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_all')));
+    await tester.pumpAndSettle();
     expect(find.text('午餐'), findsOneWidget);
 
     // 新交互：行尾 ⋮ 菜单 → 删除
@@ -293,18 +336,24 @@ void main() {
     // 搜索框自身也匹配文本，断言一律限定在交易列表内
     Finder txnRow(String text) =>
         find.descendant(of: find.byType(ListView), matching: find.text(text));
+
+    // 时间筛选默认当前自然月（无数据）：展开面板切到全部月份
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_all')));
+    await tester.pumpAndSettle();
     expect(txnRow('午餐'), findsOneWidget);
     expect(txnRow('地铁'), findsOneWidget);
 
-    // 月份筛选：2026-02 只剩地铁（月份 chips）
-    await tester.tap(find.text('2026-02'));
+    // 月份筛选：2026-02 只剩地铁（面板已展开，chips 常驻）
+    await tester.tap(find.byKey(const Key('txn_month_2026-02')));
     await tester.pumpAndSettle();
     expect(txnRow('地铁'), findsOneWidget);
     expect(txnRow('午餐'), findsNothing);
 
-    // 关键词搜索：回到全部月份后搜"午餐"
-    await tester.tap(find.text('全部月份'));
+    // 关键词搜索：回到全部月份后展开搜索框搜"午餐"
+    await tester.tap(find.byKey(const Key('txn_month_all')));
     await tester.pumpAndSettle();
+    await openTxnPanel(tester, 'txn_toggle_search');
     await tester.enterText(find.byKey(const Key('txn_search')), '午餐');
     await tester.pumpAndSettle();
     expect(txnRow('午餐'), findsOneWidget);
@@ -332,6 +381,12 @@ void main() {
     );
     await tester.pumpWidget(MasterBeanApp(controller: controller));
 
+    // 概览卡默认收起：先切到全部月份，再展开概览卡
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_all')));
+    await tester.pumpAndSettle();
+    await openTxnPanel(tester, 'txn_toggle_overview');
+
     // 概览卡（页面第一张 SectionCard）：支出/收入/结余
     Finder overview(String text) => find.descendant(
         of: find.byType(SectionCard).first, matching: find.text(text));
@@ -343,8 +398,10 @@ void main() {
     expect(overview('+11,965.00 CNY'), findsOneWidget);
 
     // 筛选到 2026-01 月份后概览联动（该账本全部交易均在 1 月）
-    await tester.tap(find.text('2026-01'));
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_2026-01')));
     await tester.pumpAndSettle();
+    await openTxnPanel(tester, 'txn_toggle_overview');
     expect(overview('+11,965.00 CNY'), findsOneWidget);
   });
 
@@ -364,6 +421,12 @@ void main() {
     );
     await tester.pumpWidget(MasterBeanApp(controller: controller));
 
+    // 概览卡默认收起：先切到全部月份，再展开概览卡
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_all')));
+    await tester.pumpAndSettle();
+    await openTxnPanel(tester, 'txn_toggle_overview');
+
     // 概览卡：1 月净支出 1280（负结余）→ -1,280.00 CNY，不得出现 --
     Finder overview(String text) => find.descendant(
         of: find.byType(SectionCard).first, matching: find.text(text));
@@ -371,8 +434,10 @@ void main() {
     // 默认全部月份：净 +18,720
     expect(overview('+18,720.00 CNY'), findsOneWidget);
     // 切到 1 月（纯支出月）→ 负结余（支出与结余同值，共两处）
-    await tester.tap(find.text('2026-01'));
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_2026-01')));
     await tester.pumpAndSettle();
+    await openTxnPanel(tester, 'txn_toggle_overview');
     expect(overview('-1,280.00 CNY'), findsNWidgets(2));
     expect(overview('--1,280.00 CNY'), findsNothing);
 
@@ -622,6 +687,234 @@ void main() {
     final logConfigFile = File('${tmp.path}/logging.json');
     expect(logConfigFile.existsSync(), isTrue);
     expect(logConfigFile.readAsStringSync(), contains('"enabled": true'));
+  });
+
+  /// 面板默认收起 + 时间筛选默认当前自然月。
+  testWidgets('交易页：概览/搜索/时间筛选默认收起，默认当前月', (tester) async {
+    final now = DateTime.now();
+    final monthKey = monthKeyOf(now);
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n'
+        '2026-02-03 * "地铁"\n'
+        '  Expenses:Food  5.00 CNY\n'
+        '  Assets:Bank  -5.00 CNY\n'
+        '${isoDate(now)} * "咖啡"\n'
+        '  Expenses:Food  22.00 CNY\n'
+        '  Assets:Bank  -22.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    // 默认收起：三枚开关在，面板内容一律不渲染（不占用列表空间）
+    for (final key in [
+      'txn_toggle_overview',
+      'txn_toggle_search',
+      'txn_toggle_month',
+    ]) {
+      expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+    }
+    expect(find.byKey(const Key('txn_search')), findsNothing);
+    expect(find.byKey(const Key('txn_month_all')), findsNothing);
+    expect(find.text('结余'), findsNothing);
+
+    // 默认选中当前自然月：工具条显示 YYYY-MM，列表只剩当月交易
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('txn_toggle_month')),
+            matching: find.text(monthKey)),
+        findsOneWidget);
+    Finder txnRow(String text) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(text));
+    expect(txnRow('咖啡'), findsOneWidget);
+    expect(txnRow('地铁'), findsNothing);
+
+    // 展开时间面板：chips 出现且当前月被选中
+    await openTxnPanel(tester, 'txn_toggle_month');
+    expect(find.byKey(const Key('txn_month_all')), findsOneWidget);
+    expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(Key('txn_month_$monthKey')))
+            .selected,
+        isTrue);
+
+    // 手风琴：展开概览会收起时间面板；概览只统计当前月（支出 22）
+    await openTxnPanel(tester, 'txn_toggle_overview');
+    expect(find.byKey(const Key('txn_month_all')), findsNothing);
+    Finder overview(String text) => find.descendant(
+        of: find.byType(SectionCard).first, matching: find.text(text));
+    expect(overview('结余'), findsOneWidget);
+    // 支出与结余同值（当月无收入），共两处
+    expect(overview('-22.00 CNY'), findsNWidgets(2));
+
+    // 搜索面板：展开 → 输入过滤；收起后面板消失但关键词仍生效
+    await openTxnPanel(tester, 'txn_toggle_search');
+    expect(find.byKey(const Key('txn_search')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('txn_search')), '咖啡');
+    await tester.pumpAndSettle();
+    expect(txnRow('咖啡'), findsOneWidget);
+    await openTxnPanel(tester, 'txn_toggle_search');
+    expect(find.byKey(const Key('txn_search')), findsNothing);
+    expect(txnRow('咖啡'), findsOneWidget);
+  });
+
+  testWidgets('时间筛选默认当前月：当月无交易时显示筛选空态，chips 仍含当月',
+      (tester) async {
+    final now = DateTime.now();
+    final monthKey = monthKeyOf(now);
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n'
+        '2026-02-03 * "地铁"\n'
+        '  Expenses:Food  5.00 CNY\n'
+        '  Assets:Bank  -5.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    // 当前月无数据 → 筛选空态（而非引导空态）
+    expect(find.text('没有符合筛选条件的交易'), findsOneWidget);
+    expect(find.text('还没有交易，点击右下角"记账"开始'), findsNothing);
+
+    // 展开时间面板：当月仍在 chips 中且选中
+    await openTxnPanel(tester, 'txn_toggle_month');
+    expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(Key('txn_month_$monthKey')))
+            .selected,
+        isTrue);
+
+    // 切到全部月份后恢复
+    await tester.tap(find.byKey(const Key('txn_month_all')));
+    await tester.pumpAndSettle();
+    Finder txnRow(String text) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(text));
+    expect(txnRow('地铁'), findsOneWidget);
+  });
+
+  testWidgets('报表-收支：按时间范围/自然月/年/自定义范围筛选', (tester) async {
+    final now = DateTime.now();
+    final prevMonth = DateTime(now.year, now.month, 0);
+    final prevInThisYear = prevMonth.year == now.year;
+    final lastYear = now.year - 1;
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Expenses:Transport\n'
+        '2026-01-01 open Income:Salary\n'
+        '2026-01-01 open Assets:Bank\n'
+        '${isoDate(DateTime(lastYear, 6, 1))} * "打车"\n'
+        '  Expenses:Transport  50.00 CNY\n'
+        '  Assets:Bank  -50.00 CNY\n'
+        '${isoDate(prevMonth)} * "午餐"\n'
+        '  Expenses:Food  40.00 CNY\n'
+        '  Assets:Bank  -40.00 CNY\n'
+        '${isoDate(DateTime(now.year, now.month, 20))} * "咖啡"\n'
+        '  Expenses:Food  10.00 CNY\n'
+        '  Assets:Bank  -10.00 CNY\n'
+        '${isoDate(DateTime(now.year, now.month, 25))} * "工资"\n'
+        '  Income:Salary  -5000.00 CNY\n'
+        '  Assets:Bank  5000.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收支'));
+    await tester.pumpAndSettle();
+
+    // 默认当前自然月（当月有交易）：支出 10、收入 5,000，旧数据不可见
+    expect(find.text('支出合计'), findsOneWidget);
+    expect(find.text('-10.00 CNY'), findsOneWidget);
+    expect(find.text('+5,000.00 CNY'), findsOneWidget);
+    expect(find.text('Expenses:Transport'), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('report_range')),
+            matching: find.text('${now.year}年${now.month}月')),
+        findsOneWidget);
+
+    // 菜单 → 全部时间：10 + 40 + 50 = 100（餐饮 50 + 交通 50 两行同值）
+    await tester.tap(find.byKey(const Key('report_range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部时间'));
+    await tester.pumpAndSettle();
+    expect(find.text('-100.00 CNY'), findsOneWidget);
+    expect(find.text('50.00 CNY'), findsNWidgets(2));
+    expect(find.text('Expenses:Transport'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('report_range')),
+            matching: find.text('全部时间')),
+        findsOneWidget);
+
+    // 菜单 → 本年（自然年口径：1 月起算；1 月时上月属去年）
+    await tester.tap(find.byKey(const Key('report_range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本年 · ${now.year}年'));
+    await tester.pumpAndSettle();
+    final yearTotal = prevInThisYear ? '50.00' : '10.00';
+    expect(find.text('-$yearTotal CNY'), findsOneWidget);
+    expect(find.text('Expenses:Transport'), findsNothing); // 去年数据不含在本年内
+
+    // 菜单 → 自然月（上月）
+    await tester.tap(find.byKey(const Key('report_range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('${prevMonth.year}年${prevMonth.month}月'));
+    await tester.pumpAndSettle();
+    expect(find.text('-40.00 CNY'), findsOneWidget);
+    expect(find.text('10.00 CNY'), findsNothing); // 当月咖啡不在上月
+
+    // 菜单 → 自然年（去年；1 月时上月属去年，合计 90）
+    await tester.tap(find.byKey(const Key('report_range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('$lastYear年'));
+    await tester.pumpAndSettle();
+    final lastYearTotal = prevInThisYear ? '50.00' : '90.00';
+    expect(find.text('-$lastYearTotal CNY'), findsOneWidget);
+    expect(find.text('Expenses:Transport'), findsOneWidget);
+
+    // 自定义范围：先回到全部时间（让选择器从当月打开），再选当月 20 ~ 25 日
+    // （闭区间，起止当日均计入）
+    await tester.tap(find.byKey(const Key('report_range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部时间'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('report_range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义范围…'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    await tester.tap(dayCell(tester, 20));
+    await tester.pumpAndSettle();
+    await tester.tap(dayCell(tester, 25));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('-10.00 CNY'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('report_range')),
+            matching: find.text(
+                '${isoDate(DateTime(now.year, now.month, 20))} ~ '
+                '${isoDate(DateTime(now.year, now.month, 25))}')),
+        findsOneWidget);
+
+    // 自定义范围内无数据 → 空态提示
+    await tester.tap(find.byKey(const Key('report_range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义范围…'));
+    await tester.pumpAndSettle();
+    await tester.tap(dayCell(tester, 5));
+    await tester.pumpAndSettle();
+    await tester.tap(dayCell(tester, 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('该时间范围内暂无收支记录'), findsOneWidget);
+    expect(find.text('支出合计'), findsNothing);
   });
 
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
