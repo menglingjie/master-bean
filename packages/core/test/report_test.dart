@@ -72,4 +72,68 @@ void main() {
       expect(neg['CNY']!.toPlainString(), '20000');
     });
   });
+
+  group('LedgerReport 时间范围', () {
+    final doc = LedgerDocument.parse(book);
+
+    test('from/to 为闭区间，覆盖两端当日', () {
+      // 01-04 当天起 → 刷卡购物 + 地铁（complex 跳过）
+      final r = LedgerReport.build(doc, from: DateTime(2026, 1, 4));
+      expect(r.totalUnder('Expenses')['CNY']!.toPlainString(), '63.5');
+      // 到 01-03 当天止 → 午餐 + 工资（不含 01-04/01-05）
+      final r2 = LedgerReport.build(doc, to: DateTime(2026, 1, 3));
+      expect(r2.totalUnder('Expenses')['CNY']!.toPlainString(), '35');
+      expect(r2.totalUnder('Income')['CNY']!.toPlainString(), '-20000');
+      // 01-03 ~ 01-04：午餐 + 刷卡购物
+      final r3 = LedgerReport.build(
+        doc,
+        from: DateTime(2026, 1, 3),
+        to: DateTime(2026, 1, 4),
+      );
+      expect(r3.totalUnder('Expenses')['CNY']!.toPlainString(), '93.5');
+      expect(r3.totalUnder('Income'), isEmpty);
+    });
+
+    test('区间内无交易 → 空报表', () {
+      final r = LedgerReport.build(
+        doc,
+        from: DateTime(2026, 1, 7),
+        to: DateTime(2026, 1, 31),
+      );
+      expect(r.lines, isEmpty);
+      expect(r.trialResiduals, isEmpty);
+      expect(r.complexCount, 0);
+      expect(r.unbalancedCount, 0);
+      expect(LedgerReport.build(doc, from: DateTime(2025, 12, 1), to: DateTime(2025, 12, 31)).lines,
+          isEmpty);
+      // 范围内仅剩 complex 交易：跳过并计数
+      final onlyComplex = LedgerReport.build(
+        doc,
+        from: DateTime(2026, 1, 6),
+        to: DateTime(2026, 1, 6),
+      );
+      expect(onlyComplex.lines, isEmpty);
+      expect(onlyComplex.complexCount, 1);
+    });
+
+    test('单日区间只含当日交易', () {
+      final r = LedgerReport.build(
+        doc,
+        from: DateTime(2026, 1, 2),
+        to: DateTime(2026, 1, 2),
+      );
+      expect(r.totalUnder('Income')['CNY']!.toPlainString(), '-20000');
+      expect(r.totalUnder('Expenses'), isEmpty);
+      expect(r.linesUnder('Assets').single.amounts['CNY']!.toPlainString(), '20000');
+    });
+
+    test('null 端不限制：与全量一致', () {
+      final all = LedgerReport.build(doc);
+      final open = LedgerReport.build(doc, from: DateTime(2000, 1, 1));
+      expect(open.totalUnder('Expenses')['CNY']!.toPlainString(),
+          all.totalUnder('Expenses')['CNY']!.toPlainString());
+      expect(open.lines.length, all.lines.length);
+      expect(open.complexCount, all.complexCount);
+    });
+  });
 }

@@ -30,17 +30,30 @@ class LedgerReport {
     required this.complexCount,
   });
 
-  static LedgerReport build(LedgerDocument doc) {
+  /// [from]/[to] 为闭区间日期过滤（null 表示不限制该端），
+  /// 供报表页「收支」按时间范围筛选（UI-2026-12-06）。
+  /// 注意：unbalancedCount / complexCount 同样只统计范围内的交易。
+  static LedgerReport build(
+    LedgerDocument doc, {
+    DateTime? from,
+    DateTime? to,
+  }) {
     final balances = <String, Map<String, Decimal>>{};
     final residuals = <String, Decimal>{};
     var unbalanced = 0;
     var complex = 0;
+    final fromKey = from == null ? null : _dateKey(from);
+    final toKey = to == null ? null : _dateKey(to);
 
     void accumulate(Map<String, Decimal> map, String key, Decimal value) {
       map.update(key, (v) => v + value, ifAbsent: () => value);
     }
 
     for (final e in doc.transactions) {
+      // 账本日期同为定长 ISO 字符串（YYYY-MM-DD），字典序等价于时间序。
+      final date = e.txn.date;
+      if (fromKey != null && date.compareTo(fromKey) < 0) continue;
+      if (toKey != null && date.compareTo(toKey) > 0) continue;
       if (e.hasComplexPostings) {
         complex++;
         continue;
@@ -83,4 +96,10 @@ class LedgerReport {
 
   static Map<String, Decimal> negate(Map<String, Decimal> amounts) =>
       {for (final e in amounts.entries) e.key: -e.value};
+
+  /// 日期 → YYYY-MM-DD。账本日期同为定长 ISO 字符串，可直接字典序比较。
+  static String _dateKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
 }
