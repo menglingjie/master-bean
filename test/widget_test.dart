@@ -258,13 +258,16 @@ void main() {
     await tester.tap(find.text('报表'));
     await tester.pumpAndSettle();
     expect(find.text('资产合计'), findsOneWidget);
-    expect(find.text('9965.00 CNY'), findsWidgets);
+    expect(find.text('9,965.00 CNY'), findsWidgets); // 资产合计 + 净资产大卡
     expect(find.text('净资产（资产 - 负债）'), findsOneWidget);
 
     await tester.tap(find.text('收支'));
     await tester.pumpAndSettle();
     expect(find.text('支出合计'), findsOneWidget);
     expect(find.text('35.00 CNY'), findsWidgets);
+
+    // 收支占比条（重排后的可视元素）
+    expect(find.byType(FractionallySizedBox), findsWidgets);
 
     await tester.tap(find.text('试算平衡'));
     await tester.pumpAndSettle();
