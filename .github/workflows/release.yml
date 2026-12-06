@@ -125,7 +125,7 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           EXPECTED="$(tr -d ' :\r\n' < android/release-cert.sha256 | tr 'A-F' 'a-f')"
-          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ' :\r\n' | tr 'A-F' 'a-f')"
+          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^.*certificate SHA-256 digest: //p' | tr -d ' :\r\n' | tr 'A-F' 'a-f')"
           echo "预期发布证书 SHA-256：$EXPECTED"
           echo "APK 实际证书 SHA-256：${ACTUAL:-未读取到}"
           if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
