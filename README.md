@@ -51,9 +51,9 @@ GUI 设置页（右上角齿轮 → 诊断日志）可直接开关，保存后�
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.3.3**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
+从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.4.0**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
 
-**Android 升级说明**：v0.3.0–v0.3.2 使用了各次 CI 构建的临时签名，无法直接升级到固定签名的 v0.3.3。请先备份账本并记录应用配置，再卸载旧版、安装 v0.3.3；从 v0.3.3 起，后续版本可正常覆盖升级。
+**Android 升级说明**：v0.3.0–v0.3.2 使用了各次 CI 构建的临时签名，升级到 v0.3.3 及之后版本需先备份账本并记录应用配置、卸载旧版再安装；从 v0.3.3 起各版本可正常覆盖升级。
 
 ## 发布流程（维护者）
 
