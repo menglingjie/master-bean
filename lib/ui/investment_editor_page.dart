@@ -1,0 +1,1009 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:master_bean_core/master_bean_core.dart';
+
+import '../ledger_controller.dart';
+import 'theme.dart';
+import 'widgets/amount_text.dart';
+import 'widgets/section_card.dart';
+
+const _newOption = '__new__';
+const _feeAccount = 'Expenses:Investments:Fees';
+const _gainAccount = 'Income:Investments:Gains';
+
+enum InvestmentEditorAction { buy, sell }
+
+class NewBrokerDraft {
+  final String code;
+  final String name;
+  final String cashCurrency;
+
+  const NewBrokerDraft(this.code, this.name, this.cashCurrency);
+}
+
+class NewSecurityDraft {
+  final String brokerAccount;
+  final String commodity;
+  final String name;
+  final String code;
+  final String market;
+  final String type;
+  final String quoteCurrency;
+
+  const NewSecurityDraft({
+    required this.brokerAccount,
+    required this.commodity,
+    required this.name,
+    required this.code,
+    required this.market,
+    required this.type,
+    required this.quoteCurrency,
+  });
+}
+
+class InvestmentEditorResult {
+  final InvestmentEditorAction action;
+  final Transaction transaction;
+  final NewBrokerDraft? newBroker;
+  final NewSecurityDraft? newSecurity;
+
+  const InvestmentEditorResult({
+    required this.action,
+    required this.transaction,
+    this.newBroker,
+    this.newSecurity,
+  });
+}
+
+Future<InvestmentEditorResult?> showInvestmentEditor(
+  BuildContext context, {
+  required LedgerController controller,
+  required InvestmentEditorAction action,
+  Holding? initialHolding,
+}) {
+  return Navigator.of(context).push<InvestmentEditorResult>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => InvestmentEditorPage(
+        controller: controller,
+        action: action,
+        initialHolding: initialHolding,
+      ),
+    ),
+  );
+}
+
+class InvestmentEditorPage extends StatefulWidget {
+  final LedgerController controller;
+  final InvestmentEditorAction action;
+  final Holding? initialHolding;
+
+  const InvestmentEditorPage({
+    super.key,
+    required this.controller,
+    required this.action,
+    this.initialHolding,
+  });
+
+  @override
+  State<InvestmentEditorPage> createState() => _InvestmentEditorPageState();
+}
+
+class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
+  final _date = TextEditingController();
+  final _payee = TextEditingController();
+  final _narration = TextEditingController();
+  final _units = TextEditingController();
+  final _amount = TextEditingController();
+  final _price = TextEditingController();
+  final _fee = TextEditingController();
+  final _brokerCode = TextEditingController();
+  final _brokerName = TextEditingController();
+  final _securityCode = TextEditingController();
+  final _securityName = TextEditingController();
+  final _quoteCurrency = TextEditingController(text: 'CNY');
+
+  String? _brokerAccount;
+  String? _securityAccount;
+  String? _cashAccount;
+  String _market = 'A';
+  String _type = 'stock';
+  var _byAmount = false;
+  String? _error;
+
+  bool get _isBuy => widget.action == InvestmentEditorAction.buy;
+  InvestmentReport get _report => widget.controller.investmentReport;
+
+  @override
+  void initState() {
+    super.initState();
+    _date.text = LedgerController.today();
+    final initial = widget.initialHolding;
+    if (initial != null) {
+      _brokerAccount = initial.broker.isEmpty
+          ? null
+          : 'Assets:Investments:${initial.broker}';
+      _securityAccount = initial.account;
+      _price.text = initial.price?.amount.number.toPlainString() ?? '';
+    } else if (!_isBuy && _report.holdings.isNotEmpty) {
+      final holding = _report.holdings.first;
+      _brokerAccount = 'Assets:Investments:${holding.broker}';
+      _securityAccount = holding.account;
+      _price.text = holding.price?.amount.number.toPlainString() ?? '';
+    } else if (_isBuy && widget.controller.brokerAccounts.isNotEmpty) {
+      _brokerAccount = widget.controller.brokerAccounts.first.account;
+      final securities = _securityAccounts(_brokerAccount!);
+      if (securities.isNotEmpty) _securityAccount = securities.first.account;
+    }
+    _securityAccount ??= _isBuy ? _newOption : null;
+    _brokerAccount ??= _isBuy ? _newOption : null;
+    if (!_isBuy) {
+      final positive = _report.holdings
+          .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+          .toList();
+      if (!positive.any((h) => h.account == _securityAccount)) {
+        _securityAccount = positive.isEmpty ? null : positive.first.account;
+        final holding = positive.isEmpty ? null : positive.first;
+        if (holding != null) {
+          _brokerAccount = 'Assets:Investments:${holding.broker}';
+          _price.text = holding.price?.amount.number.toPlainString() ?? '';
+        }
+      }
+    }
+    final initialType = _selectedSecurityInfo?.type;
+    if (initialType != null) {
+      _type = initialType;
+      _byAmount = _isBuy && initialType == 'fund';
+    }
+    if (_price.text.isEmpty) {
+      final latest = _report.prices.latest(_selectedCommodity);
+      if (latest != null) _price.text = latest.amount.number.toPlainString();
+    }
+    _cashAccount = _defaultCashAccount();
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _date,
+      _payee,
+      _narration,
+      _units,
+      _amount,
+      _price,
+      _fee,
+      _brokerCode,
+      _brokerName,
+      _securityCode,
+      _securityName,
+      _quoteCurrency,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  List<OpenEntry> _securityAccounts(String brokerAccount) {
+    final securities = securityCommodities(widget.controller.doc);
+    return [
+      for (final account in widget.controller.activeAccounts)
+        if (account.account.startsWith('$brokerAccount:') &&
+            account.currencies.any(securities.contains))
+          account,
+    ];
+  }
+
+  String _commodityOf(String account) {
+    final open = widget.controller.accounts
+        .where((a) => a.account == account)
+        .firstOrNull;
+    if (open != null && open.currencies.isNotEmpty) {
+      return open.currencies.first;
+    }
+    return account.split(':').last;
+  }
+
+  Holding? get _selectedHolding {
+    final account = _securityAccount;
+    if (account == null) return null;
+    return _report.holdings.where((h) => h.account == account).firstOrNull;
+  }
+
+  String get _selectedCommodity {
+    if (!_isBuy) return _selectedHolding?.commodity ?? '';
+    if (_securityAccount != _newOption) {
+      return _commodityOf(_securityAccount!);
+    }
+    return _commodityCode();
+  }
+
+  CommodityEntry? get _selectedSecurityInfo =>
+      widget.controller.securityByCommodity[_selectedCommodity];
+
+  bool get _isFundSecurity {
+    if (_securityAccount == _newOption && _isBuy) {
+      return _type == 'fund' || _market == 'FUND';
+    }
+    return _selectedSecurityInfo?.type == 'fund';
+  }
+
+  String get _currency {
+    if (_securityAccount == _newOption && _isBuy) {
+      return _quoteCurrency.text.trim().toUpperCase();
+    }
+    return _selectedSecurityInfo?.quoteCurrency ??
+        _selectedHolding?.costCurrency ??
+        'CNY';
+  }
+
+  String get _selectedSecurityName {
+    if (_securityAccount == _newOption && _isBuy) {
+      final name = _securityName.text.trim();
+      return name.isEmpty ? _securityCode.text.trim() : name;
+    }
+    return _selectedSecurityInfo?.name ??
+        widget.controller.accounts
+            .where((a) => a.account == _securityAccount)
+            .firstOrNull
+            ?.name ??
+        _selectedCommodity;
+  }
+
+  String _commodityCode() {
+    final code = _securityCode.text.trim().toUpperCase();
+    if (code.isEmpty) return '';
+    final prefix = switch (_market) {
+      'HK' => 'HK',
+      'US' => 'US',
+      'FUND' => 'FUND',
+      _ => (code.startsWith('5') || code.startsWith('6')) ? 'SH' : 'SZ',
+    };
+    return '$prefix-$code';
+  }
+
+  String? get _effectiveBrokerAccount {
+    if (_brokerAccount != _newOption) return _brokerAccount;
+    final code = _brokerCode.text.trim().toUpperCase();
+    return code.isEmpty ? null : 'Assets:Investments:$code';
+  }
+
+  String? get _effectiveSecurityAccount {
+    if (!_isBuy) return _securityAccount;
+    final broker = _effectiveBrokerAccount;
+    if (broker == null) return null;
+    if (_securityAccount != _newOption) return _securityAccount;
+    final commodity = _commodityCode();
+    return commodity.isEmpty ? null : '$broker:$commodity';
+  }
+
+  List<OpenEntry> get _cashAccounts {
+    final accounts = widget.controller.investmentCashAccounts.toList();
+    if (_brokerAccount == _newOption) {
+      final broker = _effectiveBrokerAccount;
+      if (broker != null) {
+        accounts.insert(
+          0,
+          OpenEntry(
+            const [],
+            date: _date.text,
+            account: '$broker:Cash',
+            currencies: [_currency],
+            name: '${_brokerName.text.trim()}现金',
+          ),
+        );
+      }
+    }
+    return accounts;
+  }
+
+  String? _defaultCashAccount() {
+    final broker = _effectiveBrokerAccount;
+    final accounts = widget.controller.investmentCashAccounts;
+    if (broker != null) {
+      for (final account in accounts) {
+        if (account.account == '$broker:Cash') return account.account;
+      }
+    }
+    if (_brokerAccount == _newOption && broker != null) return '$broker:Cash';
+    return accounts.isEmpty ? null : accounts.first.account;
+  }
+
+  Decimal? _decimal(TextEditingController controller) {
+    final text = controller.text.trim();
+    if (text.isEmpty) return null;
+    try {
+      return Decimal.parse(text);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Decimal? get _plannedUnits {
+    final price = _decimal(_price);
+    if (_isBuy && _byAmount) {
+      final amount = _decimal(_amount);
+      if (amount == null || price == null) return null;
+      try {
+        return unitsForAmount(
+          amount: amount,
+          price: price,
+          fee: _decimal(_fee),
+        );
+      } on ArgumentError {
+        return null;
+      }
+    }
+    return _decimal(_units);
+  }
+
+  BuyPlan? _buyPreview() {
+    final account = _effectiveSecurityAccount;
+    final cash = _cashAccount;
+    final units = _plannedUnits;
+    final price = _decimal(_price);
+    final commodity = _selectedCommodity;
+    if (account == null ||
+        cash == null ||
+        units == null ||
+        price == null ||
+        commodity.isEmpty) {
+      return null;
+    }
+    try {
+      return planBuy(
+        date: _date.text.trim(),
+        securityAccount: account,
+        cashAccount: cash,
+        feeAccount: _feeAccount,
+        commodity: commodity,
+        units: units,
+        price: price,
+        currency: _currency,
+        fee: _decimal(_fee),
+        payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
+        narration: _narration.text.trim().isEmpty
+            ? '买入 $_selectedSecurityName'
+            : _narration.text.trim(),
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  SellPlan? _sellPreview() {
+    final account = _securityAccount;
+    final cash = _cashAccount;
+    final units = _decimal(_units);
+    final price = _decimal(_price);
+    final commodity = _selectedCommodity;
+    if (account == null ||
+        cash == null ||
+        units == null ||
+        price == null ||
+        commodity.isEmpty) {
+      return null;
+    }
+    try {
+      return planSell(
+        widget.controller.doc,
+        date: _date.text.trim(),
+        securityAccount: account,
+        commodity: commodity,
+        cashAccount: cash,
+        feeAccount: _feeAccount,
+        gainAccount: _gainAccount,
+        units: units,
+        price: price,
+        currency: _currency,
+        fee: _decimal(_fee),
+        payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
+        narration: _narration.text.trim().isEmpty
+            ? '卖出 $_selectedSecurityName'
+            : _narration.text.trim(),
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  void _submit() {
+    try {
+      if (_isBuy) {
+        if (_effectiveBrokerAccount == null) {
+          throw const FormatException('请选择或新建券商');
+        }
+        if (_brokerAccount == _newOption && _brokerName.text.trim().isEmpty) {
+          throw const FormatException('请填写券商名称');
+        }
+        if (_securityAccount == _newOption &&
+            (_securityName.text.trim().isEmpty ||
+                _securityCode.text.trim().isEmpty)) {
+          throw const FormatException('请填写证券名称和代码');
+        }
+        if (_cashAccount == null) throw const FormatException('请选择付款账户');
+        final plan = _buyPreview();
+        if (plan == null) throw const FormatException('请完整填写买入份额/金额和价格');
+        Navigator.pop(
+          context,
+          InvestmentEditorResult(
+            action: widget.action,
+            transaction: plan.transaction,
+            newBroker: _brokerAccount == _newOption
+                ? NewBrokerDraft(
+                    _brokerCode.text.trim().toUpperCase(),
+                    _brokerName.text.trim(),
+                    _currency,
+                  )
+                : null,
+            newSecurity: _securityAccount == _newOption
+                ? NewSecurityDraft(
+                    brokerAccount: _effectiveBrokerAccount!,
+                    commodity: _commodityCode(),
+                    name: _securityName.text.trim(),
+                    code: _securityCode.text.trim().toUpperCase(),
+                    market: _market,
+                    type: _type,
+                    quoteCurrency: _currency,
+                  )
+                : null,
+          ),
+        );
+      } else {
+        if (_cashAccount == null) throw const FormatException('请选择收款账户');
+        final plan = _sellPreview();
+        if (plan == null) {
+          final units = _decimal(_units);
+          final available = _selectedHolding?.units;
+          if (units != null &&
+              available != null &&
+              units.compareTo(available) > 0) {
+            throw FormatException('可卖份额不足，当前 ${available.toPlainString()}');
+          }
+          throw const FormatException('请完整填写卖出份额和价格');
+        }
+        Navigator.pop(
+          context,
+          InvestmentEditorResult(
+            action: widget.action,
+            transaction: plan.transaction,
+          ),
+        );
+      }
+    } on Object catch (e) {
+      final message = e is FormatException
+          ? e.message
+          : e is StateError
+          ? e.message
+          : e is ArgumentError
+          ? e.message
+          : e.toString();
+      setState(() => _error = message);
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(_date.text) ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null && mounted) {
+      setState(() => _date.text = _formatDate(picked));
+    }
+  }
+
+  static String _formatDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final title = _isBuy ? '买入证券' : '卖出证券';
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          key: const Key('investment_editor_close'),
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(title),
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                120,
+              ),
+              children: [
+                SectionCard(
+                  title: Text(
+                    _isBuy ? '投资标的' : '选择持仓',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  child: _isBuy ? _buyTargetForm() : _sellTargetForm(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                SectionCard(
+                  title: Text(
+                    '交易信息',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  child: _transactionForm(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _previewCard(),
+                if (_error != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    _error!,
+                    key: const Key('investment_editor_error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: AppTheme.colorsOf(context).card,
+            border: Border(
+              top: BorderSide(color: AppTheme.colorsOf(context).border),
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  key: const Key('investment_editor_cancel'),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  key: const Key('investment_editor_submit'),
+                  onPressed: _submit,
+                  child: Text(_isBuy ? '确认买入' : '确认卖出'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buyTargetForm() {
+    final brokers = widget.controller.brokerAccounts;
+    final securities = _brokerAccount == null || _brokerAccount == _newOption
+        ? const <OpenEntry>[]
+        : _securityAccounts(_brokerAccount!);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownMenu<String>(
+          key: const Key('investment_broker'),
+          expandedInsets: EdgeInsets.zero,
+          label: const Text('券商'),
+          initialSelection: _brokerAccount,
+          dropdownMenuEntries: [
+            for (final broker in brokers)
+              DropdownMenuEntry(
+                value: broker.account,
+                label: broker.name ?? broker.account,
+              ),
+            const DropdownMenuEntry(value: _newOption, label: '+ 新增券商'),
+          ],
+          onSelected: (value) {
+            if (value == null) return;
+            setState(() {
+              _brokerAccount = value;
+              final accounts = value == _newOption
+                  ? const <OpenEntry>[]
+                  : _securityAccounts(value);
+              _securityAccount = accounts.isEmpty
+                  ? _newOption
+                  : accounts.first.account;
+              _cashAccount = _defaultCashAccount();
+              _error = null;
+            });
+          },
+        ),
+        if (_brokerAccount == _newOption) ...[
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const Key('investment_new_broker_name'),
+                  controller: _brokerName,
+                  decoration: const InputDecoration(labelText: '券商名称，如 华泰证券'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: TextField(
+                  key: const Key('investment_new_broker_code'),
+                  controller: _brokerCode,
+                  decoration: const InputDecoration(labelText: '代码，如 HTZQ'),
+                  textCapitalization: TextCapitalization.characters,
+                  onChanged: (_) => setState(() {
+                    _cashAccount = _defaultCashAccount();
+                  }),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: AppSpacing.md),
+        DropdownMenu<String>(
+          key: const Key('investment_security'),
+          expandedInsets: EdgeInsets.zero,
+          label: const Text('证券'),
+          initialSelection: _securityAccount,
+          dropdownMenuEntries: [
+            for (final account in securities)
+              DropdownMenuEntry(
+                value: account.account,
+                label: account.name ?? account.account,
+              ),
+            const DropdownMenuEntry(value: _newOption, label: '+ 新增证券'),
+          ],
+          onSelected: (value) {
+            if (value == null) return;
+            setState(() {
+              _securityAccount = value;
+              final holding = _selectedHolding;
+              final type = _selectedSecurityInfo?.type;
+              if (type != null) {
+                _type = type;
+                _byAmount = type == 'fund';
+              }
+              final latest =
+                  holding?.price ?? _report.prices.latest(_selectedCommodity);
+              if (latest != null) {
+                _price.text = latest.amount.number.toPlainString();
+              }
+              _error = null;
+            });
+          },
+        ),
+        if (_securityAccount == _newOption) ...[
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownMenu<String>(
+                  expandedInsets: EdgeInsets.zero,
+                  label: const Text('市场'),
+                  initialSelection: _market,
+                  dropdownMenuEntries: const [
+                    DropdownMenuEntry(value: 'A', label: 'A股'),
+                    DropdownMenuEntry(value: 'HK', label: '港股'),
+                    DropdownMenuEntry(value: 'US', label: '美股'),
+                    DropdownMenuEntry(value: 'FUND', label: '场外基金'),
+                  ],
+                  onSelected: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      _market = value;
+                      _type = value == 'FUND' ? 'fund' : 'stock';
+                      _byAmount = value == 'FUND';
+                      _quoteCurrency.text = switch (value) {
+                        'HK' => 'HKD',
+                        'US' => 'USD',
+                        _ => 'CNY',
+                      };
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: DropdownMenu<String>(
+                  expandedInsets: EdgeInsets.zero,
+                  label: const Text('类型'),
+                  initialSelection: _type,
+                  dropdownMenuEntries: const [
+                    DropdownMenuEntry(value: 'stock', label: '股票'),
+                    DropdownMenuEntry(value: 'fund', label: '基金'),
+                    DropdownMenuEntry(value: 'etf', label: 'ETF'),
+                  ],
+                  onSelected: (value) => setState(() {
+                    _type = value ?? 'stock';
+                    _byAmount = _type == 'fund';
+                  }),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            key: const Key('investment_new_security_name'),
+            controller: _securityName,
+            decoration: const InputDecoration(labelText: '证券名称，如 贵州茅台'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const Key('investment_new_security_code'),
+                  controller: _securityCode,
+                  decoration: const InputDecoration(labelText: '代码，如 600519'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: TextField(
+                  key: const Key('investment_quote_currency'),
+                  controller: _quoteCurrency,
+                  decoration: const InputDecoration(labelText: '计价货币'),
+                  textCapitalization: TextCapitalization.characters,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+            ],
+          ),
+          if (_commodityCode().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: Text(
+                '账本代码：${_commodityCode()}',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AppTheme.colorsOf(context).muted),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _sellTargetForm() {
+    final holdings = _report.holdings
+        .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+        .toList();
+    if (holdings.isEmpty) {
+      return const Text('当前没有可卖出的持仓');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownMenu<String>(
+          key: const Key('investment_holding'),
+          expandedInsets: EdgeInsets.zero,
+          label: const Text('持仓'),
+          initialSelection: _securityAccount,
+          dropdownMenuEntries: [
+            for (final holding in holdings)
+              DropdownMenuEntry(
+                value: holding.account,
+                label:
+                    '${widget.controller.securityByCommodity[holding.commodity]?.name ?? holding.commodity}'
+                    '（${holding.units.toPlainString()}）',
+              ),
+          ],
+          onSelected: (value) {
+            if (value == null) return;
+            setState(() {
+              _securityAccount = value;
+              final holding = _selectedHolding;
+              if (holding != null && holding.broker.isNotEmpty) {
+                _brokerAccount = 'Assets:Investments:${holding.broker}';
+              }
+              _price.text =
+                  (holding?.price ?? _report.prices.latest(_selectedCommodity))
+                      ?.amount
+                      .number
+                      .toPlainString() ??
+                  '';
+              _cashAccount = _defaultCashAccount();
+              _error = null;
+            });
+          },
+        ),
+        if (_selectedHolding != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              '可卖 ${_selectedHolding!.units.toPlainString()} $_selectedCommodity',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _transactionForm() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const Key('investment_date'),
+          controller: _date,
+          decoration: InputDecoration(
+            labelText: '日期 YYYY-MM-DD',
+            suffixIcon: IconButton(
+              key: const Key('investment_date_pick'),
+              icon: const Icon(Icons.calendar_today_outlined),
+              onPressed: _pickDate,
+            ),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        DropdownMenu<String>(
+          key: const Key('investment_cash_account'),
+          expandedInsets: EdgeInsets.zero,
+          label: Text(_isBuy ? '付款账户' : '收款账户'),
+          initialSelection: _cashAccount,
+          dropdownMenuEntries: [
+            for (final account in _cashAccounts)
+              DropdownMenuEntry(
+                value: account.account,
+                label: account.name == null
+                    ? account.account
+                    : '${account.name}（${account.account}）',
+              ),
+          ],
+          onSelected: (value) => setState(() => _cashAccount = value),
+        ),
+        if (_isBuy) ...[
+          const SizedBox(height: AppSpacing.md),
+          SegmentedButton<bool>(
+            key: const Key('investment_buy_mode'),
+            segments: const [
+              ButtonSegment(value: false, label: Text('按份额')),
+              ButtonSegment(value: true, label: Text('按金额')),
+            ],
+            selected: {_byAmount},
+            onSelectionChanged: (selection) =>
+                setState(() => _byAmount = selection.single),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.md),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: Key(
+                  _byAmount && _isBuy
+                      ? 'investment_amount'
+                      : 'investment_units',
+                ),
+                controller: _byAmount && _isBuy ? _amount : _units,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: _byAmount && _isBuy ? '买入金额' : '份额',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: TextField(
+                key: const Key('investment_price'),
+                controller: _price,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: '${_isFundSecurity ? '净值' : '成交价'}（$_currency）',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('investment_fee'),
+                controller: _fee,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(labelText: '手续费（$_currency，可空）'),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: TextField(
+                key: const Key('investment_payee'),
+                controller: _payee,
+                decoration: const InputDecoration(labelText: '对方（可空）'),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          key: const Key('investment_narration'),
+          controller: _narration,
+          decoration: InputDecoration(
+            labelText: '摘要（默认“${_isBuy ? '买入' : '卖出'} 证券名”）',
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
+    );
+  }
+
+  Widget _previewCard() {
+    final colors = AppTheme.colorsOf(context);
+    final buy = _isBuy ? _buyPreview() : null;
+    final sell = _isBuy ? null : _sellPreview();
+    return SectionCard(
+      title: Text('入账预览', style: Theme.of(context).textTheme.titleMedium),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (buy != null) ...[
+            Text('支出 ${formatCurrencyValue(buy.cashAmount)} ${buy.currency}'),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '获得 ${_plannedUnits!.toPlainString()} $_selectedCommodity · '
+              '成本价 ${formatCurrencyValue(_decimal(_price)!, minScale: 2)} ${buy.currency}',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+          ] else if (sell != null) ...[
+            Text(
+              '预计到账 ${formatCurrencyValue(sell.cashAmount)} ${sell.currency}',
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '成本 ${formatCurrencyValue(sell.costBasis)} ${sell.currency} · '
+              '净盈亏 ${sell.netGain.isNegative ? '' : '+'}'
+              '${formatCurrencyValue(sell.netGain)} ${sell.currency}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: sell.netGain.isNegative ? colors.expense : colors.income,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text('成本结转（先进先出）', style: Theme.of(context).textTheme.labelMedium),
+            for (final lot in sell.lots)
+              Text(
+                '${lot.lot.acquiredDate}  ${lot.units.toPlainString()} 份 @ '
+                '${lot.lot.costPerUnit.toPlainString(minScale: 2)} ${lot.lot.currency}',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: colors.muted),
+              ),
+          ] else
+            Text(
+              '填写完整后显示现金、成本与盈亏',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+        ],
+      ),
+    );
+  }
+}

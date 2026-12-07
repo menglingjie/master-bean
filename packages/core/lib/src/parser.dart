@@ -7,6 +7,11 @@ import 'transaction.dart';
 final RegExp _dateLine = RegExp(r'^\d{4}-\d{2}-\d{2}\s');
 final RegExp _indented = RegExp(r'^\s+\S');
 final RegExp _quoted = RegExp(r'"([^"]*)"');
+final RegExp _metaLine = RegExp(
+  r'^\s+([a-z][A-Za-z0-9_-]*):\s*"([^"]*)"\s*(?:;.*)?$',
+);
+final RegExp _number = RegExp(r'^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$');
+final RegExp _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
 /// 把账本行切分并解析为条目；无法识别的内容一律 [RawEntry] 原样保留。
 List<LedgerEntry> parseEntries(List<String> lines) {
@@ -33,6 +38,15 @@ List<LedgerEntry> parseEntries(List<String> lines) {
 /// 重新解析单个条目（rawLines 被外部修改后同步结构化数据）。
 LedgerEntry parseSingleEntry(List<String> rawLines) => _parseEntry(rawLines);
 
+Map<String, String> _parseMetadata(List<String> lines) {
+  final metadata = <String, String>{};
+  for (final line in lines) {
+    final match = _metaLine.firstMatch(line);
+    if (match != null) metadata[match[1]!] = match[2]!;
+  }
+  return metadata;
+}
+
 LedgerEntry _parseEntry(List<String> lines) {
   final first = lines.first;
   if (!_dateLine.hasMatch(first)) return RawEntry(lines);
@@ -44,28 +58,65 @@ LedgerEntry _parseEntry(List<String> lines) {
       if (tokens.length < 3 || !Account.isValid(tokens[2])) {
         return RawEntry(lines);
       }
-      String? name;
-      for (final line in lines.skip(1)) {
-        final m = RegExp(r'^\s+name:\s*"([^"]*)"').firstMatch(line);
-        if (m != null) name = m[1];
+      var next = 3;
+      var currencies = const <String>[];
+      if (tokens.length > next && !tokens[next].startsWith('"')) {
+        currencies = tokens[next].split(',');
+        next++;
       }
-      return OpenEntry(lines,
-          date: date,
-          account: tokens[2],
-          currencies: tokens.length > 3 ? tokens[3].split(',') : const [],
-          name: name);
+      String? bookingMethod;
+      if (tokens.length > next) {
+        final match = RegExp(r'^"([A-Z]+)"$').firstMatch(tokens[next]);
+        if (match != null) bookingMethod = match[1];
+      }
+      final metadata = _parseMetadata(lines.skip(1).toList());
+      return OpenEntry(
+        lines,
+        date: date,
+        account: tokens[2],
+        currencies: currencies,
+        name: metadata['name'],
+        metadata: metadata,
+        bookingMethod: bookingMethod,
+      );
     case 'close':
       if (tokens.length < 3) return RawEntry(lines);
       return CloseEntry(lines, date: date, account: tokens[2]);
     case 'commodity':
       if (tokens.length < 3) return RawEntry(lines);
-      return CommodityEntry(lines, date: date, currency: tokens[2]);
+      return CommodityEntry(
+        lines,
+        date: date,
+        currency: tokens[2],
+        metadata: _parseMetadata(lines.skip(1).toList()),
+      );
     case 'balance':
       if (tokens.length < 5) return RawEntry(lines);
       try {
         final amount = Amount(Decimal.parse(tokens[3]), tokens[4]);
-        return BalanceEntry(lines,
-            date: date, account: tokens[2], amount: amount);
+        return BalanceEntry(
+          lines,
+          date: date,
+          account: tokens[2],
+          amount: amount,
+        );
+      } on FormatException {
+        return RawEntry(lines);
+      }
+    case 'price':
+      if (tokens.length != 5 ||
+          !Amount.isValidCurrency(tokens[2]) ||
+          !Amount.isValidCurrency(tokens[4])) {
+        return RawEntry(lines);
+      }
+      try {
+        return PriceEntry(
+          lines,
+          date: date,
+          commodity: tokens[2],
+          amount: Amount(Decimal.parse(tokens[3]), tokens[4]),
+          metadata: _parseMetadata(lines.skip(1).toList()),
+        );
       } on FormatException {
         return RawEntry(lines);
       }
@@ -92,32 +143,98 @@ LedgerEntry _parseTransaction(List<String> lines, String date) {
     final accountName = m[1]!;
     if (!Account.isValid(accountName)) continue;
     final rest = m[2]!.split(';').first.trim();
-    if (rest.isEmpty) {
-      postings.add(Posting(accountName));
-      continue;
-    }
-    if (rest.contains('{') || rest.contains('@')) {
-      complex = true;
-      postings.add(Posting(accountName));
-      continue;
-    }
-    final parts = rest.split(RegExp(r'\s+'));
-    if (parts.length != 2 || !Amount.isValidCurrency(parts[1])) {
-      complex = true;
-      postings.add(Posting(accountName));
-      continue;
-    }
-    try {
-      postings.add(
-          Posting(accountName, Amount(Decimal.parse(parts[0]), parts[1])));
-    } on FormatException {
-      complex = true;
-      postings.add(Posting(accountName));
-    }
+    final parsed = _parsePosting(accountName, rest);
+    postings.add(parsed.$1);
+    if (parsed.$2) complex = true;
   }
 
-  return TransactionEntry(lines,
-      txn: Transaction(
-          date: date, payee: payee, narration: narration, postings: postings),
-      hasComplexPostings: complex);
+  return TransactionEntry(
+    lines,
+    txn: Transaction(
+      date: date,
+      payee: payee,
+      narration: narration,
+      postings: postings,
+    ),
+    hasComplexPostings: complex,
+  );
+}
+
+/// 返回 (posting, 是否为不支持复杂语法)。不支持时仍保留 rawLines，
+/// 结构化 posting 退化为仅账户，且整笔交易不参与计算。
+(Posting, bool) _parsePosting(String account, String rest) {
+  if (rest.isEmpty) return (Posting(account), false);
+  // 第一版明确不支持总价、总成本与金额表达式。
+  if (rest.contains('{{') || rest.contains('@@')) {
+    return (Posting(account), true);
+  }
+  try {
+    final amountMatch = RegExp(r'^(\S+)\s+(\S+)(?:\s+(.*))?$').firstMatch(rest);
+    if (amountMatch == null ||
+        !_number.hasMatch(amountMatch[1]!) ||
+        !Amount.isValidCurrency(amountMatch[2]!)) {
+      return (Posting(account), true);
+    }
+    final units = Decimal.parse(amountMatch[1]!);
+    final currency = amountMatch[2]!;
+    var remainder = amountMatch[3]?.trim() ?? '';
+
+    Cost? cost;
+    if (remainder.startsWith('{')) {
+      final end = remainder.indexOf('}');
+      if (end < 0) return (Posting(account), true);
+      final content = remainder.substring(1, end).trim();
+      cost = _parseCost(content);
+      if (cost == null) return (Posting(account), true);
+      remainder = remainder.substring(end + 1).trim();
+    }
+
+    Amount? price;
+    if (remainder.startsWith('@')) {
+      final match = RegExp(r'^@\s+(\S+)\s+(\S+)\s*$').firstMatch(remainder);
+      if (match == null ||
+          !_number.hasMatch(match[1]!) ||
+          !Amount.isValidCurrency(match[2]!)) {
+        return (Posting(account), true);
+      }
+      final value = Decimal.parse(match[1]!);
+      if (value.compareTo(Decimal.fromInt(0)) <= 0) {
+        return (Posting(account), true);
+      }
+      price = Amount(value, match[2]!);
+      remainder = '';
+    }
+    if (remainder.isNotEmpty) return (Posting(account), true);
+    return (Posting(account, Amount(units, currency), cost, price), false);
+  } on FormatException {
+    return (Posting(account), true);
+  }
+}
+
+Cost? _parseCost(String content) {
+  final parts = content.split(',').map((s) => s.trim()).toList();
+  if (parts.isEmpty || parts.length > 3) return null;
+  final amountParts = parts.first.split(RegExp(r'\s+'));
+  if (amountParts.length != 2 ||
+      !_number.hasMatch(amountParts[0]) ||
+      !Amount.isValidCurrency(amountParts[1])) {
+    return null;
+  }
+  final number = Decimal.parse(amountParts[0]);
+  if (number.compareTo(Decimal.fromInt(0)) <= 0) return null;
+  String? date;
+  String? label;
+  for (final part in parts.skip(1)) {
+    if (_isoDate.hasMatch(part) && date == null) {
+      date = part;
+      continue;
+    }
+    final quoted = RegExp(r'^"([^"]*)"$').firstMatch(part);
+    if (quoted != null && label == null) {
+      label = quoted[1];
+      continue;
+    }
+    return null;
+  }
+  return Cost(number, amountParts[1], date: date, label: label);
 }

@@ -41,8 +41,8 @@ class LedgerController extends ChangeNotifier {
     this.contentUri,
     this.displayName,
     AppLogger? logger,
-  })  : logger = logger ?? AppLogger.instance,
-        doc = document ?? LedgerDocument.parse('');
+  }) : logger = logger ?? AppLogger.instance,
+       doc = document ?? LedgerDocument.parse('');
 
   static String today() {
     final n = DateTime.now();
@@ -56,14 +56,215 @@ class LedgerController extends ChangeNotifier {
 
   List<OpenEntry> get accounts => doc.openDirectives.toList();
 
-  Set<String> get closedAccounts =>
-      {for (final e in doc.entries.whereType<CloseEntry>()) e.account};
+  Set<String> get closedAccounts => {
+    for (final e in doc.entries.whereType<CloseEntry>()) e.account,
+  };
 
   /// 记账可选账户：open 且未关闭。
   List<OpenEntry> get activeAccounts => [
-        for (final a in accounts)
-          if (!closedAccounts.contains(a.account)) a,
-      ];
+    for (final a in accounts)
+      if (!closedAccounts.contains(a.account)) a,
+  ];
+
+  /// 普通记账可选账户：排除券商分组和证券账户，避免绕开投资表单直接记份额。
+  List<OpenEntry> get postingAccounts {
+    final securities = securityCommodities(doc);
+    return [
+      for (final a in activeAccounts)
+        if (!a.isBroker &&
+            !a.currencies.any(securities.contains) &&
+            !investmentReport.holdings.any((h) => h.account == a.account))
+          a,
+    ];
+  }
+
+  List<OpenEntry> get brokerAccounts =>
+      activeAccounts.where((a) => a.isBroker).toList();
+
+  List<CommodityEntry> get securities =>
+      doc.commodities.where((c) => c.isSecurity).toList();
+
+  Map<String, CommodityEntry> get securityByCommodity => {
+    for (final c in securities) c.currency: c,
+  };
+
+  /// 投资买卖的付款/收款账户：普通资产与负债账户 + 券商现金。
+  List<OpenEntry> get investmentCashAccounts {
+    final securities = securityCommodities(doc);
+    return [
+      for (final a in activeAccounts)
+        if (!a.isBroker &&
+            !a.currencies.any(securities.contains) &&
+            (a.account.startsWith('Assets:') ||
+                a.account.startsWith('Liabilities:')))
+          a,
+    ];
+  }
+
+  InvestmentReport get investmentReport => InvestmentReport.build(doc);
+
+  /// 投资与资产负债共用的估值口径，默认市值。
+  ValuationBasis valuationBasis = ValuationBasis.market;
+
+  /// 是否把估值口径写入 InvestmentConfig；由应用入口开启，测试默认关闭。
+  bool persistInvestmentConfig = false;
+
+  void setValuationBasis(ValuationBasis basis) {
+    if (valuationBasis == basis) return;
+    valuationBasis = basis;
+    if (persistInvestmentConfig) {
+      try {
+        InvestmentConfig(basis: basis).save();
+      } on Object catch (e, st) {
+        logger.error('investment.config_save_failed', e, stackTrace: st);
+      }
+    }
+    notifyListeners();
+  }
+
+  /// 新建券商及其现金账户；券商代码用于账户路径，名称用于展示。
+  void addBroker({
+    required String date,
+    required String code,
+    required String name,
+    String cashCurrency = 'CNY',
+  }) {
+    final normalized = code.trim().toUpperCase();
+    if (!RegExp(r'^[A-Z][A-Z0-9-]*$').hasMatch(normalized)) {
+      throw ArgumentError('券商代码需以字母开头，只能包含字母、数字和短横线');
+    }
+    if (name.trim().isEmpty) throw ArgumentError('券商名称不能为空');
+    final account = 'Assets:Investments:$normalized';
+    doc.appendOpen(
+      date: date,
+      account: account,
+      name: name.trim(),
+      metadata: const {'type': 'broker'},
+    );
+    doc.appendOpen(
+      date: date,
+      account: '$account:Cash',
+      currencies: [cashCurrency],
+      name: '${name.trim()}现金',
+    );
+    ensureInvestmentAccounts(date: date);
+    logger.info('investment.broker_add', {'account': account, 'name': name});
+    dirty = true;
+    _notifyChanged();
+  }
+
+  /// 确保默认投资费用与收益账户存在。
+  void ensureInvestmentAccounts({String? date}) {
+    final openDate = date ?? today();
+    if (!doc.openDirectives.any(
+      (a) => a.account == 'Expenses:Investments:Fees',
+    )) {
+      doc.appendOpen(
+        date: openDate,
+        account: 'Expenses:Investments:Fees',
+        // 不限制币种，允许 CNY/USD/HKD 等费用与收益。
+        name: '投资费用',
+      );
+    }
+    if (!doc.openDirectives.any(
+      (a) => a.account == 'Income:Investments:Gains',
+    )) {
+      doc.appendOpen(
+        date: openDate,
+        account: 'Income:Investments:Gains',
+        name: '投资收益',
+      );
+    }
+  }
+
+  /// 新建证券主数据与指定券商下的证券账户；commodity 已存在时复用。
+  void addSecurity({
+    required String date,
+    required String brokerAccount,
+    required String commodity,
+    required String name,
+    required String code,
+    required String market,
+    required String type,
+    required String quoteCurrency,
+  }) {
+    if (!Amount.isValidCurrency(commodity)) {
+      throw ArgumentError('非法证券代码: $commodity');
+    }
+    if (!Amount.isValidCurrency(quoteCurrency)) {
+      throw ArgumentError('非法计价货币: $quoteCurrency');
+    }
+    if (name.trim().isEmpty || code.trim().isEmpty) {
+      throw ArgumentError('证券名称和代码不能为空');
+    }
+    if (!const {'stock', 'fund', 'etf'}.contains(type)) {
+      throw ArgumentError('非法证券类型: $type');
+    }
+    if (!doc.openDirectives.any((a) => a.account == brokerAccount)) {
+      throw StateError('券商账户不存在: $brokerAccount');
+    }
+    if (!doc.commodities.any((c) => c.currency == commodity)) {
+      doc.appendCommodity(
+        date: date,
+        currency: commodity,
+        metadata: {
+          'name': name.trim(),
+          'code': code.trim(),
+          'market': market,
+          'type': type,
+          'quote': quoteCurrency,
+        },
+      );
+    }
+    final account = '$brokerAccount:$commodity';
+    if (!doc.openDirectives.any((a) => a.account == account)) {
+      doc.appendOpen(
+        date: date,
+        account: account,
+        currencies: [commodity],
+        name: name.trim(),
+      );
+    }
+    ensureInvestmentAccounts(date: date);
+    logger.info('investment.security_add', {
+      'account': account,
+      'commodity': commodity,
+      'name': name,
+    });
+    dirty = true;
+    _notifyChanged();
+  }
+
+  void updatePrice({
+    required String date,
+    required String commodity,
+    required Amount amount,
+  }) {
+    updatePrices(date: date, prices: {commodity: amount});
+  }
+
+  /// 批量更新净值，只有一次 dirty/自动保存/界面通知。
+  void updatePrices({
+    required String date,
+    required Map<String, Amount> prices,
+  }) {
+    if (prices.isEmpty) return;
+    for (final entry in prices.entries) {
+      doc.appendPrice(
+        date: date,
+        commodity: entry.key,
+        amount: entry.value,
+        metadata: const {'source': 'manual'},
+      );
+      logger.info('investment.price_update', {
+        'date': date,
+        'commodity': entry.key,
+        'amount': entry.value.toString(),
+      });
+    }
+    dirty = true;
+    _notifyChanged();
+  }
 
   /// 自动保存：仅开关打开且有未保存改动时执行。
   /// - 本地路径：同步写盘（失败只记日志，不中断用户操作）；
@@ -75,8 +276,12 @@ class LedgerController extends ChangeNotifier {
       try {
         save();
       } on Object catch (e, st) {
-        logger.error('ledger.autosave_failed', e,
-            data: {'path': filePath}, stackTrace: st);
+        logger.error(
+          'ledger.autosave_failed',
+          e,
+          data: {'path': filePath},
+          stackTrace: st,
+        );
       }
       return;
     }
@@ -126,10 +331,11 @@ class LedgerController extends ChangeNotifier {
     if (withDefaultAccounts) {
       for (final t in defaultAccountTemplates) {
         doc.appendOpen(
-            date: today(),
-            account: t.account,
-            currencies: [t.currency],
-            name: t.label);
+          date: today(),
+          account: t.account,
+          currencies: [t.currency],
+          name: t.label,
+        );
       }
       dirty = true;
     }
@@ -144,7 +350,11 @@ class LedgerController extends ChangeNotifier {
     String? name,
   }) {
     doc.appendOpen(
-        date: date, account: account, currencies: currencies, name: name);
+      date: date,
+      account: account,
+      currencies: currencies,
+      name: name,
+    );
     logger.info('account.add', {
       'date': date,
       'account': account,
@@ -162,8 +372,13 @@ class LedgerController extends ChangeNotifier {
     List<String>? currencies,
     String? name,
   }) {
-    doc.editAccount(entry,
-        date: date, account: account, currencies: currencies, name: name);
+    doc.editAccount(
+      entry,
+      date: date,
+      account: account,
+      currencies: currencies,
+      name: name,
+    );
     logger.info('account.edit', {
       'oldAccount': entry.account,
       'date': date,
@@ -185,8 +400,12 @@ class LedgerController extends ChangeNotifier {
   /// 收支汇总（展示层聚合，纯读取不改状态）：
   /// 支出 = Expenses:* 各 posting 绝对值之和；收入 = Income:* 绝对值之和；
   /// 结余 = 收入 - 支出。均按货币分列，[month] 为 YYYY-MM（null=全部）。
-  ({Map<String, Decimal> expense, Map<String, Decimal> income, Map<String, Decimal> net})
-      summary({String? month}) {
+  ({
+    Map<String, Decimal> expense,
+    Map<String, Decimal> income,
+    Map<String, Decimal> net,
+  })
+  summary({String? month}) {
     final expense = <String, Decimal>{};
     final income = <String, Decimal>{};
 
@@ -204,14 +423,16 @@ class LedgerController extends ChangeNotifier {
       for (final p in txn.postings) {
         if (p.account.startsWith('Expenses:')) {
           add(expense, p);
-        } else if (p.account.startsWith('Income:')) {
+        } else if (p.account.startsWith('Income:') &&
+            !p.account.startsWith('Income:Investments:')) {
           add(income, p);
         }
       }
     }
     final net = <String, Decimal>{};
     for (final c in {...expense.keys, ...income.keys}) {
-      net[c] = (income[c] ?? Decimal.fromInt(0)) -
+      net[c] =
+          (income[c] ?? Decimal.fromInt(0)) -
           (expense[c] ?? Decimal.fromInt(0));
     }
     return (expense: expense, income: income, net: net);
@@ -264,8 +485,12 @@ class LedgerController extends ChangeNotifier {
     try {
       doc = LedgerDocument.parse(text);
     } on Object catch (e, st) {
-      logger.error('ledger.open_failed', e,
-          data: {'path': path, 'uri': uri?.toString()}, stackTrace: st);
+      logger.error(
+        'ledger.open_failed',
+        e,
+        data: {'path': path, 'uri': uri?.toString()},
+        stackTrace: st,
+      );
       rethrow;
     }
     filePath = path;
@@ -289,8 +514,12 @@ class LedgerController extends ChangeNotifier {
     try {
       File(target).writeAsStringSync(text);
     } on Object catch (e, st) {
-      logger.error('ledger.save_failed', e,
-          data: {'path': target}, stackTrace: st);
+      logger.error(
+        'ledger.save_failed',
+        e,
+        data: {'path': target},
+        stackTrace: st,
+      );
       rethrow;
     }
     filePath = target;
@@ -308,18 +537,13 @@ class LedgerController extends ChangeNotifier {
     contentUri = uri;
     displayName = name;
     dirty = false;
-    logger.info('ledger.mark_saved', {
-      'path': path,
-      'uri': uri?.toString(),
-    });
+    logger.info('ledger.mark_saved', {'path': path, 'uri': uri?.toString()});
     notifyListeners();
   }
 
   void addTransaction(Transaction txn) {
     doc.appendTransaction(txn);
-    logger.info('transaction.add', {
-      'txn': formatTransaction(txn).join('\n'),
-    });
+    logger.info('transaction.add', {'txn': formatTransaction(txn).join('\n')});
     dirty = true;
     _notifyChanged();
   }

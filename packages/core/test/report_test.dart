@@ -53,18 +53,23 @@ void main() {
       expect(report.totalUnder('Assets')['CNY']!.toPlainString(), '29960');
       expect(report.totalUnder('Liabilities')['CNY']!.toPlainString(), '-58.5');
       // 净资产 = 资产 + 负债（负债为负）= 29960 - 58.5
-      final net = report.totalUnder('Assets')['CNY']! +
+      final net =
+          report.totalUnder('Assets')['CNY']! +
           report.totalUnder('Liabilities')['CNY']!;
       expect(net.toPlainString(), '29901.5');
       expect(report.totalUnder('Expenses')['CNY']!.toPlainString(), '98.5');
       expect(report.totalUnder('Income')['CNY']!.toPlainString(), '-20000');
     });
 
-    test('试算平衡与 complex 计数', () {
+    test('试算平衡、证券余额分离与 complex 计数', () {
       expect(report.trialResiduals['CNY']!.isZero, isTrue);
-      expect(report.unbalancedCount, 0);
-      expect(report.complexCount, 1);
+      // 成本交易现在参与试算：10 AAPL × 150 USD，现金腿留空。
+      expect(report.trialResiduals['USD']!.toPlainString(), '1500');
+      expect(report.unbalancedCount, 1);
+      expect(report.complexCount, 0);
+      // 证券份额不计入货币余额，资产行仍只有银行和现金。
       expect(report.linesUnder('Assets').length, 2);
+      expect(report.totalUnder('Assets')['USD'], isNull);
     });
 
     test('取负用于负债/收入展示', () {
@@ -104,16 +109,24 @@ void main() {
       expect(r.trialResiduals, isEmpty);
       expect(r.complexCount, 0);
       expect(r.unbalancedCount, 0);
-      expect(LedgerReport.build(doc, from: DateTime(2025, 12, 1), to: DateTime(2025, 12, 31)).lines,
-          isEmpty);
-      // 范围内仅剩 complex 交易：跳过并计数
-      final onlyComplex = LedgerReport.build(
+      expect(
+        LedgerReport.build(
+          doc,
+          from: DateTime(2025, 12, 1),
+          to: DateTime(2025, 12, 31),
+        ).lines,
+        isEmpty,
+      );
+      // 范围内仅剩投资交易：证券份额不进入货币余额，但参与试算。
+      final onlyInvestment = LedgerReport.build(
         doc,
         from: DateTime(2026, 1, 6),
         to: DateTime(2026, 1, 6),
       );
-      expect(onlyComplex.lines, isEmpty);
-      expect(onlyComplex.complexCount, 1);
+      expect(onlyInvestment.lines, isEmpty);
+      expect(onlyInvestment.complexCount, 0);
+      expect(onlyInvestment.unbalancedCount, 1);
+      expect(onlyInvestment.trialResiduals['USD']!.toPlainString(), '1500');
     });
 
     test('单日区间只含当日交易', () {
@@ -124,14 +137,19 @@ void main() {
       );
       expect(r.totalUnder('Income')['CNY']!.toPlainString(), '-20000');
       expect(r.totalUnder('Expenses'), isEmpty);
-      expect(r.linesUnder('Assets').single.amounts['CNY']!.toPlainString(), '20000');
+      expect(
+        r.linesUnder('Assets').single.amounts['CNY']!.toPlainString(),
+        '20000',
+      );
     });
 
     test('null 端不限制：与全量一致', () {
       final all = LedgerReport.build(doc);
       final open = LedgerReport.build(doc, from: DateTime(2000, 1, 1));
-      expect(open.totalUnder('Expenses')['CNY']!.toPlainString(),
-          all.totalUnder('Expenses')['CNY']!.toPlainString());
+      expect(
+        open.totalUnder('Expenses')['CNY']!.toPlainString(),
+        all.totalUnder('Expenses')['CNY']!.toPlainString(),
+      );
       expect(open.lines.length, all.lines.length);
       expect(open.complexCount, all.complexCount);
     });

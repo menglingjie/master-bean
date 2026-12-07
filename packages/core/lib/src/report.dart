@@ -1,5 +1,6 @@
 import 'decimal.dart';
 import 'document.dart';
+import 'investment.dart';
 import 'transaction.dart';
 
 /// 单个账户的余额（按货币分列）。
@@ -10,8 +11,8 @@ class ReportLine {
   const ReportLine(this.account, this.amounts);
 
   /// 显示用取负（负债/收入账户以正数呈现）。
-  ReportLine negated() => ReportLine(account,
-      {for (final e in amounts.entries) e.key: -e.value});
+  ReportLine negated() =>
+      ReportLine(account, {for (final e in amounts.entries) e.key: -e.value});
 }
 
 /// 账本报表：余额明细 + 试算平衡信息。complex 交易跳过并计数（ADR-0002）。
@@ -44,6 +45,7 @@ class LedgerReport {
     var complex = 0;
     final fromKey = from == null ? null : _dateKey(from);
     final toKey = to == null ? null : _dateKey(to);
+    final securities = securityCommodities(doc);
 
     void accumulate(Map<String, Decimal> map, String key, Decimal value) {
       map.update(key, (v) => v + value, ifAbsent: () => value);
@@ -61,16 +63,21 @@ class LedgerReport {
       if (!checkBalance(e.txn).balanced) unbalanced++;
       for (final p in e.txn.postings) {
         final a = p.amount;
-        if (a == null) continue;
+        final weight = p.weight;
+        if (weight != null) {
+          accumulate(residuals, weight.currency, weight.number);
+        }
+        if (a == null || securities.contains(a.currency)) continue;
         accumulate(
-            balances.putIfAbsent(p.account, () => {}), a.currency, a.number);
-        accumulate(residuals, a.currency, a.number);
+          balances.putIfAbsent(p.account, () => {}),
+          a.currency,
+          a.number,
+        );
       }
     }
 
-    final lines = [
-      for (final e in balances.entries) ReportLine(e.key, e.value),
-    ]..sort((a, b) => a.account.compareTo(b.account));
+    final lines = [for (final e in balances.entries) ReportLine(e.key, e.value)]
+      ..sort((a, b) => a.account.compareTo(b.account));
     return LedgerReport(
       lines: lines,
       trialResiduals: residuals,
@@ -94,8 +101,9 @@ class LedgerReport {
     return total;
   }
 
-  static Map<String, Decimal> negate(Map<String, Decimal> amounts) =>
-      {for (final e in amounts.entries) e.key: -e.value};
+  static Map<String, Decimal> negate(Map<String, Decimal> amounts) => {
+    for (final e in amounts.entries) e.key: -e.value,
+  };
 
   /// 日期 → YYYY-MM-DD。账本日期同为定长 ISO 字符串，可直接字典序比较。
   static String _dateKey(DateTime d) =>

@@ -14,6 +14,7 @@ class AccountsPage extends StatelessWidget {
   final VoidCallback onAdd;
   final void Function(OpenEntry) onEdit;
   final void Function(OpenEntry) onClose;
+  final void Function(String broker) onOpenInvestments;
 
   const AccountsPage({
     super.key,
@@ -21,6 +22,7 @@ class AccountsPage extends StatelessWidget {
     required this.onAdd,
     required this.onEdit,
     required this.onClose,
+    required this.onOpenInvestments,
   });
 
   /// 分组定义（beancount 惯例顺序）。
@@ -43,7 +45,25 @@ class AccountsPage extends StatelessWidget {
       for (final l in controller.report.lines) l.account: l.amounts,
     };
     final open = accounts.where((a) => !closed.contains(a.account)).toList();
-    final closedList = accounts.where((a) => closed.contains(a.account)).toList();
+    final closedList = accounts
+        .where((a) => closed.contains(a.account))
+        .toList();
+    final brokers = open.where((a) => a.isBroker).toList();
+    final securities = securityCommodities(controller.doc);
+
+    bool isInvestmentAccount(OpenEntry account) {
+      return account.currencies.any(securities.contains) ||
+          brokers.any(
+            (broker) =>
+                account.account == broker.account ||
+                account.account.startsWith('${broker.account}:'),
+          );
+    }
+
+    final normalOpen = open.where((a) => !isInvestmentAccount(a)).toList();
+    final normalClosed = closedList
+        .where((a) => !isInvestmentAccount(a))
+        .toList();
 
     if (accounts.isEmpty) {
       return EmptyState(
@@ -56,24 +76,29 @@ class AccountsPage extends StatelessWidget {
 
     final items = <_AccountItem>[];
     for (final (root, label) in _groups) {
-      final rows = open.where((a) => _rootOf(a.account) == root).toList();
-      if (rows.isEmpty) continue;
+      final rows = normalOpen.where((a) => _rootOf(a.account) == root).toList();
+      final brokerRows = root == 'Assets' ? brokers : const <OpenEntry>[];
+      if (rows.isEmpty && brokerRows.isEmpty) continue;
       items.add(_AccountItem.header(label, root));
       for (final a in rows) {
         items.add(_AccountItem.row(a, false));
       }
+      for (final broker in brokerRows) {
+        items.add(_AccountItem.broker(broker));
+      }
     }
     // 未归入已知根的自定义账户。
-    final others =
-        open.where((a) => !_groups.any((g) => g.$1 == _rootOf(a.account))).toList();
+    final others = normalOpen
+        .where((a) => !_groups.any((g) => g.$1 == _rootOf(a.account)))
+        .toList();
     if (others.isNotEmpty) {
       items.add(_AccountItem.header('其他', 'Other'));
       for (final a in others) {
         items.add(_AccountItem.row(a, false));
       }
     }
-    if (closedList.isNotEmpty) {
-      for (final a in closedList) {
+    if (normalClosed.isNotEmpty) {
+      for (final a in normalClosed) {
         items.add(_AccountItem.row(a, true));
       }
     }
@@ -88,11 +113,18 @@ class AccountsPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
             child: Text(
               item.header!,
-              style: Theme.of(context)
-                  .textTheme
-                  .labelLarge
+              style: Theme.of(context).textTheme.labelLarge
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),
+          );
+        }
+        if (item.brokerEntry != null) {
+          return _BrokerRow(
+            controller: controller,
+            entry: item.brokerEntry!,
+            onOpen: () =>
+                onOpenInvestments(item.brokerEntry!.account.split(':')[2]),
+            onEdit: () => onEdit(item.brokerEntry!),
           );
         }
         final a = item.entry!;
@@ -118,15 +150,24 @@ String _rootOf(String account) {
 class _AccountItem {
   final String? header;
   final OpenEntry? entry;
+  final OpenEntry? brokerEntry;
   final bool closed;
 
   const _AccountItem.header(this.header, String root)
-      : entry = null,
-        closed = false;
+    : entry = null,
+      brokerEntry = null,
+      closed = false;
 
-  const _AccountItem.row(this.entry, this.closed) : header = null;
+  const _AccountItem.row(this.entry, this.closed)
+    : header = null,
+      brokerEntry = null;
 
-  bool get isHeader => entry == null;
+  const _AccountItem.broker(this.brokerEntry)
+    : header = null,
+      entry = null,
+      closed = false;
+
+  bool get isHeader => entry == null && brokerEntry == null;
 }
 
 /// 单行账户：别名/账户路径 + 余额 + 编辑/关闭。
@@ -163,7 +204,11 @@ class _AccountRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.sm, AppSpacing.sm, AppSpacing.sm),
+        AppSpacing.lg,
+        AppSpacing.sm,
+        AppSpacing.sm,
+        AppSpacing.sm,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -184,9 +229,12 @@ class _AccountRow extends StatelessWidget {
                     if (closed)
                       Padding(
                         padding: const EdgeInsets.only(left: AppSpacing.xs),
-                        child: Text('已关闭',
-                            style: theme.textTheme.bodySmall
-                                ?.copyWith(color: colors.muted)),
+                        child: Text(
+                          '已关闭',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.muted,
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -195,8 +243,9 @@ class _AccountRow extends StatelessWidget {
                     entry.account,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: colors.muted),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.muted,
+                    ),
                   ),
               ],
             ),
@@ -220,6 +269,96 @@ class _AccountRow extends StatelessWidget {
               onPressed: onClose,
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 券商汇总行：现金、持仓数、成本/市值；点击进入投资 tab。
+class _BrokerRow extends StatelessWidget {
+  final LedgerController controller;
+  final OpenEntry entry;
+  final VoidCallback onOpen;
+  final VoidCallback onEdit;
+
+  const _BrokerRow({
+    required this.controller,
+    required this.entry,
+    required this.onOpen,
+    required this.onEdit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final broker = entry.account.split(':')[2];
+    final investment = controller.investmentReport;
+    final holdings = investment.holdingsUnderBroker(broker);
+    final cash = <String, Decimal>{};
+    for (final line in controller.report.lines) {
+      if (!line.account.startsWith('${entry.account}:')) continue;
+      for (final amount in line.amounts.entries) {
+        cash.update(
+          amount.key,
+          (v) => v + amount.value,
+          ifAbsent: () => amount.value,
+        );
+      }
+    }
+    final value = InvestmentReport.totalsFor(
+      holdings,
+      basis: controller.valuationBasis,
+    );
+    final cost = InvestmentReport.totalsFor(
+      holdings,
+      basis: ValuationBasis.cost,
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border.all(color: colors.border),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: InkWell(
+        key: Key('open_broker_${entry.account}'),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      accountDisplay(entry),
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    Text(
+                      '现金 ${formatAmountsMap(cash)} · ${holdings.length} 只持仓\n'
+                      '成本 ${formatAmountsMap(cost)} · '
+                      '${controller.valuationBasis == ValuationBasis.market ? '市值' : '估值'} '
+                      '${formatAmountsMap(value)}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: Key('edit_account_${entry.account}'),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                tooltip: '编辑券商',
+                onPressed: onEdit,
+              ),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -272,10 +411,12 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
         ? _template.currency
         : _currency.text.trim();
     final name = _name.text.trim();
-    Navigator.pop(
-      context,
-      (_date.text.trim(), account, currency, name.isEmpty ? null : name),
-    );
+    Navigator.pop(context, (
+      _date.text.trim(),
+      account,
+      currency,
+      name.isEmpty ? null : name,
+    ));
   }
 
   @override
@@ -293,9 +434,12 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
             children: [
               Text('添加账户', style: theme.textTheme.titleLarge),
               const SizedBox(height: AppSpacing.lg),
-              Text('常用账户模板',
-                  style: theme.textTheme.labelLarge
-                      ?.copyWith(color: colors.muted)),
+              Text(
+                '常用账户模板',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colors.muted,
+                ),
+              ),
               const SizedBox(height: AppSpacing.sm),
               Wrap(
                 spacing: AppSpacing.sm,
@@ -336,7 +480,8 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
                       key: const Key('account_date'),
                       controller: _date,
                       decoration: const InputDecoration(
-                          labelText: '开户日期 YYYY-MM-DD'),
+                        labelText: '开户日期 YYYY-MM-DD',
+                      ),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),

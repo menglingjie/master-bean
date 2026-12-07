@@ -60,7 +60,7 @@ class _ReportPageState extends State<ReportPage> {
           Expanded(
             child: TabBarView(
               children: [
-                _BalanceSheet(report: controller.report, names: names),
+                _BalanceSheet(controller: controller, names: names),
                 _IncomeStatement(
                   controller: controller,
                   names: names,
@@ -80,48 +80,116 @@ class _ReportPageState extends State<ReportPage> {
 
 /// 资产负债表：净资产大卡 + 资产/负债分区卡。
 class _BalanceSheet extends StatelessWidget {
-  final LedgerReport report;
+  final LedgerController controller;
   final Map<String, String?> names;
 
-  const _BalanceSheet({required this.report, required this.names});
+  const _BalanceSheet({required this.controller, required this.names});
 
-  @override
-  Widget build(BuildContext context) {
-    final assets = report.totalUnder('Assets');
+  LedgerReport get report => controller.report;
+
+  Map<String, Decimal> _netWith(ValuationBasis basis) {
+    final investment = InvestmentReport.totalsFor(
+      controller.investmentReport.holdings,
+      basis: basis,
+    );
+    final assets = _addAmounts(report.totalUnder('Assets'), investment);
     final liabilities = report.totalUnder('Liabilities');
     final net = <String, Decimal>{};
     for (final c in {...assets.keys, ...liabilities.keys}) {
-      net[c] = (assets[c] ?? Decimal.fromInt(0)) +
+      net[c] =
+          (assets[c] ?? Decimal.fromInt(0)) +
           (liabilities[c] ?? Decimal.fromInt(0));
     }
-    final netNegative = net.values.any((v) => v.compareTo(Decimal.fromInt(0)) < 0);
+    return net;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final basis = controller.valuationBasis;
+    final investmentReport = controller.investmentReport;
+    final assets = _addAmounts(
+      report.totalUnder('Assets'),
+      InvestmentReport.totalsFor(investmentReport.holdings, basis: basis),
+    );
+    final liabilities = report.totalUnder('Liabilities');
+    final net = _netWith(basis);
+    final netNegative = net.values.any(
+      (v) => v.compareTo(Decimal.fromInt(0)) < 0,
+    );
+    final assetLines = report
+        .linesUnder('Assets')
+        .where((line) => !line.account.startsWith('Assets:Investments:'))
+        .toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, 96),
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        96,
+      ),
       children: [
-        // 净资产大卡
-        SectionCard(
-          title: Text('净资产（资产 - 负债）',
-              style: Theme.of(context).textTheme.titleMedium),
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: AmountText.multi(
-              absAmounts(net),
-              tone: netNegative ? AmountTone.expense : AmountTone.income,
-              showSign: true,
-              style: AppText.amountLg(netNegative
-                  ? AppTheme.colorsOf(context).expense
-                  : AppTheme.colorsOf(context).income),
-            ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            spacing: AppSpacing.sm,
+            children: [
+              ChoiceChip(
+                key: const Key('report_basis_cost'),
+                label: const Text('按成本'),
+                selected: basis == ValuationBasis.cost,
+                onSelected: (_) =>
+                    controller.setValuationBasis(ValuationBasis.cost),
+              ),
+              ChoiceChip(
+                key: const Key('report_basis_market'),
+                label: const Text('按市值'),
+                selected: basis == ValuationBasis.market,
+                onSelected: (_) =>
+                    controller.setValuationBasis(ValuationBasis.market),
+              ),
+            ],
           ),
         ),
-        _Section(
-          title: '资产',
-          lines: report.linesUnder('Assets'),
-          total: assets,
-          names: names,
+        const SizedBox(height: AppSpacing.sm),
+        // 净资产大卡
+        SectionCard(
+          title: Text(
+            '净资产（资产 - 负债）',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: AmountText.multi(
+                  absAmounts(net),
+                  tone: netNegative ? AmountTone.expense : AmountTone.income,
+                  showSign: true,
+                  style: AppText.amountLg(
+                    netNegative
+                        ? AppTheme.colorsOf(context).expense
+                        : AppTheme.colorsOf(context).income,
+                  ),
+                ),
+              ),
+              if (investmentReport.holdings.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    '${basis == ValuationBasis.market ? '成本' : '市值'}口径 '
+                    '${formatAmountsMap(_netWith(basis == ValuationBasis.market ? ValuationBasis.cost : ValuationBasis.market))}',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: AppTheme.colorsOf(context).muted),
+                  ),
+                ),
+            ],
+          ),
         ),
+        _Section(title: '资产', lines: assetLines, total: assets, names: names),
+        if (investmentReport.holdings.isNotEmpty)
+          _InvestmentBalanceSection(controller: controller),
         _Section(
           title: '负债',
           lines: report.linesUnder('Liabilities'),
@@ -132,6 +200,142 @@ class _BalanceSheet extends StatelessWidget {
       ],
     );
   }
+}
+
+class _InvestmentBalanceSection extends StatelessWidget {
+  final LedgerController controller;
+
+  const _InvestmentBalanceSection({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final investment = controller.investmentReport;
+    final basis = controller.valuationBasis;
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final brokers = investment.brokers;
+    return SectionCard(
+      title: Text('投资', style: theme.textTheme.titleMedium),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final broker in brokers) ...[
+            Builder(
+              builder: (context) {
+                final holdings = investment.holdingsUnderBroker(broker);
+                final value = InvestmentReport.totalsFor(
+                  holdings,
+                  basis: basis,
+                );
+                final cost = InvestmentReport.totalsFor(
+                  holdings,
+                  basis: ValuationBasis.cost,
+                );
+                final open = controller.accounts
+                    .where((a) => a.account == 'Assets:Investments:$broker')
+                    .firstOrNull;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            open?.name ?? broker,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                          Text(
+                            '成本 ${formatAmountsMap(cost)}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    AmountText.multi(
+                      value,
+                      style: AppText.amountSm(theme.colorScheme.onSurface),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          const Divider(),
+          _reportTotalRow(
+            context,
+            '浮动盈亏',
+            investment.totalUnrealizedGain,
+            colored: true,
+          ),
+          _reportTotalRow(context, '已实现盈亏', investment.realizedGain),
+          _reportTotalRow(context, '投资费用', investment.fees),
+        ],
+      ),
+    );
+  }
+}
+
+Widget _reportTotalRow(
+  BuildContext context,
+  String label,
+  Map<String, Decimal> values, {
+  bool colored = false,
+}) {
+  final negative = values.values.any((v) => v.isNegative);
+  final colors = AppTheme.colorsOf(context);
+  return Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.xs),
+    child: Row(
+      children: [
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+        const Spacer(),
+        AmountText.multi(
+          colored ? absAmounts(values) : values,
+          tone: colored
+              ? (negative ? AmountTone.expense : AmountTone.income)
+              : AmountTone.neutral,
+          showSign: colored,
+          style: AppText.amountSm(
+            colored
+                ? (negative ? colors.expense : colors.income)
+                : Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Map<String, Decimal> _sumReportLines(List<ReportLine> lines) {
+  final result = <String, Decimal>{};
+  for (final line in lines) {
+    for (final entry in line.amounts.entries) {
+      result.update(
+        entry.key,
+        (v) => v + entry.value,
+        ifAbsent: () => entry.value,
+      );
+    }
+  }
+  return result;
+}
+
+Map<String, Decimal> _addAmounts(
+  Map<String, Decimal> first,
+  Map<String, Decimal> second,
+) {
+  final result = <String, Decimal>{...first};
+  for (final entry in second.entries) {
+    result.update(
+      entry.key,
+      (v) => v + entry.value,
+      ifAbsent: () => entry.value,
+    );
+  }
+  return result;
 }
 
 /// 收支表：时间范围选择 + 支出/收入分区卡 + 占比条。
@@ -156,14 +360,23 @@ class _IncomeStatement extends StatelessWidget {
     final months = controller.txnMonths;
     // 收支按时间范围汇总（core 侧过滤，复杂交易跳过）。
     final report = LedgerReport.build(controller.doc, from: from, to: to);
-    final hasData = report.linesUnder('Expenses').isNotEmpty ||
-        report.linesUnder('Income').isNotEmpty;
+    final expenseLines = report.linesUnder('Expenses');
+    // 已实现投资收益不是日常现金流，从收支表剔除，在投资小节单独展示。
+    final incomeLines = report
+        .linesUnder('Income')
+        .where((line) => !line.account.startsWith('Income:Investments:'))
+        .toList();
+    final hasData = expenseLines.isNotEmpty || incomeLines.isNotEmpty;
     return Column(
       children: [
         // 时间范围选择器：固定不随列表滚动。
         Padding(
           padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.sm),
+            AppSpacing.lg,
+            AppSpacing.lg,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
           child: Align(
             alignment: Alignment.centerLeft,
             child: _RangeChip(
@@ -178,11 +391,15 @@ class _IncomeStatement extends StatelessWidget {
           child: hasData
               ? ListView(
                   padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg, 0, AppSpacing.lg, 96),
+                    AppSpacing.lg,
+                    0,
+                    AppSpacing.lg,
+                    96,
+                  ),
                   children: [
                     _Section(
                       title: '支出',
-                      lines: report.linesUnder('Expenses'),
+                      lines: expenseLines,
                       total: report.totalUnder('Expenses'),
                       names: names,
                       bars: true,
@@ -190,8 +407,8 @@ class _IncomeStatement extends StatelessWidget {
                     ),
                     _Section(
                       title: '收入',
-                      lines: report.linesUnder('Income'),
-                      total: report.totalUnder('Income'),
+                      lines: incomeLines,
+                      total: _sumReportLines(incomeLines),
                       names: names,
                       negated: true,
                       bars: true,
@@ -250,8 +467,9 @@ class _RangeChipState extends State<_RangeChip> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
-    final fg =
-        _filtered ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface;
+    final fg = _filtered
+        ? theme.colorScheme.onPrimaryContainer
+        : theme.colorScheme.onSurface;
     return PopupMenuButton<_RangePick>(
       key: const Key('report_range'),
       tooltip: '时间范围',
@@ -259,11 +477,14 @@ class _RangeChipState extends State<_RangeChip> {
       itemBuilder: (context) => _items(context),
       child: Container(
         padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
         decoration: BoxDecoration(
           color: _filtered ? theme.colorScheme.primaryContainer : colors.card,
           border: Border.all(
-              color: _filtered ? theme.colorScheme.primary : colors.border),
+            color: _filtered ? theme.colorScheme.primary : colors.border,
+          ),
           borderRadius: BorderRadius.circular(AppRadius.chip),
         ),
         child: Row(
@@ -290,8 +511,9 @@ class _RangeChipState extends State<_RangeChip> {
     final now = DateTime.now();
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
-    final headerStyle =
-        theme.textTheme.labelMedium?.copyWith(color: colors.muted);
+    final headerStyle = theme.textTheme.labelMedium?.copyWith(
+      color: colors.muted,
+    );
     final years = {for (final m in widget.months) m.substring(0, 4)}.toList()
       ..sort((a, b) => b.compareTo(a));
     return [
@@ -361,7 +583,8 @@ class _RangeChipState extends State<_RangeChip> {
   void _emitMonth(int year, int month) =>
       _pickRange(DateTime(year, month), DateTime(year, month + 1, 0));
 
-  void _emitYear(int year) => _pickRange(DateTime(year), DateTime(year, 12, 31));
+  void _emitYear(int year) =>
+      _pickRange(DateTime(year), DateTime(year, 12, 31));
 
   /// 自定义范围：Material 日期区间选择器（闭区间，起止当日均计入）。
   Future<void> _pickCustomRange() async {
@@ -394,13 +617,18 @@ class _TrialBalance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final balanced = report.trialResiduals.values.every((v) => v.isZero) &&
+    final balanced =
+        report.trialResiduals.values.every((v) => v.isZero) &&
         report.unbalancedCount == 0;
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, 96),
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        96,
+      ),
       children: [
         SectionCard(
           child: Row(
@@ -411,8 +639,10 @@ class _TrialBalance extends StatelessWidget {
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
-                child: Text(balanced ? '试算平衡' : '存在不平衡',
-                    style: theme.textTheme.titleMedium),
+                child: Text(
+                  balanced ? '试算平衡' : '存在不平衡',
+                  style: theme.textTheme.titleMedium,
+                ),
               ),
             ],
           ),
@@ -440,7 +670,9 @@ class _TrialBalance extends StatelessWidget {
                 ),
               if (report.trialResiduals.isEmpty)
                 const ListTile(
-                    contentPadding: EdgeInsets.zero, title: Text('暂无交易')),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('暂无交易'),
+                ),
             ],
           ),
         ),
@@ -483,7 +715,9 @@ class _Section extends StatelessWidget {
     for (final l in lines) {
       final values = negated ? l.negated().amounts : l.amounts;
       for (final e in values.entries) {
-        final abs = e.value.compareTo(Decimal.fromInt(0)) < 0 ? -e.value : e.value;
+        final abs = e.value.compareTo(Decimal.fromInt(0)) < 0
+            ? -e.value
+            : e.value;
         final cur = maxAbs[e.key];
         if (cur == null || abs.compareTo(cur) > 0) maxAbs[e.key] = abs;
       }
@@ -509,19 +743,24 @@ class _Section extends StatelessWidget {
           const Divider(),
           Row(
             children: [
-              Text('$title合计',
-                  style: theme.textTheme.titleSmall
-                      ?.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                '$title合计',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const Spacer(),
               AmountText.multi(
                 shown,
                 tone: bars ? barTone : AmountTone.neutral,
                 showSign: bars,
-                style: AppText.amountMd(bars
-                    ? (barTone == AmountTone.income
-                        ? colors.income
-                        : colors.expense)
-                    : theme.colorScheme.onSurface),
+                style: AppText.amountMd(
+                  bars
+                      ? (barTone == AmountTone.income
+                            ? colors.income
+                            : colors.expense)
+                      : theme.colorScheme.onSurface,
+                ),
               ),
             ],
           ),
@@ -554,8 +793,9 @@ class _Line extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
     final values = negated ? line.negated().amounts : line.amounts;
-    final barColor =
-        barTone == AmountTone.income ? colors.income : colors.expense;
+    final barColor = barTone == AmountTone.income
+        ? colors.income
+        : colors.expense;
     // 主货币占比（单币种场景的标准路径）。
     var ratio = 0.0;
     if (bars) {
@@ -585,21 +825,29 @@ class _Line extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(name ?? line.account,
+                  Text(
+                    name ?? line.account,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  if (name != null)
+                    Text(
+                      line.account,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium),
-                  if (name != null)
-                    Text(line.account,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: colors.muted)),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.muted,
+                      ),
+                    ),
                 ],
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            AmountText.multi(values, style: AppText.amountSm(theme.colorScheme.onSurface)),
+            AmountText.multi(
+              values,
+              style: AppText.amountSm(theme.colorScheme.onSurface),
+            ),
           ],
         ),
         if (bars) ...[
@@ -646,13 +894,18 @@ String _monthLabel(String month) {
 /// 其余 → `起 ~ 止`（同日只显示一天）；无范围 → `全部时间`。
 String _rangeLabel(DateTime? from, DateTime? to) {
   if (from == null || to == null) return '全部时间';
-  final fullMonth = from.day == 1 &&
+  final fullMonth =
+      from.day == 1 &&
       to.day == DateUtils.getDaysInMonth(to.year, to.month) &&
       from.year == to.year &&
       from.month == to.month;
   if (fullMonth) return '${from.year}年${from.month}月';
-  final fullYear = from.day == 1 && from.month == 1 &&
-      to.day == 31 && to.month == 12 && from.year == to.year;
+  final fullYear =
+      from.day == 1 &&
+      from.month == 1 &&
+      to.day == 31 &&
+      to.month == 12 &&
+      from.year == to.year;
   if (fullYear) return '${from.year}年';
   final f = _dateKey(from);
   final t = _dateKey(to);

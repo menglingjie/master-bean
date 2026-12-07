@@ -19,11 +19,14 @@ Future<void> main() async {
     LogConfig.configPathOverride = '${dir.path}/logging.json';
     LogConfig.directoryOverride = '${dir.path}/logs';
     LastLedgerStore.pathOverride = '${dir.path}/last_ledger.json';
+    InvestmentConfig.configPathOverride = '${dir.path}/investment.json';
   }
   AppLogger.instance.configureFromConfig();
   // 自动保存默认开启，开关持久化在 save.json（设置页可改）。
   final controller = LedgerController()
-    ..autoSave = AutoSaveConfig.load().enabled;
+    ..autoSave = AutoSaveConfig.load().enabled
+    ..valuationBasis = InvestmentConfig.load().basis
+    ..persistInvestmentConfig = true;
   final session = LedgerSession(
     controller: controller,
     store: LastLedgerStore(),

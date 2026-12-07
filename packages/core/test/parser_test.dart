@@ -28,10 +28,14 @@ void main() {
       expect(doc.openDirectives.first.account, 'Assets:Bank:ICBC');
       expect(doc.openDirectives.first.currencies, ['CNY']);
       expect(doc.entries.whereType<CommodityEntry>().length, 1);
-      expect(doc.entries.whereType<BalanceEntry>().single.amount.toString(),
-          '9965.00 CNY');
-      expect(doc.entries.whereType<CloseEntry>().single.account,
-          'Expenses:Old');
+      expect(
+        doc.entries.whereType<BalanceEntry>().single.amount.toString(),
+        '9965.00 CNY',
+      );
+      expect(
+        doc.entries.whereType<CloseEntry>().single.account,
+        'Expenses:Old',
+      );
       // option、注释、pad 等保留为 RawEntry
       expect(doc.entries.whereType<RawEntry>().length, greaterThan(0));
     });
@@ -49,13 +53,20 @@ void main() {
       expect(checkBalance(t.txn).balanced, isTrue);
     });
 
-    test('含成本 posting 标记为 complex', () {
+    test('含成本 posting 解析为支持的投资交易', () {
       final t = doc.transactions.last;
-      expect(t.hasComplexPostings, isTrue);
+      expect(t.hasComplexPostings, isFalse);
+      final posting = t.txn.postings.first;
+      expect(posting.amount!.currency, 'AAPL');
+      expect(posting.cost!.number.toPlainString(), '150.00');
+      expect(posting.cost!.currency, 'USD');
+      // 留空的现金腿仍保留，等待补全。
+      expect(t.txn.postings.last.amount, isNull);
     });
 
     test('payee 与 narration 分离', () {
-      const text = '2026-01-02 * "麦当劳" "午餐"\n'
+      const text =
+          '2026-01-02 * "麦当劳" "午餐"\n'
           '  Expenses:Food  35.00 CNY\n'
           '  Assets:Bank:ICBC  -35.00 CNY\n';
       final doc = LedgerDocument.parse(text);
@@ -69,7 +80,8 @@ void main() {
     });
 
     test('CRLF round-trip 无损', () {
-      const text = '2026-01-01 open Assets:Bank\r\n'
+      const text =
+          '2026-01-01 open Assets:Bank\r\n'
           '2026-01-02 * "午餐"\r\n'
           '  Expenses:Food  35.00 CNY\r\n';
       final doc = LedgerDocument.parse(text);

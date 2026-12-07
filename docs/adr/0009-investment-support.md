@@ -1,0 +1,219 @@
+# ADR-0009：投资（股票/基金）支持
+
+- 日期：2026-12-07
+- 状态：已接受并已完成第一阶段实现（2026-12-07，Phase 0–3）
+- 影响范围：`packages/core` 账本模型/解析/报表；`lib/ui` 新增投资页与买卖表单；CLI 后续复用 core
+- 关联：扩展 ADR-0002 的 beancount 子集；UI 延续 ADR-0005 设计系统
+- 设计稿：`docs/design/2026-12-07-investment-ui.md`
+
+## 背景
+
+当前 MasterBean 只支持简单 posting（账户 + 金额），含成本 `{}` / 价格 `@` 的交易被标记为 `complex` 并跳过报表（ADR-0002）。用户需要：
+
+- 记录股票/基金的买入、卖出；
+- 手动更新股票价格 / 基金净值，将来可自动更新；
+- 统计时既能按成本，也能按市值；
+- 能按券商、按证券分别汇总。
+
+beancount 原生支持 commodity、成本 lot、`price` 指令，适合作为唯一事实来源。本 ADR 明确投资功能的数据模型、成本核算、估值口径和 UI 入口。
+
+## 决策
+
+### 1. 账户结构：一只证券一个账户，带券商一级
+
+```text
+Assets:Investments:HTZQ                 券商分组（只挂名字，不放金额）
+Assets:Investments:HTZQ:Cash            券商现金
+Assets:Investments:HTZQ:SH-600519       证券账户（一只证券一个）
+```
+
+- 券商分组账户用 `type: "broker"` meta 标记，UI 不作为普通账户展示。
+- 券商统计按 `Assets:Investments:<券商>:` 前缀汇总。
+- 证券跨券商统计按 commodity 汇总。
+- 证券账户的货币约束就是该证券的 commodity，一个账户只放一只证券。
+- 同一只证券在两家券商：两个账户，共用一个 commodity。
+
+### 2. 证券 commodity 命名：市场前缀
+
+统一使用市场前缀，账户组件和 commodity 都合法：
+
+| 市场/类型 | 示例 |
+| --- | --- |
+| 沪市股票 | `SH-600519` |
+| 深市股票 | `SZ-000001` |
+| 港股 | `HK-00700` |
+| 美股 | `US-AAPL` |
+| 场外基金 | `FUND-110020` |
+
+证券主数据放在 `commodity` 指令的 meta 中：
+
+```beancount
+2026-12-07 commodity SH-600519
+  name: "贵州茅台"
+  code: "600519"
+  market: "A"
+  type: "stock"
+  quote: "CNY"
+```
+
+- `name`：显示名；
+- `code`：原始代码；
+- `market`：A/HK/US 等；
+- `type`：stock/fund/etf；
+- `quote`：计价货币，用于价格/净值默认币种。
+
+### 3. Posting 扩展：成本、价格、显式批次
+
+`Posting` 增加：
+
+- `cost`：成本价、货币、买入日期、可选 label；
+- `price`：成交价/净值（每份）。
+
+平衡按 beancount 的 **weight** 规则：
+
+1. 有成本：`份额 × 成本`（忽略 price）；
+2. 只有价格：`份额 × 价格`；
+3. 都没有：份额本身。
+
+买入示例：
+
+```beancount
+2026-01-05 * "买入 贵州茅台"
+  Assets:Investments:HTZQ:Cash       -150005.00 CNY
+  Assets:Investments:HTZQ:SH-600519       100 SH-600519 {1500.00 CNY}
+  Expenses:Investments:Fees                 5.00 CNY
+```
+
+卖出示例（FIFO 自动拆成两批）：
+
+```beancount
+2026-03-01 * "卖出 贵州茅台"
+  Assets:Investments:HTZQ:SH-600519   -100 SH-600519 {1500.00 CNY, 2026-01-05} @ 1680.00 CNY
+  Assets:Investments:HTZQ:SH-600519    -50 SH-600519 {1600.00 CNY, 2026-02-10} @ 1680.00 CNY
+  Assets:Investments:HTZQ:Cash     251995.00 CNY
+  Expenses:Investments:Fees             5.00 CNY
+  Income:Investments:Gains         -22000.00 CNY
+```
+
+关键点：
+
+- **FIFO 只是自动选择策略，账本写显式批次**：卖出时把实际结转的每个 lot 写成一条 posting，带 `{成本, 买入日期}`。
+- 这样 beancount 默认 `STRICT` 就能通过，不需要给账户设置 booking method。
+- core 校验一笔交易时只按分录里的成本算 weight，不用回放整个账本。
+- fava 能明确看到卖的是哪一批。
+- 同一天同一价格的多笔买入合并成一个 lot，保证 `{成本, 日期}` 唯一。
+- 手续费单列 `Expenses:Investments:Fees`，不计入持仓成本。
+- 第一版不提供批次选择器；卖出表单只读展示成本结转明细。后续可在高级模式允许调整每批数量。
+
+### 4. 净值/价格：`price` 指令
+
+```beancount
+2026-12-20 price SH-600519 1680.00 CNY
+2026-12-20 price FUND-110020 1.3100 CNY
+```
+
+- 手动更新净值 = 追加 `price` 指令；
+- 同一证券同一天多条 `price`，以文件中最后一条为准（beancount 语义）；
+- 最新价格用于市值统计；没有价格时回退成本并标记“净值未更新”；
+- 将来自动更新复用同一个写入口，可加 `source: "manual"|"auto"` meta（beancount 允许任意指令带 meta）。
+
+### 5. 统计口径
+
+- 持仓成本 = 剩余 FIFO lot 成本合计；
+- 持仓市值 = 份额 × 最新价格/净值；
+- 浮动盈亏 = 市值 - 成本；
+- 已实现盈亏 = 卖出净收入 - FIFO 结转成本（手续费单列）；
+- 净资产（成本）= 现金 + 持仓成本 - 负债；
+- 净资产（市值）= 现金 + 持仓市值 - 负债；
+- 默认按 **市值** 统计，并显示价格日期；用户可切换到成本口径；
+- 第一版多币种按币种分列，不做汇率折算。
+
+### 6. 报表与 UI
+
+- 新增“投资”tab（交易 / 账户 / 投资 / 报表）。
+- 投资页：总市值、总成本、浮动/已实现盈亏、成本/市值切换、按券商分组的持仓。
+- 账户页：投资账户显示为券商汇总行，证券账户默认不铺开。
+- 记账入口：投资 tab 提供买入/卖出及持仓操作，使用专用表单；普通记账保持原流程，通用编辑器提供成本/价格高级模式。
+- 净值更新：批量对话框，只对改动行追加 `price`。
+- 报表页：资产负债增加成本/市值切换与投资小节；试算平衡按 weight。
+- **投资收益从“收支”报表剔除**，在投资页/报表单独展示；手续费仍算支出，避免月度收支失真。
+- 交易列表：买入/卖出显示友好标题，主金额取现金腿，去掉 `complex` 标记。
+
+### 7. 子集边界
+
+第一版支持：
+
+- `{成本 货币}`、`{成本 货币, 买入日期}`；
+- `@` 每份价格；
+- `price` 指令；
+- open/commodity 的 meta。
+
+暂不支持，遇到时保持 `complex` 并按原文保留：
+
+- `@@` 总价；
+- `{{...}}` 总成本；
+- 复合成本（compound cost）；
+- 金额算术表达式。
+
+其他暂缓：
+
+- 负持仓/做空；
+- 分红、送股、拆分；
+- 指定批次卖出；
+- 跨券商转仓；
+- 汇率折算；
+- 自动净值抓取；
+- 证券改名/删除。
+
+### 8. core 改动
+
+| 模块 | 内容 |
+| --- | --- |
+| `decimal.dart` | 增加 `*`、带精度 `/`、`round`，半进位规则 |
+| `transaction.dart` | `Posting` 增加 `cost`、`price`；weight 计算 |
+| `entries.dart` | `Cost`、`PriceEntry`；`OpenEntry`/`CommodityEntry` 增加 meta |
+| `parser.dart` | 成本/价格/`price` 指令/open/commodity meta 解析 |
+| `formatter.dart` | 成本/价格/`price` 序列化，保证 round-trip |
+| `document.dart` | `appendPrice`、`latestPrice`、`appendCommodity`、open meta |
+| `report.dart` | 货币余额与证券持仓分离；试算按 weight |
+| `investment.dart`（新） | `Lot`、`Holding`、`InvestmentReport`、`buildBuy`、`buildSell`、FIFO 结转、券商/证券汇总 |
+| `price.dart`（新） | `PriceBook`、最新价、按日期取价 |
+
+## 理由
+
+- **账户结构贴合用户心智**：一只证券一个账户，同时保留券商一级，买卖和券商统计都直观。
+- **commodity 仍然必要**：`price` 指令按 commodity 记账，份额也需要计量单位；账户负责归属，commodity 负责份额和价格。
+- **显式批次是最稳的 beancount 写法**：默认 `STRICT` 可用，core 校验无状态，fava 可读；FIFO 只是自动选批次的策略，不改变账本语义。
+- **`price` 指令是净值更新的标准入口**：手动和将来的自动更新共用，历史净值天然保留。
+- **成本/市值双口径**：满足投资视角和保守会计视角。
+- **投资收益剔除收支**：买入/卖出是资产转移，收益不是日常现金流，混在一起会让月度收支失真。
+
+## 后果
+
+- 已有含成本/价格的交易升级后会从 `complex` 变为参与报表，试算平衡和净资产数字可能变化；需要测试和迁移提示。
+- 编辑器必须支持成本/价格字段，或对不支持的复杂语法只读，否则编辑会丢数据。
+- 多 lot 卖出的账本会多几行；这是显式批次的代价，可接受。
+- 净值过期时市值会回退成本，UI 必须显示价格日期和“未更新”提示。
+- 多币种暂不折算，美股/港股会单独按币种统计。
+- 证券改名/删除、公司行为等暂不支持，但模型留好扩展空间。
+
+## 备选方案
+
+| 方案 | 未采用原因 |
+| --- | --- |
+| 一个券商账户放多只证券（纯 commodity 模型） | 更贴近部分 beancount 用法，但不满足“一只证券一个账户”和券商一级的 UI 诉求 |
+| 直接用原始代码 `600519` 当 commodity | beancount 货币必须以大写字母开头，`600519` 非法 |
+| 每笔卖出让用户选批次 | 操作最重；FIFO 自动结转已覆盖大多数场景 |
+| `{}` + 账户级 `"FIFO"` booking | 账本更短，但依赖 booking method，core 校验需要回放库存；显式批次更简单 |
+| 移动加权平均/摊薄成本 | 与 beancount lot 语义不一致；用户明确选择跟 beancount 保持一致 |
+| 用 SQLite/JSON 单独存价格 | 破坏“账本即文件、文本为唯一事实来源”；`price` 指令已足够 |
+
+## 实施阶段
+
+详见设计稿 §10：
+
+0. `Decimal` 乘除/舍入；本 ADR；修订 ADR-0002。
+1. core：成本/价格模型、解析/序列化、weight 平衡、`price` 指令、lot/FIFO、`InvestmentReport` + 单测。
+2. UI：券商/证券创建、买入/卖出表单、净值批量更新、高级模式。
+3. UI：投资 tab、账户页券商行、报表口径、交易列表、证券详情 + widget 测试。
+4. 自动净值、分红/送股/拆分、指定批次、跨券商转仓、汇率、CSV、净值曲线。

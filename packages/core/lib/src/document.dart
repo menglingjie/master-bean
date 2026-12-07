@@ -1,5 +1,6 @@
 import 'account.dart';
 import 'amount.dart';
+import 'decimal.dart';
 import 'entries.dart';
 import 'formatter.dart';
 import 'parser.dart';
@@ -18,14 +19,18 @@ final class LedgerDocument {
     return LedgerDocument._(parseEntries(lines), sep);
   }
 
-  String toText() => entries
-      .map((e) => e.rawLines.join(lineSeparator))
-      .join(lineSeparator);
+  String toText() =>
+      entries.map((e) => e.rawLines.join(lineSeparator)).join(lineSeparator);
 
   Iterable<TransactionEntry> get transactions =>
       entries.whereType<TransactionEntry>();
 
   Iterable<OpenEntry> get openDirectives => entries.whereType<OpenEntry>();
+
+  Iterable<CommodityEntry> get commodities =>
+      entries.whereType<CommodityEntry>();
+
+  Iterable<PriceEntry> get prices => entries.whereType<PriceEntry>();
 
   /// 追加交易：校验账户与日期，必要时自动补全空 posting；
   /// 不平衡且无法补全时抛 [StateError]，非法输入抛 [ArgumentError]。
@@ -57,6 +62,23 @@ final class LedgerDocument {
       if (!Account.isValid(p.account)) {
         throw ArgumentError('非法账户: ${p.account}');
       }
+      final cost = p.cost;
+      if (cost != null) {
+        if (!Amount.isValidCurrency(cost.currency) ||
+            cost.number.compareTo(Decimal.fromInt(0)) <= 0) {
+          throw ArgumentError('非法成本: ${cost.number} ${cost.currency}');
+        }
+        if (cost.date != null &&
+            !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(cost.date!)) {
+          throw ArgumentError('非法成本日期: ${cost.date}');
+        }
+      }
+      final price = p.price;
+      if (price != null &&
+          (!Amount.isValidCurrency(price.currency) ||
+              price.number.compareTo(Decimal.fromInt(0)) <= 0)) {
+        throw ArgumentError('非法价格: $price');
+      }
     }
     var t = txn;
     if (!checkBalance(t).balanced) {
@@ -75,6 +97,8 @@ final class LedgerDocument {
     required String account,
     List<String> currencies = const [],
     String? name,
+    Map<String, String> metadata = const {},
+    String? bookingMethod,
   }) {
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
       throw ArgumentError('非法日期: $date');
@@ -90,14 +114,23 @@ final class LedgerDocument {
     if (openDirectives.any((e) => e.account == account)) {
       throw StateError('账户已存在: $account');
     }
-    final line = '$date open $account'
-        '${currencies.isEmpty ? '' : ' ${currencies.join(',')}'}';
-    _append(OpenEntry(
-        [line, if (name != null && name.isNotEmpty) '  name: "$name"'],
+    final line =
+        '$date open $account'
+        '${currencies.isEmpty ? '' : ' ${currencies.join(',')}'}'
+        '${bookingMethod == null ? '' : ' "$bookingMethod"'}';
+    final meta = <String, String>{...metadata};
+    if (name != null && name.isNotEmpty) meta['name'] = name;
+    _append(
+      OpenEntry(
+        [line, for (final e in meta.entries) '  ${e.key}: "${e.value}"'],
         date: date,
         account: account,
         currencies: currencies,
-        name: name));
+        name: meta['name'],
+        metadata: meta,
+        bookingMethod: bookingMethod,
+      ),
+    );
   }
 
   /// 更新账户备注名称：替换/新增/删除 `name` meta 行，其他行原样保留。
@@ -117,11 +150,21 @@ final class LedgerDocument {
       }
     }
     if (!replaced && effective != null) lines.add('  name: "$effective"');
-    entries[index] = OpenEntry(lines,
-        date: entry.date,
-        account: entry.account,
-        currencies: entry.currencies,
-        name: effective);
+    final metadata = <String, String>{...entry.metadata};
+    if (effective == null) {
+      metadata.remove('name');
+    } else {
+      metadata['name'] = effective;
+    }
+    entries[index] = OpenEntry(
+      lines,
+      date: entry.date,
+      account: entry.account,
+      currencies: entry.currencies,
+      name: effective,
+      metadata: metadata,
+      bookingMethod: entry.bookingMethod,
+    );
   }
 
   /// 追加 close 指令；账户未 open 或已关闭时抛异常。
@@ -168,19 +211,37 @@ final class LedgerDocument {
         openDirectives.any((e) => e.account == newAccount)) {
       throw StateError('目标账户已存在: $newAccount');
     }
-    final firstLine = '$newDate open $newAccount'
-        '${newCurrencies.isEmpty ? '' : ' ${newCurrencies.join(',')}'}';
+    final firstLine =
+        '$newDate open $newAccount'
+        '${newCurrencies.isEmpty ? '' : ' ${newCurrencies.join(',')}'}'
+        '${entry.bookingMethod == null ? '' : ' "${entry.bookingMethod}"'}';
     entries[index] = OpenEntry(
-        [firstLine, ...entry.rawLines.skip(1)],
-        date: newDate,
-        account: newAccount,
-        currencies: newCurrencies,
-        name: entry.name);
+      [firstLine, ...entry.rawLines.skip(1)],
+      date: newDate,
+      account: newAccount,
+      currencies: newCurrencies,
+      name: entry.name,
+      metadata: entry.metadata,
+      bookingMethod: entry.bookingMethod,
+    );
     if (name != null) {
       updateOpenName(entries[index] as OpenEntry, name);
     }
     if (newAccount != oldAccount) {
+      // 券商是分组账户，重命名时必须连同现金和证券子账户一起迁移。
+      final descendants = entry.isBroker
+          ? openDirectives
+                .map((e) => e.account)
+                .where((name) => name.startsWith('$oldAccount:'))
+                .toList()
+          : const <String>[];
       renameAccount(oldAccount, newAccount);
+      for (final descendant in descendants) {
+        renameAccount(
+          descendant,
+          '$newAccount${descendant.substring(oldAccount.length)}',
+        );
+      }
     }
   }
 
@@ -195,13 +256,74 @@ final class LedgerDocument {
       final newLines = [
         for (final line in e.rawLines)
           line.replaceAllMapped(
-            RegExp('(?<![A-Za-z0-9:-])${RegExp.escape(oldAccount)}'
-                '(?![A-Za-z0-9:-])'),
+            RegExp(
+              '(?<![A-Za-z0-9:-])${RegExp.escape(oldAccount)}'
+              '(?![A-Za-z0-9:-])',
+            ),
             (_) => newAccount,
           ),
       ];
       entries[i] = parseSingleEntry(newLines);
     }
+  }
+
+  /// 追加证券/商品主数据。名称、代码、市场、类型等以 meta 保存。
+  void appendCommodity({
+    required String date,
+    required String currency,
+    Map<String, String> metadata = const {},
+  }) {
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+      throw ArgumentError('非法日期: $date');
+    }
+    if (!Amount.isValidCurrency(currency)) {
+      throw ArgumentError('非法商品代码: $currency');
+    }
+    if (commodities.any((e) => e.currency == currency)) {
+      throw StateError('商品已存在: $currency');
+    }
+    _append(
+      CommodityEntry(
+        [
+          '$date commodity $currency',
+          for (final e in metadata.entries) '  ${e.key}: "${e.value}"',
+        ],
+        date: date,
+        currency: currency,
+        metadata: metadata,
+      ),
+    );
+  }
+
+  /// 追加价格/净值指令。同一天重复更新时保留多条，最后一条生效。
+  PriceEntry appendPrice({
+    required String date,
+    required String commodity,
+    required Amount amount,
+    Map<String, String> metadata = const {},
+  }) {
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+      throw ArgumentError('非法日期: $date');
+    }
+    if (!Amount.isValidCurrency(commodity) ||
+        !Amount.isValidCurrency(amount.currency)) {
+      throw ArgumentError('非法货币代码');
+    }
+    if (amount.number.compareTo(Decimal.fromInt(0)) <= 0) {
+      throw ArgumentError('价格必须大于零');
+    }
+    final entry = PriceEntry(
+      [
+        '$date price $commodity $amount',
+        for (final e in metadata.entries) '  ${e.key}: "${e.value}"',
+      ],
+      date: date,
+      commodity: commodity,
+      amount: amount,
+      metadata: metadata,
+    );
+    _append(entry);
+    return entry;
   }
 
   void _append(LedgerEntry entry) {

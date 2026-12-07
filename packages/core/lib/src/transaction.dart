@@ -1,13 +1,46 @@
 import 'amount.dart';
 import 'decimal.dart';
 
+/// 持仓成本：每份成本、货币、可选买入日期与 label。
+///
+/// 对应 beancount 的 `{150.00 CNY}` 或 `{150.00 CNY, 2026-01-05}`。
+final class Cost {
+  final Decimal number;
+  final String currency;
+  final String? date;
+  final String? label;
+
+  const Cost(this.number, this.currency, {this.date, this.label});
+}
+
 final class Posting {
   final String account;
 
   /// null 表示金额留空，等待自动平衡补全（每笔交易至多一条）。
+  /// 对证券 posting 而言，该数量是份额，不是现金金额。
   final Amount? amount;
 
-  const Posting(this.account, [this.amount]);
+  /// 持仓成本 `{...}`；卖出时由 core 写入显式批次。
+  final Cost? cost;
+
+  /// 每份成交价格 `@`；有成本时不参与平衡，只用于计算盈亏和价格历史。
+  final Amount? price;
+
+  const Posting(this.account, [this.amount, this.cost, this.price]);
+
+  bool get hasCostOrPrice => cost != null || price != null;
+
+  /// beancount 平衡权重：优先成本，其次价格，最后才是原始数量。
+  /// 金额留空时返回 null。
+  Amount? get weight {
+    final a = amount;
+    if (a == null) return null;
+    final c = cost;
+    if (c != null) return Amount(a.number * c.number, c.currency);
+    final p = price;
+    if (p != null) return Amount(a.number * p.number, p.currency);
+    return a;
+  }
 }
 
 final class Transaction {
@@ -43,16 +76,12 @@ BalanceReport checkBalance(Transaction txn) {
   final residuals = <String, Decimal>{};
   var hasEmpty = false;
   for (final p in txn.postings) {
-    final a = p.amount;
+    final a = p.weight;
     if (a == null) {
       hasEmpty = true;
       continue;
     }
-    residuals.update(
-      a.currency,
-      (v) => v + a.number,
-      ifAbsent: () => a.number,
-    );
+    residuals.update(a.currency, (v) => v + a.number, ifAbsent: () => a.number);
   }
   return BalanceReport(residuals, hasEmptyPosting: hasEmpty);
 }
@@ -63,6 +92,9 @@ Transaction autoBalance(Transaction txn) {
   final empty = txn.postings.where((p) => p.amount == null).toList();
   if (empty.length != 1) {
     throw StateError('自动平衡要求恰好一条金额留空的 posting');
+  }
+  if (empty.single.hasCostOrPrice) {
+    throw StateError('带成本/价格的空 posting 不支持自动平衡');
   }
   final report = checkBalance(txn);
   if (report.residuals.length != 1) {

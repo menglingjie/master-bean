@@ -33,6 +33,50 @@ final class Decimal implements Comparable<Decimal> {
 
   Decimal operator -(Decimal other) => this + (-other);
 
+  /// 精确乘法，结果 scale 为两个操作数 scale 之和。
+  Decimal operator *(Decimal other) =>
+      Decimal._(unscaled * other.unscaled, scale + other.scale);
+
+  /// 除法并四舍五入到 [scale] 位小数（远离零方向处理恰好一半的情况）。
+  ///
+  /// 例如 `1 / 3` 在 scale=4 时为 `0.3333`，`2 / 3` 为 `0.6667`。
+  Decimal divide(Decimal other, {int scale = 6}) {
+    if (scale < 0) throw ArgumentError.value(scale, 'scale', '不能为负数');
+    if (other.unscaled == BigInt.zero) {
+      throw ArgumentError('除数不能为零');
+    }
+    final exponent = scale + other.scale - this.scale;
+    var numerator = unscaled;
+    var denominator = other.unscaled;
+    if (exponent >= 0) {
+      numerator *= BigInt.from(10).pow(exponent);
+    } else {
+      denominator *= BigInt.from(10).pow(-exponent);
+    }
+    final negative = (numerator.isNegative) != (denominator.isNegative);
+    final n = numerator.abs();
+    final d = denominator.abs();
+    // BigInt 除法向零截断；先按绝对值加半个除数实现 half-up。
+    final rounded = (n + d ~/ BigInt.two) ~/ d;
+    return Decimal._(negative ? -rounded : rounded, scale);
+  }
+
+  /// 四舍五入到 [targetScale] 位小数；位数增加时等价于补零。
+  Decimal round(int targetScale) {
+    if (targetScale < 0) {
+      throw ArgumentError.value(targetScale, 'targetScale', '不能为负数');
+    }
+    if (targetScale >= scale) {
+      return Decimal._(_unscaledAt(targetScale), targetScale);
+    }
+    final drop = scale - targetScale;
+    final divisor = BigInt.from(10).pow(drop);
+    final negative = unscaled.isNegative;
+    final n = unscaled.abs();
+    final rounded = (n + divisor ~/ BigInt.two) ~/ divisor;
+    return Decimal._(negative ? -rounded : rounded, targetScale);
+  }
+
   bool get isZero => unscaled == BigInt.zero;
 
   Decimal get _normalized {
@@ -53,8 +97,7 @@ final class Decimal implements Comparable<Decimal> {
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is Decimal && compareTo(other) == 0;
+  bool operator ==(Object other) => other is Decimal && compareTo(other) == 0;
 
   @override
   int get hashCode {

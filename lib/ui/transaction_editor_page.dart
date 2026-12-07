@@ -33,7 +33,11 @@ class TransactionEditorPage extends StatefulWidget {
   final List<OpenEntry> accounts;
   final Transaction? initial;
 
-  const TransactionEditorPage({super.key, required this.accounts, this.initial});
+  const TransactionEditorPage({
+    super.key,
+    required this.accounts,
+    this.initial,
+  });
 
   @override
   State<TransactionEditorPage> createState() => _TransactionEditorPageState();
@@ -43,10 +47,37 @@ class _PostingRow {
   String? account;
   final amount = TextEditingController();
   final currency = TextEditingController(text: 'CNY');
+  final costAmount = TextEditingController();
+  final costCurrency = TextEditingController(text: 'CNY');
+  final costDate = TextEditingController();
+  final priceAmount = TextEditingController();
+  final priceCurrency = TextEditingController(text: 'CNY');
+
+  void fill(Posting posting) {
+    account = posting.account;
+    amount.text = posting.amount?.number.toPlainString() ?? '';
+    currency.text = posting.amount?.currency ?? 'CNY';
+    final cost = posting.cost;
+    if (cost != null) {
+      costAmount.text = cost.number.toPlainString();
+      costCurrency.text = cost.currency;
+      costDate.text = cost.date ?? '';
+    }
+    final price = posting.price;
+    if (price != null) {
+      priceAmount.text = price.number.toPlainString();
+      priceCurrency.text = price.currency;
+    }
+  }
 
   void dispose() {
     amount.dispose();
     currency.dispose();
+    costAmount.dispose();
+    costCurrency.dispose();
+    costDate.dispose();
+    priceAmount.dispose();
+    priceCurrency.dispose();
   }
 }
 
@@ -60,6 +91,9 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   late final _topAmount = TextEditingController();
   String? _amountError;
 
+  /// 高级模式：编辑每条 posting 的成本、成本日期与成交价格。
+  var _advanced = false;
+
   @override
   void initState() {
     super.initState();
@@ -69,11 +103,10 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
       _payee.text = initial.payee ?? '';
       _narration.text = initial.narration;
       for (final p in initial.postings) {
-        final row = _PostingRow()..account = p.account;
-        row.amount.text = p.amount?.number.toPlainString() ?? '';
-        row.currency.text = p.amount?.currency ?? 'CNY';
+        final row = _PostingRow()..fill(p);
         _rows.add(row);
       }
+      _advanced = initial.postings.any((p) => p.hasCostOrPrice);
     } else {
       _date.text = LedgerController.today();
     }
@@ -100,7 +133,9 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     final text = _rows.first.amount.text;
     if (_topAmount.text != text) {
       _topAmount.value = TextEditingValue(
-          text: text, selection: TextSelection.collapsed(offset: text.length));
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
     }
     setState(() {}); // 刷新平衡徽标
   }
@@ -109,17 +144,16 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   void _syncRowFromTop(String text) {
     if (_rows.first.amount.text != text) {
       _rows.first.amount.value = TextEditingValue(
-          text: text, selection: TextSelection.collapsed(offset: text.length));
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
     }
     setState(() {});
   }
 
   /// AI 填充：唤出 LLM 输入框，用生成结果替换当前表单内容。
   Future<void> _aiFill() async {
-    final txn = await showLlmEntryDialog(
-      context,
-      accounts: widget.accounts,
-    );
+    final txn = await showLlmEntryDialog(context, accounts: widget.accounts);
     if (txn == null || !mounted) return;
     setState(() {
       _amountError = null;
@@ -131,11 +165,10 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
       }
       _rows.clear();
       for (final p in txn.postings) {
-        final row = _PostingRow()..account = p.account;
-        row.amount.text = p.amount?.number.toPlainString() ?? '';
-        row.currency.text = p.amount?.currency ?? 'CNY';
+        final row = _PostingRow()..fill(p);
         _rows.add(row);
       }
+      _advanced = txn.postings.any((p) => p.hasCostOrPrice);
       while (_rows.length < 2) {
         _rows.add(_PostingRow());
       }
@@ -147,11 +180,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   Transaction _preview() {
     final postings = [
       for (final r in _rows)
-        if (r.account != null)
-          Posting(
-            r.account!,
-            _parseAmount(r.amount.text, r.currency.text),
-          ),
+        if (r.account != null) _parsePosting(r, strict: false),
     ];
     return Transaction(
       date: _date.text.trim(),
@@ -161,32 +190,57 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     );
   }
 
-  Amount? _parseAmount(String text, String currency) {
-    final t = text.trim();
-    if (t.isEmpty) return null;
-    try {
-      return Amount(Decimal.parse(t), currency.trim());
-    } on Object {
-      return null;
+  Posting _parsePosting(_PostingRow row, {required bool strict}) {
+    Amount? parseAmount(String text, String currency) {
+      final value = text.trim();
+      if (value.isEmpty) return null;
+      try {
+        return Amount(Decimal.parse(value), currency.trim());
+      } on Object {
+        if (strict) {
+          throw FormatException('金额格式不正确: $value');
+        }
+        return null;
+      }
     }
+
+    final amount = parseAmount(row.amount.text, row.currency.text);
+    Cost? cost;
+    final costText = row.costAmount.text.trim();
+    if (costText.isNotEmpty) {
+      final date = row.costDate.text.trim();
+      if (date.isNotEmpty && !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+        if (strict) throw const FormatException('成本日期应为 YYYY-MM-DD');
+      } else {
+        try {
+          cost = Cost(
+            Decimal.parse(costText),
+            row.costCurrency.text.trim(),
+            date: date.isEmpty ? null : date,
+          );
+        } on FormatException {
+          if (strict) rethrow;
+        }
+      }
+    } else if (strict &&
+        (row.costDate.text.trim().isNotEmpty ||
+            row.costCurrency.text.trim() != 'CNY')) {
+      throw const FormatException('填写成本日期前请先填写成本价');
+    }
+    final price = parseAmount(row.priceAmount.text, row.priceCurrency.text);
+    return Posting(row.account!, amount, cost, price);
   }
 
   void _submit() {
     final postings = <Posting>[];
-    for (final r in _rows) {
-      if (r.account == null) continue;
-      final text = r.amount.text.trim();
-      if (text.isEmpty) {
-        postings.add(Posting(r.account!));
-        continue;
+    try {
+      for (final r in _rows) {
+        if (r.account == null) continue;
+        postings.add(_parsePosting(r, strict: true));
       }
-      try {
-        postings.add(Posting(
-            r.account!, Amount(Decimal.parse(text), r.currency.text.trim())));
-      } on FormatException catch (e) {
-        setState(() => _amountError = '金额格式不正确：${e.message}');
-        return;
-      }
+    } on FormatException catch (e) {
+      setState(() => _amountError = e.message);
+      return;
     }
     Navigator.pop(
       context,
@@ -268,7 +322,8 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
           decoration: BoxDecoration(
             color: AppTheme.colorsOf(context).card,
             border: Border(
-                top: BorderSide(color: AppTheme.colorsOf(context).border)),
+              top: BorderSide(color: AppTheme.colorsOf(context).border),
+            ),
           ),
           child: Row(
             children: [
@@ -296,12 +351,9 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   }
 
   PreferredSizeWidget _appBarDivider(BuildContext context) => PreferredSize(
-        preferredSize: const Size.fromHeight(1),
-        child: Container(
-          height: 1,
-          color: AppTheme.colorsOf(context).border,
-        ),
-      );
+    preferredSize: const Size.fromHeight(1),
+    child: Container(height: 1, color: AppTheme.colorsOf(context).border),
+  );
 
   // ---------- 外壳：居中对话框（中/大屏） ----------
 
@@ -317,8 +369,10 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
           children: [
             Row(
               children: [
-                Text(widget.initial == null ? '记一笔' : '编辑交易',
-                    style: theme.textTheme.titleLarge),
+                Text(
+                  widget.initial == null ? '记一笔' : '编辑交易',
+                  style: theme.textTheme.titleLarge,
+                ),
                 const Spacer(),
                 IconButton(
                   key: const Key('editor_ai'),
@@ -369,8 +423,10 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
         if (widget.accounts.isEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: Text('还没有账户，请先到"账户"页添加账户',
-                style: TextStyle(color: theme.colorScheme.error)),
+            child: Text(
+              '还没有账户，请先到"账户"页添加账户',
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
           ),
         // hero 金额卡：与第一行分录双向联动。
         SectionCard(
@@ -385,8 +441,9 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                     child: TextField(
                       key: const Key('editor_amount_top'),
                       controller: _topAmount,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       textAlign: TextAlign.end,
                       style: AppText.amountLg(theme.colorScheme.onSurface),
                       decoration: const InputDecoration(
@@ -409,16 +466,22 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
               if (_amountError != null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.sm),
-                  child: Text(_amountError!,
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: theme.colorScheme.error)),
+                  child: Text(
+                    _amountError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
                 )
               else
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text('默认填入第一行分录金额',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: colors.muted)),
+                  child: Text(
+                    '默认填入第一行分录金额',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.muted,
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -475,25 +538,34 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                   row: row,
                   accounts: widget.accounts,
                   compact: compact,
+                  advanced: _advanced,
                   onAmountChanged: _syncTopFromRow,
                   onCurrencyChanged: () => setState(() {}),
                   onRemove: _rows.length <= 2
                       ? null
                       : () => setState(() {
-                            final removed = _rows.removeAt(i);
-                            removed.dispose();
-                          }),
+                          final removed = _rows.removeAt(i);
+                          removed.dispose();
+                        }),
                 ),
               ],
               const SizedBox(height: AppSpacing.sm),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const Key('editor_add_row'),
-                  onPressed: () => setState(() => _rows.add(_PostingRow())),
-                  icon: const Icon(Icons.add),
-                  label: const Text('添加账户行'),
-                ),
+              Wrap(
+                spacing: AppSpacing.sm,
+                children: [
+                  TextButton.icon(
+                    key: const Key('editor_add_row'),
+                    onPressed: () => setState(() => _rows.add(_PostingRow())),
+                    icon: const Icon(Icons.add),
+                    label: const Text('添加账户行'),
+                  ),
+                  TextButton.icon(
+                    key: const Key('editor_advanced'),
+                    onPressed: () => setState(() => _advanced = !_advanced),
+                    icon: const Icon(Icons.tune, size: 18),
+                    label: Text(_advanced ? '隐藏成本/价格' : '成本/价格'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -529,7 +601,9 @@ class _CurrencyChip extends StatelessWidget {
       ],
       child: Container(
         padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
         decoration: BoxDecoration(
           border: Border.all(color: AppTheme.colorsOf(context).border),
           borderRadius: BorderRadius.circular(AppRadius.chip),
@@ -539,8 +613,10 @@ class _CurrencyChip extends StatelessWidget {
           builder: (context, value, _) => Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(value.text.isEmpty ? 'CNY' : value.text,
-                  style: Theme.of(context).textTheme.labelLarge),
+              Text(
+                value.text.isEmpty ? 'CNY' : value.text,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
               const SizedBox(width: AppSpacing.xs),
               const Icon(Icons.arrow_drop_down, size: 18),
             ],
@@ -558,6 +634,7 @@ class _PostingRowEditor extends StatelessWidget {
   final _PostingRow row;
   final List<OpenEntry> accounts;
   final bool compact;
+  final bool advanced;
   final VoidCallback onAmountChanged;
   final VoidCallback onCurrencyChanged;
   final VoidCallback? onRemove;
@@ -567,6 +644,7 @@ class _PostingRowEditor extends StatelessWidget {
     required this.row,
     required this.accounts,
     required this.compact,
+    required this.advanced,
     required this.onAmountChanged,
     required this.onCurrencyChanged,
     this.onRemove,
@@ -594,9 +672,7 @@ class _PostingRowEditor extends StatelessWidget {
       key: Key('editor_amount_$index'),
       controller: row.amount,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: index == 0 ? '金额' : '金额（留空自动平衡）',
-      ),
+      decoration: InputDecoration(labelText: index == 0 ? '金额' : '金额（留空自动平衡）'),
       onChanged: (_) => onAmountChanged(),
     );
 
@@ -617,15 +693,90 @@ class _PostingRowEditor extends StatelessWidget {
       onPressed: onRemove,
     );
 
+    final advancedFields = !advanced
+        ? const <Widget>[]
+        : <Widget>[
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                SizedBox(
+                  width: compact ? 150 : 170,
+                  child: TextField(
+                    key: Key('editor_cost_$index'),
+                    controller: row.costAmount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(labelText: '每份成本'),
+                    onChanged: (_) => onCurrencyChanged(),
+                  ),
+                ),
+                SizedBox(
+                  width: 92,
+                  child: TextField(
+                    key: Key('editor_cost_currency_$index'),
+                    controller: row.costCurrency,
+                    decoration: const InputDecoration(labelText: '成本货币'),
+                    onChanged: (_) => onCurrencyChanged(),
+                  ),
+                ),
+                SizedBox(
+                  width: compact ? 160 : 180,
+                  child: TextField(
+                    key: Key('editor_cost_date_$index'),
+                    controller: row.costDate,
+                    decoration: const InputDecoration(labelText: '成本日期（可空）'),
+                    onChanged: (_) => onCurrencyChanged(),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                SizedBox(
+                  width: compact ? 150 : 170,
+                  child: TextField(
+                    key: Key('editor_price_$index'),
+                    controller: row.priceAmount,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(labelText: '每份成交价 @'),
+                    onChanged: (_) => onCurrencyChanged(),
+                  ),
+                ),
+                SizedBox(
+                  width: 92,
+                  child: TextField(
+                    key: Key('editor_price_currency_$index'),
+                    controller: row.priceCurrency,
+                    decoration: const InputDecoration(labelText: '价格货币'),
+                    onChanged: (_) => onCurrencyChanged(),
+                  ),
+                ),
+              ],
+            ),
+          ];
+
     if (!compact) {
-      return Row(
+      return Column(
         children: [
-          Expanded(flex: 3, child: accountField),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(flex: 2, child: amountField),
-          const SizedBox(width: AppSpacing.sm),
-          currencyField,
-          removeButton,
+          Row(
+            children: [
+              Expanded(flex: 3, child: accountField),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(flex: 2, child: amountField),
+              const SizedBox(width: AppSpacing.sm),
+              currencyField,
+              removeButton,
+            ],
+          ),
+          ...advancedFields,
         ],
       );
     }
@@ -643,6 +794,7 @@ class _PostingRowEditor extends StatelessWidget {
             removeButton,
           ],
         ),
+        ...advancedFields,
       ],
     );
   }
@@ -667,8 +819,10 @@ class _BalanceBadge extends StatelessWidget {
         children: [
           Icon(Icons.edit_note_outlined, size: 14, color: colors.muted),
           const SizedBox(width: AppSpacing.xs),
-          Text('待填写',
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.muted)),
+          Text(
+            '待填写',
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+          ),
         ],
       );
     }
@@ -678,8 +832,10 @@ class _BalanceBadge extends StatelessWidget {
         children: [
           Icon(Icons.autorenew, size: 14, color: colors.muted),
           const SizedBox(width: AppSpacing.xs),
-          Text('自动平衡',
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.muted)),
+          Text(
+            '自动平衡',
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+          ),
         ],
       );
     }
@@ -689,13 +845,17 @@ class _BalanceBadge extends StatelessWidget {
         children: [
           Icon(Icons.check_circle_outline, size: 14, color: colors.income),
           const SizedBox(width: AppSpacing.xs),
-          Text('已平衡',
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.income)),
+          Text(
+            '已平衡',
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.income),
+          ),
         ],
       );
     }
-    final residual = report.residuals.entries
-        .firstWhere((e) => !e.value.isZero, orElse: () => report.residuals.entries.first);
+    final residual = report.residuals.entries.firstWhere(
+      (e) => !e.value.isZero,
+      orElse: () => report.residuals.entries.first,
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

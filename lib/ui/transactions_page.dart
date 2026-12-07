@@ -62,8 +62,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final names = {for (final a in widget.controller.accounts) a.account: a.name};
-    final txns = filterTransactions(widget.controller, widget.month, widget.query);
+    final names = {
+      for (final a in widget.controller.accounts) a.account: a.name,
+    };
+    final securities = widget.controller.securityByCommodity;
+    final txns = filterTransactions(
+      widget.controller,
+      widget.month,
+      widget.query,
+    );
     return Column(
       children: [
         _FilterBar(
@@ -82,17 +89,29 @@ class _TransactionsPageState extends State<TransactionsPage> {
             children: [
               if (_panel == _FilterPanel.overview)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg,
-                      AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                  ),
                   child: _OverviewCard(
-                      controller: widget.controller, month: widget.month),
+                    controller: widget.controller,
+                    month: widget.month,
+                  ),
                 ),
               if (_panel == _FilterPanel.search)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg,
-                      AppSpacing.sm, AppSpacing.lg, AppSpacing.sm),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                  ),
                   child: _SearchField(
-                      query: widget.query, onChanged: widget.onQueryChanged),
+                    query: widget.query,
+                    onChanged: widget.onQueryChanged,
+                  ),
                 ),
               if (_panel == _FilterPanel.month)
                 Padding(
@@ -117,6 +136,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
               : _GroupedList(
                   entries: txns,
                   names: names,
+                  securities: securities,
                   onEdit: widget.onEdit,
                   onDelete: widget.onDelete,
                 ),
@@ -136,8 +156,15 @@ List<TransactionEntry> filterTransactions(
     final t = e.txn;
     if (month != null && !t.date.startsWith(month)) return false;
     if (query.isNotEmpty) {
+      final securityNames = t.postings
+          .map((p) => p.amount?.currency)
+          .whereType<String>()
+          .map((c) => controller.securityByCommodity[c]?.name ?? '')
+          .join(' ');
       final hay =
-          '${t.narration} ${t.payee ?? ''} ${t.postings.map((p) => p.account).join(' ')}'
+          '${t.narration} ${t.payee ?? ''} ${t.postings.map((p) => p.account).join(' ')} '
+                  '${t.postings.map((p) => p.amount?.currency ?? '').join(' ')} '
+                  '$securityNames'
               .toLowerCase();
       if (!hay.contains(query.toLowerCase())) return false;
     }
@@ -163,7 +190,11 @@ class _FilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.sm),
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.sm,
+      ),
       child: Row(
         children: [
           // 左侧：概览 / 搜索（紧凑，不需要 chevron）
@@ -234,21 +265,25 @@ class _FilterToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
-    final fg =
-        active ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface;
+    final fg = active
+        ? theme.colorScheme.onPrimaryContainer
+        : theme.colorScheme.onSurface;
     return Material(
       color: active ? theme.colorScheme.primaryContainer : colors.card,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.chip),
         side: BorderSide(
-            color: active ? theme.colorScheme.primary : colors.border),
+          color: active ? theme.colorScheme.primary : colors.border,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm, vertical: AppSpacing.sm),
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.sm,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -313,8 +348,7 @@ class _OverviewCard extends StatelessWidget {
     final theme = Theme.of(context);
     final m = month;
     final netNegative = summary.net.values.any((v) => v.isNegative);
-    final netTone =
-        netNegative ? AmountTone.expense : AmountTone.income;
+    final netTone = netNegative ? AmountTone.expense : AmountTone.income;
 
     // 窄屏大数字降档：等宽数字在部分中文字体下宽度接近全角。
     return LayoutBuilder(
@@ -333,8 +367,7 @@ class _OverviewCard extends StatelessWidget {
               const SizedBox(height: AppSpacing.xs),
               _statRow(context, '收入', summary.income, AmountTone.income),
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                 child: Divider(height: 1, color: colors.border),
               ),
               _statRow(
@@ -398,8 +431,9 @@ class _SearchField extends StatefulWidget {
 }
 
 class _SearchFieldState extends State<_SearchField> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.query);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.query,
+  );
 
   @override
   void dispose() {
@@ -417,7 +451,9 @@ class _SearchFieldState extends State<_SearchField> {
   Widget build(BuildContext context) {
     return SectionCard(
       padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs,
+      ),
       child: TextField(
         key: const Key('txn_search'),
         controller: _controller,
@@ -475,13 +511,17 @@ class _MonthChips extends StatelessWidget {
           side: BorderSide(color: colors.border),
           labelStyle: theme.textTheme.labelLarge!,
           secondaryLabelStyle: theme.textTheme.labelLarge!.copyWith(
-              color: theme.colorScheme.onPrimaryContainer,
-              fontWeight: FontWeight.w600),
+            color: theme.colorScheme.onPrimaryContainer,
+            fontWeight: FontWeight.w600,
+          ),
           showCheckmark: false,
           shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.all(Radius.circular(AppRadius.chip))),
+            borderRadius: BorderRadius.all(Radius.circular(AppRadius.chip)),
+          ),
           padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
         ),
         child: Row(
           children: [
@@ -511,12 +551,14 @@ class _MonthChips extends StatelessWidget {
 class _GroupedList extends StatelessWidget {
   final List<TransactionEntry> entries;
   final Map<String, String?> names;
+  final Map<String, CommodityEntry> securities;
   final void Function(TransactionEntry) onEdit;
   final void Function(TransactionEntry) onDelete;
 
   const _GroupedList({
     required this.entries,
     required this.names,
+    required this.securities,
     required this.onEdit,
     required this.onDelete,
   });
@@ -537,17 +579,24 @@ class _GroupedList extends StatelessWidget {
     ];
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(
-          AppSpacing.lg, AppSpacing.xs, AppSpacing.lg, 96),
+        AppSpacing.lg,
+        AppSpacing.xs,
+        AppSpacing.lg,
+        96,
+      ),
       itemCount: items.length,
       itemBuilder: (context, index) {
         final item = items[index];
         if (item.isHeader) {
           return _DateGroupHeader(
-              date: item.date!, count: groups[item.date]!.length);
+            date: item.date!,
+            count: groups[item.date]!.length,
+          );
         }
         return _TxnCard(
           entry: item.entry!,
           names: names,
+          securities: securities,
           onEdit: onEdit,
           onDelete: onDelete,
         );
@@ -580,18 +629,24 @@ class _DateGroupHeader extends StatelessWidget {
     final colors = AppTheme.colorsOf(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-          AppSpacing.xs, AppSpacing.lg, AppSpacing.xs, AppSpacing.sm),
+        AppSpacing.xs,
+        AppSpacing.lg,
+        AppSpacing.xs,
+        AppSpacing.sm,
+      ),
       child: Row(
         children: [
           Text(
             _dateLabel(date),
-            style: theme.textTheme.labelLarge
-                ?.copyWith(fontWeight: FontWeight.w600),
+            style: theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const Spacer(),
-          Text('$count 笔',
-              style:
-                  theme.textTheme.bodySmall?.copyWith(color: colors.muted)),
+          Text(
+            '$count 笔',
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+          ),
         ],
       ),
     );
@@ -602,12 +657,14 @@ class _DateGroupHeader extends StatelessWidget {
 class _TxnCard extends StatelessWidget {
   final TransactionEntry entry;
   final Map<String, String?> names;
+  final Map<String, CommodityEntry> securities;
   final void Function(TransactionEntry) onEdit;
   final void Function(TransactionEntry) onDelete;
 
   const _TxnCard({
     required this.entry,
     required this.names,
+    required this.securities,
     required this.onEdit,
     required this.onDelete,
   });
@@ -620,14 +677,59 @@ class _TxnCard extends StatelessWidget {
     final title = t.payee == null || t.payee!.isEmpty
         ? (t.narration.isEmpty ? '（无摘要）' : t.narration)
         : '${t.payee} · ${t.narration}';
-    final accounts =
-        t.postings.map((p) => names[p.account] ?? p.account).join(' · ');
+    var accounts = t.postings
+        .map((p) => names[p.account] ?? p.account)
+        .join(' · ');
 
     // 主 posting 展示金额：支出/收入按语义色，其余中性。
     Posting? primary = _primaryPosting(t);
     Decimal? shown;
     AmountTone tone = AmountTone.neutral;
     String? currency;
+    final investmentPostings = t.postings
+        .where((p) => p.cost != null && p.amount != null)
+        .toList();
+    if (investmentPostings.isNotEmpty) {
+      primary = null;
+      final first = investmentPostings.first;
+      final commodity = first.amount!.currency;
+      var units = Decimal.fromInt(0);
+      var costBasis = Decimal.fromInt(0);
+      var proceeds = Decimal.fromInt(0);
+      for (final posting in investmentPostings) {
+        units += posting.amount!.number;
+        costBasis += posting.amount!.number * posting.cost!.number;
+        if (posting.price != null) {
+          proceeds += posting.amount!.number * posting.price!.number;
+        }
+      }
+      final price =
+          first.price ?? Amount(first.cost!.number, first.cost!.currency);
+      final info = securities[commodity];
+      accounts =
+          '${units.abs.toPlainString()} $commodity @ '
+          '${price.number.toPlainString(minScale: 2)} ${price.currency} · '
+          '${info?.name ?? commodity}';
+      if (units.isNegative && first.price != null) {
+        final gain = costBasis - proceeds;
+        accounts +=
+            ' · 盈亏 ${gain.isNegative ? '' : '+'}'
+            '${formatCurrencyValue(gain.abs)} ${first.price!.currency}';
+      }
+      final cash = t.postings
+          .where(
+            (p) =>
+                p.cost == null &&
+                p.amount != null &&
+                (p.account.startsWith('Assets:') ||
+                    p.account.startsWith('Liabilities:')),
+          )
+          .firstOrNull;
+      if (cash?.amount != null) {
+        shown = cash!.amount!.number;
+        currency = cash.amount!.currency;
+      }
+    }
     if (!entry.hasComplexPostings && primary?.amount != null) {
       final a = primary!.amount!;
       currency = a.currency;
@@ -643,8 +745,9 @@ class _TxnCard extends StatelessWidget {
       }
     }
     final dotColor = AppColors.categoryColor(
-        primary?.account ??
-            (t.postings.isNotEmpty ? t.postings.first.account : ''));
+      primary?.account ??
+          (t.postings.isNotEmpty ? t.postings.first.account : ''),
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -659,31 +762,43 @@ class _TxnCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadius.card),
           onTap: () => onEdit(entry),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md,
-                AppSpacing.sm, AppSpacing.md),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+            ),
             child: Row(
               children: [
                 Container(
                   width: 8,
                   height: 8,
                   margin: const EdgeInsets.only(right: AppSpacing.md),
-                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
                 ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(title,
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      if (accounts.isNotEmpty)
+                        Text(
+                          accounts,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall),
-                      if (accounts.isNotEmpty)
-                        Text(accounts,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall
-                                ?.copyWith(color: colors.muted)),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.muted,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -700,9 +815,12 @@ class _TxnCard extends StatelessWidget {
                         showSign: tone != AmountTone.neutral,
                       ),
                     if (entry.hasComplexPostings)
-                      Text('complex',
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: colors.muted)),
+                      Text(
+                        'complex',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.muted,
+                        ),
+                      ),
                     PopupMenuButton<String>(
                       key: Key('txn_more_${t.date}'),
                       tooltip: '更多操作',
@@ -719,8 +837,11 @@ class _TxnCard extends StatelessWidget {
                         PopupMenuItem(
                           key: Key('txn_delete_${t.date}'),
                           value: 'delete',
-                          child: _MenuRow(Icons.delete_outline, '删除',
-                              color: theme.colorScheme.error),
+                          child: _MenuRow(
+                            Icons.delete_outline,
+                            '删除',
+                            color: theme.colorScheme.error,
+                          ),
                         ),
                       ],
                     ),
@@ -757,8 +878,7 @@ class _MenuRow extends StatelessWidget {
 /// 主 posting：优先首个 Expenses/Income 账户，否则首个带金额的 posting。
 Posting? _primaryPosting(Transaction t) {
   for (final p in t.postings) {
-    if (p.account.startsWith('Expenses:') ||
-        p.account.startsWith('Income:')) {
+    if (p.account.startsWith('Expenses:') || p.account.startsWith('Income:')) {
       return p;
     }
   }
@@ -773,7 +893,8 @@ String _dateLabel(String date) {
   final d = DateTime.tryParse(date);
   if (d == null) return date;
   const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-  final md = '${d.month.toString().padLeft(2, '0')}月'
+  final md =
+      '${d.month.toString().padLeft(2, '0')}月'
       '${d.day.toString().padLeft(2, '0')}日';
   return '$md 周${weekdays[d.weekday - 1]}';
 }

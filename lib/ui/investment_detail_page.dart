@@ -1,0 +1,216 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:master_bean_core/master_bean_core.dart';
+
+import '../ledger_controller.dart';
+import 'theme.dart';
+import 'widgets/amount_text.dart';
+import 'widgets/section_card.dart';
+
+/// 单个证券账户的持仓、交易与净值历史。
+class InvestmentDetailPage extends StatelessWidget {
+  final LedgerController controller;
+  final Holding initialHolding;
+  final VoidCallback onBuy;
+  final VoidCallback onSell;
+  final VoidCallback onUpdatePrices;
+
+  const InvestmentDetailPage({
+    super.key,
+    required this.controller,
+    required this.initialHolding,
+    required this.onBuy,
+    required this.onSell,
+    required this.onUpdatePrices,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final report = controller.investmentReport;
+        final holding =
+            report.holdings
+                .where((h) => h.account == initialHolding.account)
+                .firstOrNull ??
+            initialHolding;
+        final info = controller.securityByCommodity[holding.commodity];
+        final theme = Theme.of(context);
+        final colors = AppTheme.colorsOf(context);
+        final transactions = controller.doc.transactions
+            .where(
+              (entry) =>
+                  entry.txn.postings.any((p) => p.account == holding.account),
+            )
+            .toList()
+            .reversed
+            .toList();
+        final prices = report.prices.history(holding.commodity).toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(info?.name ?? holding.commodity),
+            actions: [
+              IconButton(
+                key: const Key('detail_update_price'),
+                icon: const Icon(Icons.price_change_outlined),
+                tooltip: '更新净值/价格',
+                onPressed: onUpdatePrices,
+              ),
+            ],
+          ),
+          body: ListView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            children: [
+              SectionCard(
+                title: Text(
+                  holding.commodity,
+                  style: theme.textTheme.titleMedium,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${holding.units.toPlainString()} ${info?.type == 'fund' ? '份' : '股'}'
+                      ' · 成本 ${holding.averageCost.toPlainString(minScale: 2)} ${holding.costCurrency}',
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    _amountRow(
+                      context,
+                      '持仓成本',
+                      holding.costBasis,
+                      holding.costCurrency,
+                    ),
+                    _amountRow(
+                      context,
+                      '持仓市值',
+                      holding.marketValue,
+                      holding.marketCurrency,
+                    ),
+                    _amountRow(
+                      context,
+                      '浮动盈亏',
+                      holding.unrealizedGain,
+                      holding.costCurrency,
+                      colored: true,
+                    ),
+                    if (holding.price == null)
+                      Text(
+                        '净值未更新，当前按成本估值',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.muted,
+                        ),
+                      )
+                    else
+                      Text(
+                        '价格 ${holding.price!.amount.number.toPlainString(minScale: 2)}'
+                        ' ${holding.price!.amount.currency}（${holding.price!.date}）',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.muted,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      key: const Key('detail_buy'),
+                      onPressed: onBuy,
+                      icon: const Icon(Icons.add),
+                      label: const Text('买入'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('detail_sell'),
+                      onPressed: onSell,
+                      icon: const Icon(Icons.remove),
+                      label: const Text('卖出'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              SectionCard(
+                title: Text('交易记录', style: theme.textTheme.titleMedium),
+                child: transactions.isEmpty
+                    ? const Text('暂无交易')
+                    : Column(
+                        children: [
+                          for (final entry in transactions)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                entry.txn.narration.isEmpty
+                                    ? '投资交易'
+                                    : entry.txn.narration,
+                              ),
+                              subtitle: Text(entry.txn.date),
+                              trailing: Text(
+                                '${entry.txn.postings.where((p) => p.account == holding.account).map((p) => p.amount?.number.toPlainString() ?? '').join(', ')}'
+                                ' ${holding.commodity}',
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SectionCard(
+                title: Text('净值记录', style: theme.textTheme.titleMedium),
+                child: prices.isEmpty
+                    ? const Text('暂无净值记录')
+                    : Column(
+                        children: [
+                          for (final price in prices)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(price.amount.toString()),
+                              subtitle: Text(
+                                '${price.date}${price.fromPriceDirective ? '' : ' · 来自交易'}',
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _amountRow(
+    BuildContext context,
+    String label,
+    Decimal value,
+    String currency, {
+    bool colored = false,
+  }) {
+    final colors = AppTheme.colorsOf(context);
+    final negative = value.isNegative;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Row(
+        children: [
+          Text(label),
+          const Spacer(),
+          AmountText(
+            colored ? value.abs : value,
+            currency: currency,
+            tone: colored
+                ? (negative ? AmountTone.expense : AmountTone.income)
+                : AmountTone.neutral,
+            showSign: colored,
+            style: colored
+                ? AppText.amountMd(negative ? colors.expense : colors.income)
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -9,12 +9,16 @@ import '../android_ledger_file.dart';
 import '../ledger_controller.dart';
 import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
+import 'investment_detail_page.dart';
+import 'investment_editor_page.dart';
+import 'investments_page.dart';
 import 'llm_entry_dialog.dart';
 import 'report_page.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'transaction_editor_page.dart';
 import 'transactions_page.dart';
+import 'update_prices_dialog.dart';
 
 const _ledgerFileExtensions = ['bean', 'beancount', 'txt'];
 
@@ -77,7 +81,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _addTransaction() async {
     final txn = await showTransactionEditor(
       context,
-      accounts: controller.activeAccounts,
+      accounts: controller.postingAccounts,
     );
     if (txn == null || !mounted) return;
     try {
@@ -91,13 +95,13 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _aiEntry() async {
     final draft = await showLlmEntryDialog(
       context,
-      accounts: controller.activeAccounts,
+      accounts: controller.postingAccounts,
       parser: widget.llmParser,
     );
     if (draft == null || !mounted) return;
     final txn = await showTransactionEditor(
       context,
-      accounts: controller.activeAccounts,
+      accounts: controller.postingAccounts,
       initial: draft,
     );
     if (txn == null || !mounted) return;
@@ -111,7 +115,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _openSettings() async {
     final saved = await showSettings(
       context,
-      accounts: controller.activeAccounts,
+      accounts: controller.postingAccounts,
     );
     if (saved == true && mounted) {
       // 自动保存等开关保存后立即生效，无需重启。
@@ -122,9 +126,31 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 
   Future<void> _editTransaction(TransactionEntry entry) async {
+    // 暂不支持的复杂语法只读展示，绝不让表单保存后丢成本/价格。
+    if (entry.hasComplexPostings) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('复杂交易（只读）'),
+          content: SingleChildScrollView(
+            child: SelectableText(entry.rawLines.join('\n')),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final isInvestment = entry.txn.postings.any((p) => p.hasCostOrPrice);
     final txn = await showTransactionEditor(
       context,
-      accounts: controller.activeAccounts,
+      accounts: isInvestment
+          ? controller.activeAccounts
+          : controller.postingAccounts,
       initial: entry.txn,
     );
     if (txn == null || !mounted) return;
@@ -135,13 +161,107 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  Future<void> _openInvestmentEditor(
+    InvestmentEditorAction action, {
+    Holding? holding,
+  }) async {
+    if (action == InvestmentEditorAction.sell &&
+        controller.investmentReport.holdings
+            .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+            .isEmpty) {
+      _showError('无法卖出', '当前没有可卖出的持仓');
+      return;
+    }
+    final result = await showInvestmentEditor(
+      context,
+      controller: controller,
+      action: action,
+      initialHolding: holding,
+    );
+    if (result == null || !mounted) return;
+    try {
+      final date = result.transaction.date;
+      final broker = result.newBroker;
+      if (broker != null) {
+        controller.addBroker(
+          date: date,
+          code: broker.code,
+          name: broker.name,
+          cashCurrency: broker.cashCurrency,
+        );
+      }
+      final security = result.newSecurity;
+      if (security != null) {
+        controller.addSecurity(
+          date: date,
+          brokerAccount: security.brokerAccount,
+          commodity: security.commodity,
+          name: security.name,
+          code: security.code,
+          market: security.market,
+          type: security.type,
+          quoteCurrency: security.quoteCurrency,
+        );
+      }
+      controller.addTransaction(result.transaction);
+    } on Object catch (e) {
+      _showError('投资入账失败', e);
+    }
+  }
+
+  Future<void> _updatePrices() async {
+    final changed = await showUpdatePricesDialog(
+      context,
+      controller: controller,
+    );
+    if (changed == null || !mounted) return;
+    try {
+      if (changed.prices.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('没有需要更新的净值/价格')));
+        }
+        return;
+      }
+      controller.updatePrices(date: changed.date, prices: changed.prices);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已更新 ${changed.prices.length} 项净值/价格')),
+        );
+      }
+    } on Object catch (e) {
+      _showError('更新净值失败', e);
+    }
+  }
+
+  Future<void> _openInvestmentDetail(Holding holding) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => InvestmentDetailPage(
+          controller: controller,
+          initialHolding: holding,
+          onBuy: () => _openInvestmentEditor(
+            InvestmentEditorAction.buy,
+            holding: holding,
+          ),
+          onSell: () => _openInvestmentEditor(
+            InvestmentEditorAction.sell,
+            holding: holding,
+          ),
+          onUpdatePrices: _updatePrices,
+        ),
+      ),
+    );
+  }
+
   Future<void> _deleteTransaction(TransactionEntry entry) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除交易'),
         content: Text(
-            '确定删除「${entry.txn.narration.isEmpty ? entry.txn.date : entry.txn.narration}」吗？此操作保存后不可恢复。'),
+          '确定删除「${entry.txn.narration.isEmpty ? entry.txn.date : entry.txn.narration}」吗？此操作保存后不可恢复。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -150,7 +270,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           FilledButton(
             key: const Key('delete_txn_confirm'),
             style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.error),
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('删除'),
           ),
@@ -173,10 +294,11 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     if (result == null || !mounted) return;
     try {
       controller.addAccount(
-          date: result.$1,
-          account: result.$2,
-          currencies: [result.$3],
-          name: result.$4);
+        date: result.$1,
+        account: result.$2,
+        currencies: [result.$3],
+        name: result.$4,
+      );
     } on Object catch (e) {
       _showError('添加账户失败', e);
     }
@@ -196,10 +318,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         currencies: result.$3 == entry.currencies.join(',')
             ? null
             : result.$3
-                .split(',')
-                .map((s) => s.trim())
-                .where((s) => s.isNotEmpty)
-                .toList(),
+                  .split(',')
+                  .map((s) => s.trim())
+                  .where((s) => s.isNotEmpty)
+                  .toList(),
         name: result.$4 == (entry.name ?? '') ? null : result.$4,
       );
     } on Object catch (e) {
@@ -212,8 +334,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('关闭账户'),
-        content: Text('确定关闭「${entry.name ?? entry.account}」吗？'
-            '关闭后不会再出现在记账账户列表中（历史交易保留）。'),
+        content: Text(
+          '确定关闭「${entry.name ?? entry.account}」吗？'
+          '关闭后不会再出现在记账账户列表中（历史交易保留）。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -320,7 +444,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Widget _entryFab(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(
-          bottom: MediaQuery.sizeOf(context).height < 700 ? AppSpacing.md : 0),
+        bottom: MediaQuery.sizeOf(context).height < 700 ? AppSpacing.md : 0,
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -381,8 +506,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                         child: Text(
                           '●',
                           style: TextStyle(
-                              color: Theme.of(context).colorScheme.primary,
-                              fontSize: 11),
+                            color: Theme.of(context).colorScheme.primary,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                   ],
@@ -470,6 +596,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                               label: Text('账户'),
                             ),
                             NavigationRailDestination(
+                              icon: Icon(Icons.candlestick_chart_outlined),
+                              label: Text('投资'),
+                            ),
+                            NavigationRailDestination(
                               icon: Icon(Icons.bar_chart_outlined),
                               label: Text('报表'),
                             ),
@@ -481,7 +611,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                               ? Center(
                                   child: ConstrainedBox(
                                     constraints: const BoxConstraints(
-                                        maxWidth: 960),
+                                      maxWidth: 960,
+                                    ),
                                     child: _buildBody(context),
                                   ),
                                 )
@@ -505,6 +636,11 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                           label: '账户',
                         ),
                         NavigationDestination(
+                          icon: Icon(Icons.candlestick_chart_outlined),
+                          selectedIcon: Icon(Icons.candlestick_chart),
+                          label: '投资',
+                        ),
+                        NavigationDestination(
                           icon: Icon(Icons.bar_chart_outlined),
                           selectedIcon: Icon(Icons.bar_chart),
                           label: '报表',
@@ -516,12 +652,34 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               floatingActionButton: switch (_tab) {
                 0 => _entryFab(context),
                 1 => FloatingActionButton.extended(
-                    key: const Key('add_account'),
-                    heroTag: 'add_account',
-                    onPressed: _addAccount,
-                    icon: const Icon(Icons.add),
-                    label: const Text('添加账户'),
-                  ),
+                  key: const Key('add_account'),
+                  heroTag: 'add_account',
+                  onPressed: _addAccount,
+                  icon: const Icon(Icons.add),
+                  label: const Text('添加账户'),
+                ),
+                2 => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FloatingActionButton.small(
+                      key: const Key('sell_investment'),
+                      heroTag: 'sell_investment',
+                      tooltip: '卖出证券',
+                      onPressed: () =>
+                          _openInvestmentEditor(InvestmentEditorAction.sell),
+                      child: const Icon(Icons.remove),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    FloatingActionButton.extended(
+                      key: const Key('buy_investment'),
+                      heroTag: 'buy_investment',
+                      onPressed: () =>
+                          _openInvestmentEditor(InvestmentEditorAction.buy),
+                      icon: const Icon(Icons.add),
+                      label: const Text('买入'),
+                    ),
+                  ],
+                ),
                 _ => null,
               },
             );
@@ -535,21 +693,34 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Widget _buildBody(BuildContext context) {
     return switch (_tab) {
       0 => TransactionsPage(
-          controller: controller,
-          month: _month,
-          query: _query,
-          onMonthChanged: (m) => setState(() => _month = m),
-          onQueryChanged: (q) => setState(() => _query = q),
-          onEdit: _editTransaction,
-          onDelete: _deleteTransaction,
-          onAdd: _addTransaction,
-        ),
+        controller: controller,
+        month: _month,
+        query: _query,
+        onMonthChanged: (m) => setState(() => _month = m),
+        onQueryChanged: (q) => setState(() => _query = q),
+        onEdit: _editTransaction,
+        onDelete: _deleteTransaction,
+        onAdd: _addTransaction,
+      ),
       1 => AccountsPage(
-          controller: controller,
-          onAdd: _addAccount,
-          onEdit: _editAccount,
-          onClose: _closeAccount,
+        controller: controller,
+        onAdd: _addAccount,
+        onEdit: _editAccount,
+        onClose: _closeAccount,
+        onOpenInvestments: (broker) => setState(() => _tab = 2),
+      ),
+      2 => InvestmentsPage(
+        controller: controller,
+        onBuy: (holding) =>
+            _openInvestmentEditor(InvestmentEditorAction.buy, holding: holding),
+        onSell: (holding) => _openInvestmentEditor(
+          InvestmentEditorAction.sell,
+          holding: holding,
         ),
+        onUpdatePrices: _updatePrices,
+        onOpenDetail: _openInvestmentDetail,
+        onBasisChanged: controller.setValuationBasis,
+      ),
       _ => ReportPage(controller: controller),
     };
   }

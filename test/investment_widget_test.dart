@@ -1,0 +1,327 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:master_bean/ledger_controller.dart';
+import 'package:master_bean/main.dart';
+import 'package:master_bean_core/master_bean_core.dart';
+
+const securityAccount = 'Assets:Investments:HTZQ:SH-600519';
+const cashAccount = 'Assets:Investments:HTZQ:Cash';
+const feeAccount = 'Expenses:Investments:Fees';
+const gainAccount = 'Income:Investments:Gains';
+const commodity = 'SH-600519';
+
+Decimal d(String value) => Decimal.parse(value);
+
+Future<void> visible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+}
+
+LedgerController investmentController({bool secondBuy = false}) {
+  final controller = LedgerController();
+  controller.addBroker(date: '2026-01-01', code: 'HTZQ', name: '华泰证券');
+  controller.addSecurity(
+    date: '2026-01-01',
+    brokerAccount: 'Assets:Investments:HTZQ',
+    commodity: commodity,
+    name: '贵州茅台',
+    code: '600519',
+    market: 'A',
+    type: 'stock',
+    quoteCurrency: 'CNY',
+  );
+  controller.addTransaction(
+    buildBuy(
+      date: '2026-01-05',
+      securityAccount: securityAccount,
+      cashAccount: cashAccount,
+      feeAccount: feeAccount,
+      commodity: commodity,
+      units: d('100'),
+      price: d('1500'),
+      currency: 'CNY',
+      fee: d('5'),
+      narration: '买入 贵州茅台',
+    ),
+  );
+  if (secondBuy) {
+    controller.addTransaction(
+      buildBuy(
+        date: '2026-02-10',
+        securityAccount: securityAccount,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        commodity: commodity,
+        units: d('100'),
+        price: d('1600'),
+        currency: 'CNY',
+        fee: d('5'),
+        narration: '买入 贵州茅台',
+      ),
+    );
+  }
+  return controller;
+}
+
+void main() {
+  testWidgets('首次买入：同时创建券商、证券、现金/费用/收益账户并平衡入账', (tester) async {
+    final controller = LedgerController();
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('buy_investment')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('investment_new_broker_name')),
+      '华泰证券',
+    );
+    await tester.enterText(
+      find.byKey(const Key('investment_new_broker_code')),
+      'HTZQ',
+    );
+    await tester.enterText(
+      find.byKey(const Key('investment_new_security_name')),
+      '贵州茅台',
+    );
+    await tester.enterText(
+      find.byKey(const Key('investment_new_security_code')),
+      '600519',
+    );
+    await visible(tester, find.byKey(const Key('investment_units')));
+    await tester.enterText(find.byKey(const Key('investment_units')), '100');
+    await visible(tester, find.byKey(const Key('investment_price')));
+    await tester.enterText(find.byKey(const Key('investment_price')), '1500');
+    await visible(tester, find.byKey(const Key('investment_fee')));
+    await tester.enterText(find.byKey(const Key('investment_fee')), '5');
+    await tester.fling(find.byType(ListView).last, const Offset(0, -700), 2000);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('支出 150,005.00 CNY'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('investment_editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(
+      controller.doc.openDirectives.map((a) => a.account),
+      containsAll([
+        'Assets:Investments:HTZQ',
+        cashAccount,
+        securityAccount,
+        feeAccount,
+        gainAccount,
+      ]),
+    );
+    expect(controller.doc.commodities.single.name, '贵州茅台');
+    expect(controller.doc.commodities.single.currency, commodity);
+    final entry = controller.doc.transactions.single;
+    expect(entry.hasComplexPostings, isFalse);
+    expect(checkBalance(entry.txn).balanced, isTrue);
+    expect(entry.txn.postings[1].cost!.date, LedgerController.today());
+    expect(entry.txn.postings.first.amount.toString(), '-150005.00 CNY');
+
+    final holding = controller.investmentReport.holdings.single;
+    expect(holding.units.toPlainString(), '100');
+    expect(holding.costBasis.toPlainString(), '150000');
+    expect(holding.broker, 'HTZQ');
+    expect(find.text('贵州茅台'), findsWidgets);
+  });
+
+  testWidgets('跨批次卖出：表单预览 FIFO，入账后剩余 50 股且已实现 22000', (tester) async {
+    final controller = investmentController(secondBuy: true);
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('sell_investment')));
+    await tester.pumpAndSettle();
+
+    await visible(tester, find.byKey(const Key('investment_units')));
+    await tester.enterText(find.byKey(const Key('investment_units')), '150');
+    await visible(tester, find.byKey(const Key('investment_price')));
+    await tester.enterText(find.byKey(const Key('investment_price')), '1680');
+    await visible(tester, find.byKey(const Key('investment_fee')));
+    await tester.enterText(find.byKey(const Key('investment_fee')), '5');
+    await tester.fling(find.byType(ListView).last, const Offset(0, -700), 2000);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2026-01-05'), findsWidgets);
+    expect(find.textContaining('2026-02-10'), findsWidgets);
+    expect(find.textContaining('预计到账 251,995.00 CNY'), findsOneWidget);
+    expect(find.textContaining('净盈亏 +21,995.00 CNY'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('investment_editor_submit')));
+    await tester.pumpAndSettle();
+
+    final sale = controller.doc.transactions.last;
+    expect(checkBalance(sale.txn).balanced, isTrue);
+    final salePostings = sale.txn.postings
+        .where((p) => p.cost != null)
+        .toList();
+    expect(salePostings, hasLength(2));
+    expect(salePostings[0].cost!.date, '2026-01-05');
+    expect(salePostings[1].cost!.date, '2026-02-10');
+    final report = controller.investmentReport;
+    expect(report.holdings.single.units.toPlainString(), '50');
+    expect(report.holdings.single.costBasis.toPlainString(), '80000');
+    expect(report.realizedGain['CNY']!.toPlainString(), '22000');
+    expect(report.fees['CNY']!.toPlainString(), '15');
+  });
+
+  testWidgets('批量更新净值并切换报表成本/市值口径', (tester) async {
+    final controller = investmentController();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('investment_update_prices')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('price_input_$commodity')),
+      '1700',
+    );
+    await tester.tap(find.byKey(const Key('price_update_save')));
+    await tester.pumpAndSettle();
+
+    expect(controller.doc.prices.single.amount.number.toPlainString(), '1700');
+    expect(
+      controller.investmentReport.holdings.single.marketValue.toPlainString(),
+      '170000',
+    );
+    expect(controller.investmentReport.holdings.single.hasMarketPrice, isTrue);
+
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    // 现金 -150005 + 市值 170000 = 净资产 19995。
+    expect(find.text('+19,995.00 CNY'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('report_basis_cost')));
+    await tester.pumpAndSettle();
+    // 现金 -150005 + 成本 150000 = -5。
+    expect(find.text('-5.00 CNY'), findsWidgets);
+    expect(controller.valuationBasis, ValuationBasis.cost);
+  });
+
+  testWidgets('投资收益不进收支表；账户页显示券商汇总', (tester) async {
+    final controller = investmentController(secondBuy: true);
+    controller.addTransaction(
+      buildSell(
+        controller.doc,
+        date: '2026-03-01',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d('150'),
+        price: d('1680'),
+        currency: 'CNY',
+        fee: d('5'),
+        narration: '卖出 贵州茅台',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收支'));
+    await tester.pumpAndSettle();
+    expect(find.text(gainAccount), findsNothing);
+    expect(find.text(feeAccount), findsOneWidget);
+    expect(find.text('-15.00 CNY'), findsOneWidget);
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    expect(find.text('华泰证券（Assets:Investments:HTZQ）'), findsOneWidget);
+    expect(find.textContaining('1 只持仓'), findsOneWidget);
+    // 证券账户不直接铺在账户列表。
+    expect(find.text(securityAccount), findsNothing);
+  });
+
+  testWidgets('编辑投资交易保留成本与买入日期', (tester) async {
+    final today = LedgerController.today();
+    final controller = investmentController();
+    // 把 fixture 买入改到当月，使交易列表默认筛选可见。
+    final doc = controller.doc;
+    final old = doc.transactions.single;
+    doc.replaceTransaction(
+      old,
+      buildBuy(
+        date: today,
+        securityAccount: securityAccount,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        commodity: commodity,
+        units: d('100'),
+        price: d('1500'),
+        currency: 'CNY',
+        fee: d('5'),
+        narration: '买入 贵州茅台',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('买入 贵州茅台'));
+    await tester.pumpAndSettle();
+
+    final cost = tester.widget<TextField>(
+      find.byKey(const Key('editor_cost_1')),
+    );
+    expect(cost.controller!.text, '1500');
+    final costDate = tester.widget<TextField>(
+      find.byKey(const Key('editor_cost_date_1')),
+    );
+    expect(costDate.controller!.text, today);
+
+    await visible(tester, find.byKey(const Key('editor_submit')));
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+    final saved = controller.doc.transactions.single;
+    expect(saved.txn.postings[1].cost!.number.toPlainString(), '1500');
+    expect(saved.txn.postings[1].cost!.date, today);
+    expect(checkBalance(saved.txn).balanced, isTrue);
+  });
+
+  testWidgets('紧凑屏投资页与买入表单无溢出', (tester) async {
+    final controller = investmentController();
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('buy_investment')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await visible(tester, find.byKey(const Key('investment_price')));
+    await tester.enterText(find.byKey(const Key('investment_price')), '1600');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('交易列表投资主金额取现金腿，并显示证券与盈亏', (tester) async {
+    final controller = investmentController(secondBuy: true);
+    controller.addTransaction(
+      buildSell(
+        controller.doc,
+        date: LedgerController.today(),
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d('150'),
+        price: d('1680'),
+        currency: 'CNY',
+        fee: d('5'),
+        narration: '卖出 贵州茅台',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    expect(find.text('卖出 贵州茅台'), findsOneWidget);
+    expect(find.textContaining('盈亏 +22,000.00 CNY'), findsOneWidget);
+    expect(find.text('251,995.00 CNY'), findsOneWidget);
+    // 手续费 5.00 不应被当作该投资交易的主金额。
+    expect(find.text('5.00 CNY'), findsNothing);
+  });
+}

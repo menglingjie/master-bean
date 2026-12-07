@@ -7,8 +7,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 Future<int> runMbean(List<String> args) async {
   AppLogger.instance.configureFromConfig();
   AppLogger.instance.info('cli.run', {'args': args});
-  final runner = CommandRunner<int>(
-      'mbean', 'MasterBean 命令行记账（beancount 兼容）')
+  final runner = CommandRunner<int>('mbean', 'MasterBean 命令行记账（beancount 兼容）')
     ..addCommand(AccountsCommand())
     ..addCommand(TxnsCommand())
     ..addCommand(AddCommand())
@@ -42,8 +41,7 @@ Posting parsePostingArg(String input) {
     return Posting(parts.first);
   }
   if (parts.length == 3) {
-    return Posting(
-        parts[0], Amount(Decimal.parse(parts[1]), parts[2]));
+    return Posting(parts[0], Amount(Decimal.parse(parts[1]), parts[2]));
   }
   throw FormatException('posting 应为 "Account amount CUR" 或 "Account": $input');
 }
@@ -61,7 +59,8 @@ File _ledgerFile(Command<int> cmd) {
   return File(rest.single);
 }
 
-LedgerDocument _read(File file) => LedgerDocument.parse(file.readAsStringSync());
+LedgerDocument _read(File file) =>
+    LedgerDocument.parse(file.readAsStringSync());
 
 class AccountsCommand extends Command<int> {
   @override
@@ -81,9 +80,12 @@ class AccountsCommand extends Command<int> {
       return 0;
     }
     for (final e in opens) {
-      final currencies = e.currencies.isEmpty ? '' : '  ${e.currencies.join(',')}';
-      final closedMark =
-          closed.containsKey(e.account) ? '  [已关闭 ${closed[e.account]}]' : '';
+      final currencies = e.currencies.isEmpty
+          ? ''
+          : '  ${e.currencies.join(',')}';
+      final closedMark = closed.containsKey(e.account)
+          ? '  [已关闭 ${closed[e.account]}]'
+          : '';
       print('${e.account}$currencies$closedMark');
     }
     return 0;
@@ -110,7 +112,7 @@ class TxnsCommand extends Command<int> {
       final mark = e.hasComplexPostings ? '  [complex，跳过校验]' : '';
       print('${t.date}  $payee${t.narration}$mark');
       for (final p in t.postings) {
-        print('  ${p.account}  ${p.amount ?? ''}');
+        print('  ${formatPosting(p)}');
       }
     }
     return 0;
@@ -123,8 +125,10 @@ class AddCommand extends Command<int> {
       ..addOption('date', help: '交易日期 YYYY-MM-DD，默认今天')
       ..addOption('payee', help: '收款方/商户')
       ..addOption('narration', defaultsTo: '', help: '摘要')
-      ..addMultiOption('posting',
-          help: '"Account amount CUR" 或 "Account"（留空自动平衡），至少两条');
+      ..addMultiOption(
+        'posting',
+        help: '"Account amount CUR" 或 "Account"（留空自动平衡），至少两条',
+      );
   }
 
   @override
@@ -160,8 +164,7 @@ class AddCommand extends Command<int> {
 
 class QuickCommand extends Command<int> {
   QuickCommand() {
-    argParser.addFlag('yes',
-        abbr: 'y', negatable: false, help: '跳过确认直接入账');
+    argParser.addFlag('yes', abbr: 'y', negatable: false, help: '跳过确认直接入账');
   }
 
   @override
@@ -177,8 +180,7 @@ class QuickCommand extends Command<int> {
     }
     final file = File(rest.first);
     final input = rest.sublist(1).join(' ');
-    final doc =
-        file.existsSync() ? _read(file) : LedgerDocument.parse('');
+    final doc = file.existsSync() ? _read(file) : LedgerDocument.parse('');
     final accounts = doc.openDirectives.toList();
     if (accounts.isEmpty) {
       throw StateError('账本中没有 open 账户，请先添加账户（GUI 或手工编辑账本）');
@@ -186,14 +188,16 @@ class QuickCommand extends Command<int> {
     final config = LlmConfig.load();
     if (config == null) {
       throw StateError(
-          '未配置 LLM：请编辑 ~/.master_bean/config.json，'
-          '或设置环境变量 MBEAN_LLM_BASE_URL / MBEAN_LLM_API_KEY / MBEAN_LLM_MODEL');
+        '未配置 LLM：请编辑 ~/.master_bean/config.json，'
+        '或设置环境变量 MBEAN_LLM_BASE_URL / MBEAN_LLM_API_KEY / MBEAN_LLM_MODEL',
+      );
     }
-    final txn = await LlmClient(config)
-        .parseEntry(input, accounts: accounts);
+    final txn = await LlmClient(config).parseEntry(input, accounts: accounts);
     print('草稿（未入账）：');
-    print('${txn.date}  ${txn.narration}'
-        '${txn.payee == null ? '' : '  收款方: ${txn.payee}'}');
+    print(
+      '${txn.date}  ${txn.narration}'
+      '${txn.payee == null ? '' : '  收款方: ${txn.payee}'}',
+    );
     for (final p in txn.postings) {
       print('  ${p.account}  ${p.amount ?? '（自动平衡）'}');
     }
@@ -239,8 +243,10 @@ class CheckCommand extends Command<int> {
       print('不平衡: ${e.rawLines.join('\n')}');
       print('  差额: ${checkBalance(e.txn).residuals}');
     }
-    print('共 ${balanced + skipped + failures.length} 笔交易：'
-        '$balanced 笔平衡，${failures.length} 笔不平衡，$skipped 笔 complex 跳过');
+    print(
+      '共 ${balanced + skipped + failures.length} 笔交易：'
+      '$balanced 笔平衡，${failures.length} 笔不平衡，$skipped 笔 complex 跳过',
+    );
     return failures.isEmpty ? 0 : 1;
   }
 }

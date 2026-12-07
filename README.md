@@ -7,6 +7,7 @@
 - **全平台**：Windows / Linux / macOS / Android / iOS，基于 Flutter 一套代码；界面 mobile-first 响应式（手机底部导航 + 全屏记账，桌面侧边导航 + 对话框），支持暗色模式
 - **CLI 前端**：`mbean` 命令行工具，与 GUI 复用同一核心库，便于脚本化与服务器使用
 - **复式记账**：遵循复式记账原理，借贷自动平衡校验
+- **投资记账**：股票/基金/ETF 买卖、FIFO 显式批次成本、手动更新价格/净值、按成本或市值统计，并按券商与证券汇总（ADR-0009）
 - **Beancount 兼容**：以 beancount 纯文本为账本事实来源，可版本管理、不被厂商锁定
 - **一句话记账**：OpenAI 兼容大模型 API（可接本地 Ollama），LLM 只负责填充记账表单，账户合法性、金额、借贷平衡均由核心库校验，用户确认后才入账（ADR-0004）
 - **数据自主**：账本即文件，同步交给 iCloud / WebDAV / Git 等用户自选方式
@@ -33,6 +34,7 @@
 | M4 | 报表（资产负债/收支/试算平衡）+ Android | ✅ 完成 |
 | UI | 界面重构：响应式布局（手机/平板/桌面）、设计系统、暗色模式（ADR-0005） | ✅ 完成 |
 | M5 | 文件同步、导入导出、打磨；iOS 视条件排期 | 未开始 |
+| M6 | 投资（股票/基金）：买卖、FIFO 成本、净值更新、成本/市值统计（ADR-0009） | ✅ 完成 |
 
 ## 一句话记账（LLM）配置
 
@@ -62,7 +64,7 @@ GUI 设置页（右上角齿轮 → 诊断日志）可直接开关，保存后�
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.4.1**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
+从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.5.0**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
 
 **Android 升级说明**：v0.3.0–v0.3.2 使用了各次 CI 构建的临时签名，升级到 v0.3.3 及之后版本需先备份账本并记录应用配置、卸载旧版再安装；从 v0.3.3 起各版本可正常覆盖升级。
 
