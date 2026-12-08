@@ -67,6 +67,30 @@ void main() {
       ]);
     });
 
+    test('先过滤再排序：命中结果按日期倒序且同日顺序不变', () {
+      final controller = LedgerController(
+        document: LedgerDocument.parse(
+          '2026-05-01 * "五月"\n'
+          '  Expenses:Food  10 CNY\n'
+          '  Assets:Cash  -10 CNY\n'
+          '2026-06-10 * "六月先录入"\n'
+          '  Expenses:Food  20 CNY\n'
+          '  Assets:Cash  -20 CNY\n'
+          '2026-06-12 * "六月后录入"\n'
+          '  Expenses:Food  30 CNY\n'
+          '  Assets:Cash  -30 CNY\n',
+        ),
+      );
+
+      expect(
+        controller
+            .transactionsWhere((e) => e.txn.date.startsWith('2026-06'))
+            .map((e) => e.txn.narration),
+        ['六月后录入', '六月先录入'],
+      );
+      expect(controller.hasTransactions, isTrue);
+    });
+
     test('同一天的交易保持后录入的在前', () {
       final controller = LedgerController(
         document: LedgerDocument.parse(

@@ -70,7 +70,28 @@ class LedgerController extends ChangeNotifier {
       return cache;
     }
 
-    final source = doc.transactions.toList();
+    final sorted = _sortedDescending(doc.transactions.toList());
+    _txnCache = sorted;
+    _txnCacheDoc = doc;
+    _txnCacheRevision = doc.revision;
+    return sorted;
+  }
+
+  bool get hasTransactions => doc.transactions.isNotEmpty;
+
+  /// 先过滤再排序的交易列表。
+  ///
+  /// 列表页默认只展示当前月：先按日期/关键词缩小范围，再对少量结果排序，
+  /// 比「全量排序后过滤」快得多；[test] 保持文档顺序，同日交易的先后不变。
+  List<TransactionEntry> transactionsWhere(bool Function(TransactionEntry) test) {
+    return _sortedDescending([
+      for (final e in doc.transactions)
+        if (test(e)) e,
+    ]);
+  }
+
+  /// 按交易日期倒序排列；同一天按文档位置倒序（后录入的在前）。
+  List<TransactionEntry> _sortedDescending(List<TransactionEntry> source) {
     // 常见情况：账本按日期升序记录，整体反转即可，省去 O(n log n) 排序。
     var ascending = true;
     for (var i = 1; i < source.length; i++) {
@@ -79,24 +100,17 @@ class LedgerController extends ChangeNotifier {
         break;
       }
     }
-    List<TransactionEntry> sorted;
     if (ascending) {
-      sorted = source.reversed.toList();
-    } else {
-      // 日期相同的交易按文档位置倒序：后录入的在前。
-      final dates = [for (final e in source) e.txn.date];
-      final order = List<int>.generate(source.length, (i) => i)
-        ..sort((a, b) {
-          final byDate = dates[a].compareTo(dates[b]);
-          return byDate != 0 ? byDate : a.compareTo(b);
-        });
-      sorted = [for (final i in order.reversed) source[i]];
+      return List.unmodifiable(source.reversed.toList());
     }
 
-    _txnCache = List.unmodifiable(sorted);
-    _txnCacheDoc = doc;
-    _txnCacheRevision = doc.revision;
-    return _txnCache!;
+    final dates = [for (final e in source) e.txn.date];
+    final order = List<int>.generate(source.length, (i) => i)
+      ..sort((a, b) {
+        final byDate = dates[a].compareTo(dates[b]);
+        return byDate != 0 ? byDate : a.compareTo(b);
+      });
+    return List.unmodifiable([for (final i in order.reversed) source[i]]);
   }
 
   List<OpenEntry> get accounts => doc.openDirectives.toList();

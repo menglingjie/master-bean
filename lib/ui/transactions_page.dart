@@ -52,9 +52,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
     return all;
   }
 
-  String get _emptyMessage => widget.controller.transactions.isEmpty
-      ? '还没有交易，点击右下角"记账"开始'
-      : '没有符合筛选条件的交易';
+  String get _emptyMessage => widget.controller.hasTransactions
+      ? '没有符合筛选条件的交易'
+      : '还没有交易，点击右下角"记账"开始';
 
   void _toggle(_FilterPanel panel) {
     setState(() => _panel = _panel == panel ? _FilterPanel.none : panel);
@@ -152,10 +152,15 @@ List<TransactionEntry> filterTransactions(
   String? month,
   String query,
 ) {
-  return controller.transactions.where((e) {
+  // 无筛选时直接用已缓存的全量排序结果。
+  if (month == null && query.isEmpty) return controller.transactions;
+
+  final needle = query.toLowerCase();
+  // 先按月份/关键词过滤，再只对命中结果排序。
+  return controller.transactionsWhere((e) {
     final t = e.txn;
     if (month != null && !t.date.startsWith(month)) return false;
-    if (query.isNotEmpty) {
+    if (needle.isNotEmpty) {
       final securityNames = t.postings
           .map((p) => p.amount?.currency)
           .whereType<String>()
@@ -166,10 +171,10 @@ List<TransactionEntry> filterTransactions(
                   '${t.postings.map((p) => p.amount?.currency ?? '').join(' ')} '
                   '$securityNames'
               .toLowerCase();
-      if (!hay.contains(query.toLowerCase())) return false;
+      if (!hay.contains(needle)) return false;
     }
     return true;
-  }).toList();
+  });
 }
 
 /// 工具条：概览 / 搜索 / 时间筛选 三枚开关，默认收起。
