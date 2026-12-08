@@ -271,6 +271,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
             colored: true,
           ),
           _reportTotalRow(context, '已实现盈亏', investment.realizedGain),
+          _reportTotalRow(context, '分红收入', investment.dividends),
           _reportTotalRow(context, '投资费用', investment.fees),
         ],
       ),

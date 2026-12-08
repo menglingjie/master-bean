@@ -1,0 +1,515 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:master_bean_core/master_bean_core.dart';
+
+import '../ledger_controller.dart';
+import 'theme.dart';
+import 'widgets/amount_text.dart';
+import 'widgets/section_card.dart';
+
+const _incomeAccount = 'Income:Investments:Dividends';
+
+enum DividendEditorAction { cash, reinvest }
+
+Future<Transaction?> showDividendEditor(
+  BuildContext context, {
+  required LedgerController controller,
+  required DividendEditorAction action,
+  Holding? initialHolding,
+}) {
+  return Navigator.of(context).push<Transaction>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => DividendEditorPage(
+        controller: controller,
+        action: action,
+        initialHolding: initialHolding,
+      ),
+    ),
+  );
+}
+
+class DividendEditorPage extends StatefulWidget {
+  final LedgerController controller;
+  final DividendEditorAction action;
+  final Holding? initialHolding;
+
+  const DividendEditorPage({
+    super.key,
+    required this.controller,
+    required this.action,
+    this.initialHolding,
+  });
+
+  @override
+  State<DividendEditorPage> createState() => _DividendEditorPageState();
+}
+
+class _DividendEditorPageState extends State<DividendEditorPage> {
+  final _date = TextEditingController();
+  final _amount = TextEditingController();
+  final _units = TextEditingController();
+  final _price = TextEditingController();
+  final _payee = TextEditingController();
+  final _narration = TextEditingController();
+
+  late DividendEditorAction _action;
+  String? _securityAccount;
+  String? _cashAccount;
+  String? _error;
+
+  bool get _isCash => _action == DividendEditorAction.cash;
+  InvestmentReport get _report => widget.controller.investmentReport;
+  List<Holding> get _holdings => _report.holdings
+      .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+      .toList();
+
+  Holding? get _selectedHolding {
+    final account = _securityAccount;
+    if (account == null) return null;
+    return _holdings.where((h) => h.account == account).firstOrNull;
+  }
+
+  String get _selectedCommodity => _selectedHolding?.commodity ?? '';
+
+  String get _currency =>
+      _selectedHolding?.costCurrency ??
+      widget
+          .controller
+          .securityByCommodity[_selectedCommodity]
+          ?.quoteCurrency ??
+      'CNY';
+
+  String get _selectedSecurityName =>
+      widget.controller.securityByCommodity[_selectedCommodity]?.name ??
+      _selectedCommodity;
+
+  @override
+  void initState() {
+    super.initState();
+    _action = widget.action;
+    _date.text = LedgerController.today();
+    final initial = widget.initialHolding;
+    final holdings = _holdings;
+    final selected = initial == null
+        ? holdings.firstOrNull
+        : holdings.where((h) => h.account == initial.account).firstOrNull ??
+              holdings.firstOrNull;
+    _securityAccount = selected?.account;
+    _price.text = selected?.price?.amount.number.toPlainString() ?? '';
+    _cashAccount = _defaultCashAccount();
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _date,
+      _amount,
+      _units,
+      _price,
+      _payee,
+      _narration,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _defaultCashAccount() {
+    final holding = _selectedHolding;
+    final accounts = widget.controller.investmentCashAccounts;
+    if (holding != null && holding.broker.isNotEmpty) {
+      final brokerCash = 'Assets:Investments:${holding.broker}:Cash';
+      for (final account in accounts) {
+        if (account.account == brokerCash) return brokerCash;
+      }
+    }
+    return accounts.isEmpty ? null : accounts.first.account;
+  }
+
+  Decimal? _decimal(TextEditingController controller) {
+    final text = controller.text.trim();
+    if (text.isEmpty) return null;
+    try {
+      return Decimal.parse(text);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  CashDividendPlan? _cashPreview() {
+    final holding = _selectedHolding;
+    final cash = _cashAccount;
+    final amount = _decimal(_amount);
+    if (holding == null || cash == null || amount == null) return null;
+    try {
+      return planCashDividend(
+        date: _date.text.trim(),
+        cashAccount: cash,
+        incomeAccount: _incomeAccount,
+        amount: amount,
+        currency: _currency,
+        payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
+        narration: _narration.text.trim().isEmpty
+            ? '现金分红 $_selectedSecurityName'
+            : _narration.text.trim(),
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  ReinvestDividendPlan? _reinvestPreview() {
+    final holding = _selectedHolding;
+    final units = _decimal(_units);
+    final price = _decimal(_price);
+    if (holding == null || units == null || price == null) return null;
+    try {
+      return planReinvestDividend(
+        date: _date.text.trim(),
+        securityAccount: holding.account,
+        incomeAccount: _incomeAccount,
+        commodity: holding.commodity,
+        units: units,
+        price: price,
+        currency: _currency,
+        payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
+        narration: _narration.text.trim().isEmpty
+            ? '红利再投 $_selectedSecurityName'
+            : _narration.text.trim(),
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  void _submit() {
+    try {
+      if (_selectedHolding == null) {
+        throw const FormatException('请选择分红持仓');
+      }
+      if (_isCash) {
+        if (_cashAccount == null) throw const FormatException('请选择收款账户');
+        final plan = _cashPreview();
+        if (plan == null) throw const FormatException('请填写大于零的分红金额');
+        Navigator.pop(context, plan.transaction);
+      } else {
+        final plan = _reinvestPreview();
+        if (plan == null) {
+          throw const FormatException('请填写大于零的再投份额和价格/净值');
+        }
+        Navigator.pop(context, plan.transaction);
+      }
+    } on Object catch (e) {
+      final message = e is FormatException
+          ? e.message
+          : e is ArgumentError
+          ? e.message
+          : e.toString();
+      setState(() => _error = message);
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(_date.text) ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null && mounted) {
+      setState(() => _date.text = _formatDate(picked));
+    }
+  }
+
+  static String _formatDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          key: const Key('dividend_editor_close'),
+          icon: const Icon(Icons.close),
+          tooltip: '关闭',
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('记录分红'),
+      ),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                120,
+              ),
+              children: [
+                SectionCard(
+                  title: Text(
+                    '分红持仓',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  child: _holdingForm(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                SectionCard(
+                  title: Text(
+                    '分红信息',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  child: _transactionForm(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _previewCard(),
+                if (_error != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    _error!,
+                    key: const Key('dividend_editor_error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: AppTheme.colorsOf(context).card,
+            border: Border(
+              top: BorderSide(color: AppTheme.colorsOf(context).border),
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  key: const Key('dividend_editor_cancel'),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  key: const Key('dividend_editor_submit'),
+                  onPressed: _submit,
+                  child: Text(_isCash ? '确认现金分红' : '确认红利再投'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _holdingForm() {
+    final holdings = _holdings;
+    if (holdings.isEmpty) return const Text('当前没有可记录分红的持仓');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownMenu<String>(
+          key: const Key('dividend_holding'),
+          expandedInsets: EdgeInsets.zero,
+          label: const Text('持仓'),
+          initialSelection: _securityAccount,
+          dropdownMenuEntries: [
+            for (final holding in holdings)
+              DropdownMenuEntry(
+                value: holding.account,
+                label:
+                    '${widget.controller.securityByCommodity[holding.commodity]?.name ?? holding.commodity}'
+                    '（${holding.units.toPlainString()}）',
+              ),
+          ],
+          onSelected: (value) {
+            if (value == null) return;
+            setState(() {
+              _securityAccount = value;
+              final holding = _selectedHolding;
+              _price.text =
+                  (holding?.price ??
+                          _report.prices.latest(holding?.commodity ?? ''))
+                      ?.amount
+                      .number
+                      .toPlainString() ??
+                  '';
+              _cashAccount = _defaultCashAccount();
+              _error = null;
+            });
+          },
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SegmentedButton<DividendEditorAction>(
+          key: const Key('dividend_action'),
+          segments: const [
+            ButtonSegment(
+              value: DividendEditorAction.cash,
+              label: Text('现金分红'),
+              icon: Icon(Icons.payments_outlined),
+            ),
+            ButtonSegment(
+              value: DividendEditorAction.reinvest,
+              label: Text('红利再投'),
+              icon: Icon(Icons.autorenew),
+            ),
+          ],
+          selected: {_action},
+          onSelectionChanged: (selection) => setState(() {
+            _action = selection.single;
+            _error = null;
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _transactionForm() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const Key('dividend_date'),
+          controller: _date,
+          decoration: InputDecoration(
+            labelText: '日期 YYYY-MM-DD',
+            suffixIcon: IconButton(
+              key: const Key('dividend_date_pick'),
+              icon: const Icon(Icons.calendar_today_outlined),
+              tooltip: '选择日期',
+              onPressed: _pickDate,
+            ),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        if (_isCash) ...[
+          const SizedBox(height: AppSpacing.md),
+          DropdownMenu<String>(
+            key: const Key('dividend_cash_account'),
+            expandedInsets: EdgeInsets.zero,
+            label: const Text('收款账户'),
+            initialSelection: _cashAccount,
+            dropdownMenuEntries: [
+              for (final account in widget.controller.investmentCashAccounts)
+                DropdownMenuEntry(
+                  value: account.account,
+                  label: account.name == null
+                      ? account.account
+                      : '${account.name}（${account.account}）',
+                ),
+            ],
+            onSelected: (value) => setState(() => _cashAccount = value),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            key: const Key('dividend_amount'),
+            controller: _amount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: '分红金额（$_currency）'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ] else ...[
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('dividend_units'),
+                  controller: _units,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(labelText: '再投份额'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: TextField(
+                  key: const Key('dividend_price'),
+                  controller: _price,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(labelText: '再投价格/净值（$_currency）'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          key: const Key('dividend_payee'),
+          controller: _payee,
+          decoration: const InputDecoration(labelText: '对方（可空）'),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          key: const Key('dividend_narration'),
+          controller: _narration,
+          decoration: InputDecoration(
+            labelText: '摘要（默认“${_isCash ? '现金分红' : '红利再投'} 证券名”）',
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
+    );
+  }
+
+  Widget _previewCard() {
+    final colors = AppTheme.colorsOf(context);
+    final cash = _isCash ? _cashPreview() : null;
+    final reinvest = _isCash ? null : _reinvestPreview();
+    return SectionCard(
+      title: Text('入账预览', style: Theme.of(context).textTheme.titleMedium),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (cash != null) ...[
+            Text('预计到账 ${formatCurrencyValue(cash.amount)} ${cash.currency}'),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '确认分红收入，不增加持仓',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+          ] else if (reinvest != null) ...[
+            Text(
+              '新增 ${reinvest.units.toPlainString()} $_selectedCommodity · '
+              '再投 ${formatCurrencyValue(reinvest.amount)} ${reinvest.currency}',
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '确认分红收入并形成新成本批次，不经过现金账户',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+          ] else
+            Text(
+              _isCash ? '填写完整后显示到账金额' : '填写完整后显示新增份额与再投金额',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -9,6 +9,7 @@ import '../android_ledger_file.dart';
 import '../ledger_controller.dart';
 import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
+import 'dividend_editor_page.dart';
 import 'investment_detail_page.dart';
 import 'investment_editor_page.dart';
 import 'investments_page.dart';
@@ -209,6 +210,31 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  Future<void> _openDividendEditor(
+    DividendEditorAction action, {
+    Holding? holding,
+  }) async {
+    if (controller.investmentReport.holdings
+        .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+        .isEmpty) {
+      _showError('无法记录分红', '当前没有可记录分红的持仓');
+      return;
+    }
+    final txn = await showDividendEditor(
+      context,
+      controller: controller,
+      action: action,
+      initialHolding: holding,
+    );
+    if (txn == null || !mounted) return;
+    try {
+      controller.ensureInvestmentAccounts(date: txn.date);
+      controller.addTransaction(txn);
+    } on Object catch (e) {
+      _showError('分红入账失败', e);
+    }
+  }
+
   Future<void> _updatePrices() async {
     final changed = await showUpdatePricesDialog(
       context,
@@ -246,6 +272,12 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           ),
           onSell: () => _openInvestmentEditor(
             InvestmentEditorAction.sell,
+            holding: holding,
+          ),
+          onCashDividend: () =>
+              _openDividendEditor(DividendEditorAction.cash, holding: holding),
+          onReinvestDividend: () => _openDividendEditor(
+            DividendEditorAction.reinvest,
             holding: holding,
           ),
           onUpdatePrices: _updatePrices,
@@ -670,6 +702,15 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                       child: const Icon(Icons.remove),
                     ),
                     const SizedBox(width: AppSpacing.md),
+                    FloatingActionButton.small(
+                      key: const Key('dividend_investment'),
+                      heroTag: 'dividend_investment',
+                      tooltip: '记录分红',
+                      onPressed: () =>
+                          _openDividendEditor(DividendEditorAction.cash),
+                      child: const Icon(Icons.payments_outlined),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
                     FloatingActionButton.extended(
                       key: const Key('buy_investment'),
                       heroTag: 'buy_investment',
@@ -715,6 +756,12 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
             _openInvestmentEditor(InvestmentEditorAction.buy, holding: holding),
         onSell: (holding) => _openInvestmentEditor(
           InvestmentEditorAction.sell,
+          holding: holding,
+        ),
+        onCashDividend: (holding) =>
+            _openDividendEditor(DividendEditorAction.cash, holding: holding),
+        onReinvestDividend: (holding) => _openDividendEditor(
+          DividendEditorAction.reinvest,
           holding: holding,
         ),
         onUpdatePrices: _updatePrices,

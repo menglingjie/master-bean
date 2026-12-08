@@ -212,7 +212,7 @@ class LedgerController extends ChangeNotifier {
     _notifyChanged();
   }
 
-  /// 确保默认投资费用与收益账户存在。
+  /// 确保默认投资费用、收益与分红账户存在。
   void ensureInvestmentAccounts({String? date}) {
     final openDate = date ?? today();
     if (!doc.openDirectives.any(
@@ -232,6 +232,15 @@ class LedgerController extends ChangeNotifier {
         date: openDate,
         account: 'Income:Investments:Gains',
         name: '投资收益',
+      );
+    }
+    if (!doc.openDirectives.any(
+      (a) => a.account == 'Income:Investments:Dividends',
+    )) {
+      doc.appendOpen(
+        date: openDate,
+        account: 'Income:Investments:Dividends',
+        name: '分红收入',
       );
     }
   }

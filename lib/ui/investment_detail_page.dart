@@ -12,6 +12,8 @@ class InvestmentDetailPage extends StatelessWidget {
   final Holding initialHolding;
   final VoidCallback onBuy;
   final VoidCallback onSell;
+  final VoidCallback onCashDividend;
+  final VoidCallback onReinvestDividend;
   final VoidCallback onUpdatePrices;
 
   const InvestmentDetailPage({
@@ -20,6 +22,8 @@ class InvestmentDetailPage extends StatelessWidget {
     required this.initialHolding,
     required this.onBuy,
     required this.onSell,
+    required this.onCashDividend,
+    required this.onReinvestDividend,
     required this.onUpdatePrices,
   });
 
@@ -130,6 +134,28 @@ class InvestmentDetailPage extends StatelessWidget {
                       onPressed: onSell,
                       icon: const Icon(Icons.remove),
                       label: const Text('卖出'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('detail_cash_dividend'),
+                      onPressed: onCashDividend,
+                      icon: const Icon(Icons.payments_outlined),
+                      label: const Text('现金分红'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('detail_reinvest_dividend'),
+                      onPressed: onReinvestDividend,
+                      icon: const Icon(Icons.autorenew),
+                      label: const Text('红利再投'),
                     ),
                   ),
                 ],

@@ -86,11 +86,12 @@ final class Holding {
   Decimal get unrealizedGain => marketValue - costBasis;
 }
 
-/// 投资报表：当前持仓、已实现盈亏、费用与价格库。
+/// 投资报表：当前持仓、已实现盈亏、分红、费用与价格库。
 final class InvestmentReport {
   final List<Holding> holdings;
   final PriceBook prices;
   final Map<String, Decimal> realizedGain;
+  final Map<String, Decimal> dividends;
   final Map<String, Decimal> fees;
   final List<String> warnings;
 
@@ -98,6 +99,7 @@ final class InvestmentReport {
     required this.holdings,
     required this.prices,
     required this.realizedGain,
+    this.dividends = const {},
     required this.fees,
     this.warnings = const [],
   });
@@ -135,6 +137,7 @@ final class InvestmentReport {
       holdings: holdings,
       prices: prices,
       realizedGain: inventory.realizedGain,
+      dividends: inventory.dividends,
       fees: inventory.fees,
       warnings: inventory.warnings,
     );
@@ -221,14 +224,22 @@ String _brokerOf(String account) {
 final class _Inventory {
   final Map<String, List<Lot>> lots;
   final Map<String, Decimal> realizedGain;
+  final Map<String, Decimal> dividends;
   final Map<String, Decimal> fees;
   final List<String> warnings;
 
-  const _Inventory(this.lots, this.realizedGain, this.fees, this.warnings);
+  const _Inventory(
+    this.lots,
+    this.realizedGain,
+    this.dividends,
+    this.fees,
+    this.warnings,
+  );
 
   static _Inventory build(LedgerDocument doc, {String? onOrBefore}) {
     final lots = <String, List<Lot>>{};
     final realized = <String, Decimal>{};
+    final dividends = <String, Decimal>{};
     final fees = <String, Decimal>{};
     final warnings = <String>[];
     final transactions = doc.transactions.toList().indexed.toList()
@@ -250,12 +261,15 @@ final class _Inventory {
       if (entry.hasComplexPostings) continue;
       for (final posting in txn.postings) {
         final amount = posting.amount;
-        if (amount != null &&
-            posting.cost == null &&
-            posting.account.startsWith('Expenses:Investments:')) {
+        if (amount != null && posting.cost == null) {
           var value = amount.number;
           if (value.compareTo(Decimal.fromInt(0)) < 0) value = -value;
-          accumulate(fees, amount.currency, value);
+          if (posting.account.startsWith('Expenses:Investments:')) {
+            accumulate(fees, amount.currency, value);
+          } else if (posting.account == 'Income:Investments:Dividends' ||
+              posting.account.startsWith('Income:Investments:Dividends:')) {
+            accumulate(dividends, amount.currency, value);
+          }
         }
         if (amount == null || posting.cost == null) continue;
         final units = amount.number;
@@ -342,7 +356,7 @@ final class _Inventory {
         }
       }
     }
-    return _Inventory(lots, realized, fees, warnings);
+    return _Inventory(lots, realized, dividends, fees, warnings);
   }
 }
 
@@ -610,6 +624,147 @@ Transaction buildSell(
   price: price,
   currency: currency,
   fee: fee,
+  payee: payee,
+  narration: narration,
+).transaction;
+
+/// 现金分红预览与交易。
+final class CashDividendPlan {
+  final Transaction transaction;
+  final Decimal amount;
+  final String currency;
+
+  const CashDividendPlan({
+    required this.transaction,
+    required this.amount,
+    required this.currency,
+  });
+}
+
+/// 构造现金分红：现金增加，同时确认股息收入，严格平衡。
+CashDividendPlan planCashDividend({
+  required String date,
+  required String cashAccount,
+  required String incomeAccount,
+  required Decimal amount,
+  required String currency,
+  String? payee,
+  String narration = '',
+}) {
+  final zero = Decimal.fromInt(0);
+  if (amount.compareTo(zero) <= 0) throw ArgumentError('分红金额必须大于零');
+  if (!Amount.isValidCurrency(currency)) throw ArgumentError('非法货币代码');
+  return CashDividendPlan(
+    transaction: Transaction(
+      date: date,
+      payee: payee,
+      narration: narration,
+      postings: [
+        Posting(cashAccount, Amount(amount, currency)),
+        Posting(incomeAccount, Amount(-amount, currency)),
+      ],
+    ),
+    amount: amount,
+    currency: currency,
+  );
+}
+
+Transaction buildCashDividend({
+  required String date,
+  required String cashAccount,
+  required String incomeAccount,
+  required Decimal amount,
+  required String currency,
+  String? payee,
+  String narration = '',
+}) => planCashDividend(
+  date: date,
+  cashAccount: cashAccount,
+  incomeAccount: incomeAccount,
+  amount: amount,
+  currency: currency,
+  payee: payee,
+  narration: narration,
+).transaction;
+
+/// 红利再投预览与交易。
+final class ReinvestDividendPlan {
+  final Transaction transaction;
+  final Decimal units;
+  final Decimal price;
+  final Decimal amount;
+  final String currency;
+
+  const ReinvestDividendPlan({
+    required this.transaction,
+    required this.units,
+    required this.price,
+    required this.amount,
+    required this.currency,
+  });
+}
+
+/// 构造红利再投：按再投价格形成新持仓批次，同时确认等额股息收入。
+///
+/// 不经过现金账户；[amount] 始终等于 [units] × [price]，避免估算份额
+/// 造成分红金额与持仓成本不一致。
+ReinvestDividendPlan planReinvestDividend({
+  required String date,
+  required String securityAccount,
+  required String incomeAccount,
+  required String commodity,
+  required Decimal units,
+  required Decimal price,
+  required String currency,
+  String? payee,
+  String narration = '',
+}) {
+  final zero = Decimal.fromInt(0);
+  if (units.compareTo(zero) <= 0) throw ArgumentError('再投份额必须大于零');
+  if (price.compareTo(zero) <= 0) throw ArgumentError('再投价格必须大于零');
+  if (!Amount.isValidCurrency(commodity) || !Amount.isValidCurrency(currency)) {
+    throw ArgumentError('非法货币代码');
+  }
+  final amount = units * price;
+  return ReinvestDividendPlan(
+    transaction: Transaction(
+      date: date,
+      payee: payee,
+      narration: narration,
+      postings: [
+        Posting(
+          securityAccount,
+          Amount(units, commodity),
+          Cost(price, currency, date: date),
+        ),
+        Posting(incomeAccount, Amount(-amount, currency)),
+      ],
+    ),
+    units: units,
+    price: price,
+    amount: amount,
+    currency: currency,
+  );
+}
+
+Transaction buildReinvestDividend({
+  required String date,
+  required String securityAccount,
+  required String incomeAccount,
+  required String commodity,
+  required Decimal units,
+  required Decimal price,
+  required String currency,
+  String? payee,
+  String narration = '',
+}) => planReinvestDividend(
+  date: date,
+  securityAccount: securityAccount,
+  incomeAccount: incomeAccount,
+  commodity: commodity,
+  units: units,
+  price: price,
+  currency: currency,
   payee: payee,
   narration: narration,
 ).transaction;

@@ -5,6 +5,7 @@ const securityAccount = 'Assets:Investments:HTZQ:SH-600519';
 const cashAccount = 'Assets:Investments:HTZQ:Cash';
 const feeAccount = 'Expenses:Investments:Fees';
 const gainAccount = 'Income:Investments:Gains';
+const dividendAccount = 'Income:Investments:Dividends';
 const commodity = 'SH-600519';
 
 Decimal d(String value) => Decimal.parse(value);
@@ -89,6 +90,143 @@ void main() {
       );
       expect(plan.transaction.postings, hasLength(2));
       expect(checkBalance(plan.transaction).balanced, isTrue);
+    });
+  });
+
+  group('现金分红与红利再投', () {
+    test('现金分红增加现金并确认股息收入', () {
+      final doc = buildTwoBuys();
+      final plan = planCashDividend(
+        date: '2026-03-01',
+        cashAccount: cashAccount,
+        incomeAccount: dividendAccount,
+        amount: d('500'),
+        currency: 'CNY',
+        narration: '现金分红 贵州茅台',
+      );
+      expect(plan.amount.toPlainString(), '500');
+      expect(plan.transaction.postings, hasLength(2));
+      expect(plan.transaction.postings[0].amount.toString(), '500.00 CNY');
+      expect(plan.transaction.postings[1].amount.toString(), '-500.00 CNY');
+      expect(checkBalance(plan.transaction).balanced, isTrue);
+
+      doc.appendTransaction(plan.transaction);
+      final report = InvestmentReport.build(doc);
+      expect(report.dividends['CNY']!.toPlainString(), '500');
+      expect(report.holdings.single.units.toPlainString(), '200');
+      expect(report.holdings.single.costBasis.toPlainString(), '310000');
+      expect(
+        LedgerReport.build(doc).totalUnder('Assets')['CNY']!.toPlainString(),
+        '-309510',
+      );
+    });
+
+    test('红利再投形成新成本批次，后续卖出继续按 FIFO 结转', () {
+      final doc = buildTwoBuys();
+      final plan = planReinvestDividend(
+        date: '2026-02-15',
+        securityAccount: securityAccount,
+        incomeAccount: dividendAccount,
+        commodity: commodity,
+        units: d('10'),
+        price: d('1400'),
+        currency: 'CNY',
+        narration: '红利再投 贵州茅台',
+      );
+      expect(plan.amount.toPlainString(), '14000');
+      expect(plan.transaction.postings, hasLength(2));
+      expect(plan.transaction.postings[0].cost!.date, '2026-02-15');
+      expect(plan.transaction.postings[1].amount.toString(), '-14000.00 CNY');
+      expect(checkBalance(plan.transaction).balanced, isTrue);
+
+      doc.appendTransaction(plan.transaction);
+      var report = InvestmentReport.build(doc);
+      expect(report.dividends['CNY']!.toPlainString(), '14000');
+      expect(report.holdings.single.units.toPlainString(), '210');
+      expect(report.holdings.single.costBasis.toPlainString(), '324000');
+
+      final sale = planSell(
+        doc,
+        date: '2026-03-01',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d('205'),
+        price: d('1700'),
+        currency: 'CNY',
+      );
+      expect(sale.lots.map((lot) => lot.lot.acquiredDate), [
+        '2026-01-05',
+        '2026-02-10',
+        '2026-02-15',
+      ]);
+      expect(sale.lots.last.units.toPlainString(), '5');
+      expect(sale.costBasis.toPlainString(), '317000');
+      expect(checkBalance(sale.transaction).balanced, isTrue);
+      doc.appendTransaction(sale.transaction);
+      report = InvestmentReport.build(doc);
+      expect(report.holdings.single.units.toPlainString(), '5');
+      expect(report.holdings.single.costBasis.toPlainString(), '7000');
+    });
+
+    test('分红交易可序列化并重新解析，非法金额与份额被拒绝', () {
+      final doc = LedgerDocument.parse('');
+      doc.appendTransaction(
+        buildReinvestDividend(
+          date: '2026-02-15',
+          securityAccount: 'Assets:Investments:HTZQ:FUND-110020',
+          incomeAccount: dividendAccount,
+          commodity: 'FUND-110020',
+          units: d('80.125'),
+          price: d('1.2345'),
+          currency: 'CNY',
+        ),
+      );
+      final parsed = LedgerDocument.parse(doc.toText());
+      expect(parsed.transactions.single.hasComplexPostings, isFalse);
+      expect(checkBalance(parsed.transactions.single.txn).balanced, isTrue);
+      expect(
+        InvestmentReport.build(parsed).holdings.single.costBasis
+            .toPlainString(),
+        '98.9143125',
+      );
+
+      expect(
+        () => planCashDividend(
+          date: '2026-03-01',
+          cashAccount: cashAccount,
+          incomeAccount: dividendAccount,
+          amount: d('0'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planReinvestDividend(
+          date: '2026-03-01',
+          securityAccount: securityAccount,
+          incomeAccount: dividendAccount,
+          commodity: commodity,
+          units: d('-1'),
+          price: d('10'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planReinvestDividend(
+          date: '2026-03-01',
+          securityAccount: securityAccount,
+          incomeAccount: dividendAccount,
+          commodity: commodity,
+          units: d('1'),
+          price: d('0'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
     });
   });
 

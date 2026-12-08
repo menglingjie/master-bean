@@ -8,6 +8,7 @@ const securityAccount = 'Assets:Investments:HTZQ:SH-600519';
 const cashAccount = 'Assets:Investments:HTZQ:Cash';
 const feeAccount = 'Expenses:Investments:Fees';
 const gainAccount = 'Income:Investments:Gains';
+const dividendAccount = 'Income:Investments:Dividends';
 const commodity = 'SH-600519';
 
 Decimal d(String value) => Decimal.parse(value);
@@ -168,6 +169,107 @@ void main() {
     expect(report.fees['CNY']!.toPlainString(), '15');
   });
 
+  testWidgets('现金分红：自动创建分红账户，现金与分红收入同步增加', (tester) async {
+    final controller = investmentController();
+    // 模拟功能上线前的旧账本：没有分红账户，首次入账时应自动补建。
+    controller.doc.entries.removeWhere(
+      (entry) => entry is OpenEntry && entry.account == dividendAccount,
+    );
+    expect(
+      controller.doc.openDirectives.map((a) => a.account),
+      isNot(contains(dividendAccount)),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dividend_investment')));
+    await tester.pumpAndSettle();
+
+    await visible(tester, find.byKey(const Key('dividend_amount')));
+    await tester.enterText(find.byKey(const Key('dividend_amount')), '500');
+    await tester.fling(find.byType(ListView).last, const Offset(0, -500), 1500);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('预计到账 500.00 CNY'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('dividend_editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(
+      controller.doc.openDirectives.map((a) => a.account),
+      contains(dividendAccount),
+    );
+    final dividend = controller.doc.transactions.last;
+    expect(dividend.txn.narration, '现金分红 贵州茅台');
+    expect(dividend.txn.postings, hasLength(2));
+    expect(dividend.txn.postings[0].account, cashAccount);
+    expect(dividend.txn.postings[0].amount.toString(), '500.00 CNY');
+    expect(dividend.txn.postings[1].account, dividendAccount);
+    expect(dividend.txn.postings[1].amount.toString(), '-500.00 CNY');
+    expect(checkBalance(dividend.txn).balanced, isTrue);
+    expect(
+      controller.investmentReport.dividends['CNY']!.toPlainString(),
+      '500',
+    );
+    expect(
+      controller.investmentReport.holdings.single.units.toPlainString(),
+      '100',
+    );
+    expect(
+      LedgerReport.build(controller.doc)
+          .totalUnder('Assets')['CNY']!
+          .toPlainString(),
+      '-149505',
+    );
+  });
+
+  testWidgets('红利再投：新增成本批次并确认分红收入，不经过现金账户', (tester) async {
+    final controller = investmentController();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dividend_investment')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('红利再投'));
+    await tester.pumpAndSettle();
+
+    await visible(tester, find.byKey(const Key('dividend_units')));
+    await tester.enterText(find.byKey(const Key('dividend_units')), '10');
+    await visible(tester, find.byKey(const Key('dividend_price')));
+    await tester.enterText(find.byKey(const Key('dividend_price')), '1400');
+    await tester.fling(find.byType(ListView).last, const Offset(0, -500), 1500);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('新增 10 SH-600519 · 再投 14,000.00 CNY'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('dividend_editor_submit')));
+    await tester.pumpAndSettle();
+
+    final dividend = controller.doc.transactions.last;
+    expect(dividend.txn.narration, '红利再投 贵州茅台');
+    expect(dividend.txn.postings, hasLength(2));
+    expect(dividend.txn.postings[0].account, securityAccount);
+    expect(dividend.txn.postings[0].cost!.date, LedgerController.today());
+    expect(dividend.txn.postings[1].account, dividendAccount);
+    expect(checkBalance(dividend.txn).balanced, isTrue);
+    final report = controller.investmentReport;
+    expect(report.dividends['CNY']!.toPlainString(), '14000');
+    expect(report.holdings.single.units.toPlainString(), '110');
+    expect(report.holdings.single.costBasis.toPlainString(), '164000');
+    expect(
+      LedgerReport.build(controller.doc)
+          .totalUnder('Assets')['CNY']!
+          .toPlainString(),
+      '-150005',
+    );
+
+    await tester.tap(find.text('交易'));
+    await tester.pumpAndSettle();
+    expect(find.text('红利再投 贵州茅台'), findsOneWidget);
+    expect(find.text('+14,000.00 CNY'), findsOneWidget);
+  });
+
   testWidgets('批量更新净值并切换报表成本/市值口径', (tester) async {
     final controller = investmentController();
     await tester.pumpWidget(MasterBeanApp(controller: controller));
@@ -295,6 +397,24 @@ void main() {
     expect(tester.takeException(), isNull);
     await visible(tester, find.byKey(const Key('investment_price')));
     await tester.enterText(find.byKey(const Key('investment_price')), '1600');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('紧凑屏现金分红与红利再投表单无溢出', (tester) async {
+    final controller = investmentController();
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dividend_investment')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('红利再投'));
+    await tester.pumpAndSettle();
+    await visible(tester, find.byKey(const Key('dividend_price')));
+    await tester.enterText(find.byKey(const Key('dividend_price')), '1400');
     expect(tester.takeException(), isNull);
   });
 

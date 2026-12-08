@@ -1,7 +1,7 @@
 # ADR-0009：投资（股票/基金）支持
 
 - 日期：2026-12-07
-- 状态：已接受并已完成第一阶段实现（2026-12-07，Phase 0–3）
+- 状态：已接受；第一阶段买卖/估值已完成（2026-12-07），现金分红/红利再投已完成（2026-12-08）
 - 影响范围：`packages/core` 账本模型/解析/报表；`lib/ui` 新增投资页与买卖表单；CLI 后续复用 core
 - 关联：扩展 ADR-0002 的 beancount 子集；UI 延续 ADR-0005 设计系统
 - 设计稿：`docs/design/2026-12-07-investment-ui.md`
@@ -133,11 +133,12 @@ Assets:Investments:HTZQ:SH-600519       证券账户（一只证券一个）
 - 新增“投资”tab（交易 / 账户 / 投资 / 报表）。
 - 投资页：总市值、总成本、浮动/已实现盈亏、成本/市值切换、按券商分组的持仓。
 - 账户页：投资账户显示为券商汇总行，证券账户默认不铺开。
-- 记账入口：投资 tab 提供买入/卖出及持仓操作，使用专用表单；普通记账保持原流程，通用编辑器提供成本/价格高级模式。
+- 记账入口：投资 tab 提供买入/卖出/分红及持仓操作，使用专用表单；普通记账保持原流程，通用编辑器提供成本/价格高级模式。
 - 净值更新：批量对话框，只对改动行追加 `price`。
 - 报表页：资产负债增加成本/市值切换与投资小节；试算平衡按 weight。
 - **投资收益从“收支”报表剔除**，在投资页/报表单独展示；手续费仍算支出，避免月度收支失真。
-- 交易列表：买入/卖出显示友好标题，主金额取现金腿，去掉 `complex` 标记。
+- 交易列表：买入/卖出显示友好标题，主金额取现金腿；红利再投显示分红收入；去掉 `complex` 标记。
+- 分红收入与已实现盈亏、费用分开汇总，仍从日常“收支”报表剔除。
 
 ### 7. 子集边界
 
@@ -158,7 +159,7 @@ Assets:Investments:HTZQ:SH-600519       证券账户（一只证券一个）
 其他暂缓：
 
 - 负持仓/做空；
-- 分红、送股、拆分；
+- 送股、拆分；
 - 指定批次卖出；
 - 跨券商转仓；
 - 汇率折算；
@@ -176,8 +177,38 @@ Assets:Investments:HTZQ:SH-600519       证券账户（一只证券一个）
 | `formatter.dart` | 成本/价格/`price` 序列化，保证 round-trip |
 | `document.dart` | `appendPrice`、`latestPrice`、`appendCommodity`、open meta |
 | `report.dart` | 货币余额与证券持仓分离；试算按 weight |
-| `investment.dart`（新） | `Lot`、`Holding`、`InvestmentReport`、`buildBuy`、`buildSell`、FIFO 结转、券商/证券汇总 |
+| `investment.dart`（新） | `Lot`、`Holding`、`InvestmentReport`、买卖/现金分红/红利再投构造器、FIFO 结转、券商/证券汇总 |
 | `price.dart`（新） | `PriceBook`、最新价、按日期取价 |
+
+### 9. 现金分红与红利再投（2026-12-08 补充）
+
+默认分红收入账户为 `Income:Investments:Dividends`，不限制币种。新建券商/证券时自动确保账户存在；已有账本在首次分红入账前自动补建，已存在则复用，无需用户手工创建。
+
+现金分红示例：
+
+```beancount
+2026-03-01 * "现金分红 贵州茅台"
+  Assets:Investments:HTZQ:Cash           500.00 CNY
+  Income:Investments:Dividends          -500.00 CNY
+```
+
+- 现金增加并确认等额分红收入，不改变证券份额与持仓成本；
+- 专用表单填写实际分红金额与收款账户；
+- 分红收入单独汇总，不计入卖出已实现盈亏，也不混入日常收支。
+
+红利再投示例：
+
+```beancount
+2026-02-15 * "红利再投 贵州茅台"
+  Assets:Investments:HTZQ:SH-600519       10 SH-600519 {1400.00 CNY, 2026-02-15}
+  Income:Investments:Dividends       -14000.00 CNY
+```
+
+- 专用表单填写券商/基金公司确认的再投份额与再投价格/净值；
+- 分红金额严格等于 `再投份额 × 再投价格`，不由金额反算并舍入份额，避免收入与成本出现尾差；
+- 证券 posting 带显式成本与再投日期，形成新 lot，后续卖出继续按 FIFO 结转；
+- 不增加现金 posting，避免虚构“先到账、后扣款”的现金流；
+- core 提供 `planCashDividend` / `buildCashDividend` 与 `planReinvestDividend` / `buildReinvestDividend`，GUI 与后续 CLI 共用。
 
 ## 理由
 
@@ -216,4 +247,5 @@ Assets:Investments:HTZQ:SH-600519       证券账户（一只证券一个）
 1. core：成本/价格模型、解析/序列化、weight 平衡、`price` 指令、lot/FIFO、`InvestmentReport` + 单测。
 2. UI：券商/证券创建、买入/卖出表单、净值批量更新、高级模式。
 3. UI：投资 tab、账户页券商行、报表口径、交易列表、证券详情 + widget 测试。
-4. 自动净值、分红/送股/拆分、指定批次、跨券商转仓、汇率、CSV、净值曲线。
+4. 现金分红、红利再投、分红收入汇总与 GUI 专用表单（2026-12-08 已完成）。
+5. 后续：自动净值、送股/拆分、指定批次、跨券商转仓、汇率、CSV、净值曲线。

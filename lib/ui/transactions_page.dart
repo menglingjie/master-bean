@@ -733,6 +733,20 @@ class _TxnCard extends StatelessWidget {
       if (cash?.amount != null) {
         shown = cash!.amount!.number;
         currency = cash.amount!.currency;
+      } else if (!units.isNegative) {
+        final dividend = t.postings
+            .where(
+              (p) =>
+                  p.amount != null &&
+                  (p.account == 'Income:Investments:Dividends' ||
+                      p.account.startsWith('Income:Investments:Dividends:')),
+            )
+            .firstOrNull;
+        if (dividend != null) {
+          shown = dividend.amount!.number.abs;
+          currency = dividend.amount!.currency;
+          tone = AmountTone.income;
+        }
       }
     }
     if (!entry.hasComplexPostings && primary?.amount != null) {
