@@ -324,4 +324,29 @@ void main() {
     // 手续费 5.00 不应被当作该投资交易的主金额。
     expect(find.text('5.00 CNY'), findsNothing);
   });
+
+  testWidgets('竖屏手机新增券商：名称与代码字段纵向堆叠，提示不被截断', (tester) async {
+    final controller = LedgerController();
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('buy_investment')));
+    await tester.pumpAndSettle();
+
+    final nameField = find.byKey(const Key('investment_new_broker_name'));
+    final codeField = find.byKey(const Key('investment_new_broker_code'));
+    await visible(tester, codeField);
+
+    final nameRect = tester.getRect(nameField);
+    final codeRect = tester.getRect(codeField);
+    // 窄屏下改为上下两行，代码框占满整行宽度，够放下「代码，如 HTZQ」。
+    expect(codeRect.top, greaterThanOrEqualTo(nameRect.bottom));
+    expect(codeRect.width, greaterThan(180));
+    expect(find.text('代码，如 HTZQ'), findsOneWidget);
+    await tester.enterText(codeField, 'HTZQ');
+    expect(tester.takeException(), isNull);
+  });
 }

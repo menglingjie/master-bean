@@ -10,6 +10,13 @@ const _newOption = '__new__';
 const _feeAccount = 'Expenses:Investments:Fees';
 const _gainAccount = 'Income:Investments:Gains';
 
+/// 两字段并排所需的最小可用宽度（未计入字号缩放）。
+///
+/// 名称/代码按 2:1 分配时，代码框宽度约为总宽的 1/3；
+/// 「代码，如 HTZQ」这类浮动标签需要约 148dp，故 (148 × 3 + 12) 向上取整，
+/// 低于该宽度就改为纵向堆叠，避免提示文案被截成「代码，如……」。
+const double _fieldPairMinWidth = 480;
+
 enum InvestmentEditorAction { buy, sell }
 
 class NewBrokerDraft {
@@ -627,30 +634,23 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         ),
         if (_brokerAccount == _newOption) ...[
           const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  key: const Key('investment_new_broker_name'),
-                  controller: _brokerName,
-                  decoration: const InputDecoration(labelText: '券商名称，如 华泰证券'),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: TextField(
-                  key: const Key('investment_new_broker_code'),
-                  controller: _brokerCode,
-                  decoration: const InputDecoration(labelText: '代码，如 HTZQ'),
-                  textCapitalization: TextCapitalization.characters,
-                  onChanged: (_) => setState(() {
-                    _cashAccount = _defaultCashAccount();
-                  }),
-                ),
-              ),
-            ],
+          _fieldPair(
+            firstFlex: 2,
+            first: TextField(
+              key: const Key('investment_new_broker_name'),
+              controller: _brokerName,
+              decoration: const InputDecoration(labelText: '券商名称，如 华泰证券'),
+              onChanged: (_) => setState(() {}),
+            ),
+            second: TextField(
+              key: const Key('investment_new_broker_code'),
+              controller: _brokerCode,
+              decoration: const InputDecoration(labelText: '代码，如 HTZQ'),
+              textCapitalization: TextCapitalization.characters,
+              onChanged: (_) => setState(() {
+                _cashAccount = _defaultCashAccount();
+              }),
+            ),
           ),
         ],
         const SizedBox(height: AppSpacing.md),
@@ -743,28 +743,21 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  key: const Key('investment_new_security_code'),
-                  controller: _securityCode,
-                  decoration: const InputDecoration(labelText: '代码，如 600519'),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: TextField(
-                  key: const Key('investment_quote_currency'),
-                  controller: _quoteCurrency,
-                  decoration: const InputDecoration(labelText: '计价货币'),
-                  textCapitalization: TextCapitalization.characters,
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-            ],
+          _fieldPair(
+            firstFlex: 2,
+            first: TextField(
+              key: const Key('investment_new_security_code'),
+              controller: _securityCode,
+              decoration: const InputDecoration(labelText: '代码，如 600519'),
+              onChanged: (_) => setState(() {}),
+            ),
+            second: TextField(
+              key: const Key('investment_quote_currency'),
+              controller: _quoteCurrency,
+              decoration: const InputDecoration(labelText: '计价货币'),
+              textCapitalization: TextCapitalization.characters,
+              onChanged: (_) => setState(() {}),
+            ),
           ),
           if (_commodityCode().isNotEmpty)
             Padding(
@@ -777,6 +770,39 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             ),
         ],
       ],
+    );
+  }
+
+  /// 两字段横向并排；宽度不足（如竖屏手机）时改为纵向堆叠，
+  /// 保证「代码，如 HTZQ」这类浮动标签能完整显示。
+  Widget _fieldPair({
+    required Widget first,
+    required Widget second,
+    int firstFlex = 1,
+    int secondFlex = 1,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 大字号系统设置下标签更宽，阈值随字号缩放同步放大。
+        final scale = MediaQuery.textScalerOf(context).scale(1);
+        if (constraints.maxWidth < _fieldPairMinWidth * scale) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              first,
+              const SizedBox(height: AppSpacing.md),
+              second,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(flex: firstFlex, child: first),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(flex: secondFlex, child: second),
+          ],
+        );
+      },
     );
   }
 
