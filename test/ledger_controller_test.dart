@@ -1,7 +1,57 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:master_bean/ledger_controller.dart';
+import 'package:master_bean_core/master_bean_core.dart';
 
 void main() {
+  group('LedgerController 交易列表排序', () {
+    test('按交易日期倒序，补记历史日期不会排到最前面', () {
+      final controller = LedgerController(
+        document: LedgerDocument.parse(
+          '2026-06-10 * "较早记录"\n'
+          '  Expenses:Food  10 CNY\n'
+          '  Assets:Cash  -10 CNY\n'
+          '2026-06-12 * "较晚记录"\n'
+          '  Expenses:Food  20 CNY\n'
+          '  Assets:Cash  -20 CNY\n',
+        ),
+      );
+      // 模拟「今天补记几天前的账」：追加到文件末尾。
+      controller.doc.appendTransaction(
+        Transaction(
+          date: '2026-06-08',
+          narration: '补记',
+          postings: [
+            Posting('Expenses:Food', Amount(Decimal.parse('5'), 'CNY')),
+            Posting('Assets:Cash', Amount(Decimal.parse('-5'), 'CNY')),
+          ],
+        ),
+      );
+
+      expect(
+        controller.transactions.map((e) => e.txn.date),
+        ['2026-06-12', '2026-06-10', '2026-06-08'],
+      );
+    });
+
+    test('同一天的交易保持后录入的在前', () {
+      final controller = LedgerController(
+        document: LedgerDocument.parse(
+          '2026-06-10 * "先录入"\n'
+          '  Expenses:Food  10 CNY\n'
+          '  Assets:Cash  -10 CNY\n'
+          '2026-06-10 * "后录入"\n'
+          '  Expenses:Food  20 CNY\n'
+          '  Assets:Cash  -20 CNY\n',
+        ),
+      );
+
+      expect(
+        controller.transactions.map((e) => e.txn.narration),
+        ['后录入', '先录入'],
+      );
+    });
+  });
+
   group('LedgerController SAF 状态', () {
     final uri = Uri.parse(
       'content://com.android.externalstorage.documents/document/primary%3Ame.bean',

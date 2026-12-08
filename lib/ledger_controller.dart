@@ -51,8 +51,18 @@ class LedgerController extends ChangeNotifier {
         '${n.day.toString().padLeft(2, '0')}';
   }
 
-  List<TransactionEntry> get transactions =>
-      doc.transactions.toList().reversed.toList();
+  /// 交易列表：严格按交易日期倒序。
+  ///
+  /// 不能直接反转文档顺序：追加交易总是写到文件末尾，补记几天前的账目时
+  /// 会排到最前面。同一天内保持「后录入的在前」，与历史行为一致。
+  List<TransactionEntry> get transactions {
+    final indexed = doc.transactions.indexed.toList()
+      ..sort((a, b) {
+        final byDate = b.$2.txn.date.compareTo(a.$2.txn.date);
+        return byDate != 0 ? byDate : b.$1.compareTo(a.$1);
+      });
+    return [for (final e in indexed) e.$2];
+  }
 
   List<OpenEntry> get accounts => doc.openDirectives.toList();
 
