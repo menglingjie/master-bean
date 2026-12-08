@@ -51,17 +51,52 @@ class LedgerController extends ChangeNotifier {
         '${n.day.toString().padLeft(2, '0')}';
   }
 
+  /// 按日期排好序的交易缓存；文档变更（revision 变化）前复用。
+  List<TransactionEntry>? _txnCache;
+  LedgerDocument? _txnCacheDoc;
+  int _txnCacheRevision = -1;
+
   /// 交易列表：严格按交易日期倒序。
   ///
   /// 不能直接反转文档顺序：追加交易总是写到文件末尾，补记几天前的账目时
   /// 会排到最前面。同一天内保持「后录入的在前」，与历史行为一致。
+  ///
+  /// 排序结果按文档 revision 缓存，避免列表页每次重建都重排大账本。
   List<TransactionEntry> get transactions {
-    final indexed = doc.transactions.indexed.toList()
-      ..sort((a, b) {
-        final byDate = b.$2.txn.date.compareTo(a.$2.txn.date);
-        return byDate != 0 ? byDate : b.$1.compareTo(a.$1);
-      });
-    return [for (final e in indexed) e.$2];
+    final cache = _txnCache;
+    if (cache != null &&
+        identical(_txnCacheDoc, doc) &&
+        _txnCacheRevision == doc.revision) {
+      return cache;
+    }
+
+    final source = doc.transactions.toList();
+    // 常见情况：账本按日期升序记录，整体反转即可，省去 O(n log n) 排序。
+    var ascending = true;
+    for (var i = 1; i < source.length; i++) {
+      if (source[i - 1].txn.date.compareTo(source[i].txn.date) > 0) {
+        ascending = false;
+        break;
+      }
+    }
+    List<TransactionEntry> sorted;
+    if (ascending) {
+      sorted = source.reversed.toList();
+    } else {
+      // 日期相同的交易按文档位置倒序：后录入的在前。
+      final dates = [for (final e in source) e.txn.date];
+      final order = List<int>.generate(source.length, (i) => i)
+        ..sort((a, b) {
+          final byDate = dates[a].compareTo(dates[b]);
+          return byDate != 0 ? byDate : a.compareTo(b);
+        });
+      sorted = [for (final i in order.reversed) source[i]];
+    }
+
+    _txnCache = List.unmodifiable(sorted);
+    _txnCacheDoc = doc;
+    _txnCacheRevision = doc.revision;
+    return _txnCache!;
   }
 
   List<OpenEntry> get accounts => doc.openDirectives.toList();

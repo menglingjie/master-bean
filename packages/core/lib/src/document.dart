@@ -11,6 +11,14 @@ final class LedgerDocument {
   final List<LedgerEntry> entries;
   final String lineSeparator;
 
+  /// 内容版本号：每次展开/编辑等写操作后自增，供调用方缓存派生数据
+  /// （如按日期排序的交易列表）并在文档变化时失效。
+  int _revision = 0;
+
+  int get revision => _revision;
+
+  void _markChanged() => _revision++;
+
   LedgerDocument._(this.entries, this.lineSeparator);
 
   factory LedgerDocument.parse(String text) {
@@ -43,6 +51,7 @@ final class LedgerDocument {
   void deleteTransaction(TransactionEntry entry) {
     final removed = entries.remove(entry);
     if (!removed) throw StateError('交易条目不存在');
+    _markChanged();
   }
 
   /// 替换已有交易（编辑），原位置不变，其他条目不受影响。
@@ -51,6 +60,7 @@ final class LedgerDocument {
     if (index < 0) throw StateError('交易条目不存在');
     final t = _prepare(txn);
     entries[index] = TransactionEntry(formatTransaction(t), txn: t);
+    _markChanged();
   }
 
   /// 校验账户与日期，必要时自动补全空 posting，返回可入账的交易。
@@ -165,6 +175,7 @@ final class LedgerDocument {
       metadata: metadata,
       bookingMethod: entry.bookingMethod,
     );
+    _markChanged();
   }
 
   /// 追加 close 指令；账户未 open 或已关闭时抛异常。
@@ -192,6 +203,7 @@ final class LedgerDocument {
   }) {
     final index = entries.indexOf(entry);
     if (index < 0) throw StateError('账户条目不存在');
+    _markChanged();
     final oldAccount = entry.account;
     final newAccount = account ?? oldAccount;
     final newDate = date ?? entry.date;
@@ -265,6 +277,7 @@ final class LedgerDocument {
       ];
       entries[i] = parseSingleEntry(newLines);
     }
+    _markChanged();
   }
 
   /// 追加证券/商品主数据。名称、代码、市场、类型等以 meta 保存。
@@ -337,5 +350,6 @@ final class LedgerDocument {
     entries.add(entry);
     // 保证文件以换行结尾；该空行也充当与下一条追加内容的分隔。
     entries.add(const RawEntry(['']));
+    _markChanged();
   }
 }

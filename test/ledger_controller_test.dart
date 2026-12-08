@@ -33,6 +33,40 @@ void main() {
       );
     });
 
+    test('排序缓存随文档变更失效', () {
+      final controller = LedgerController(
+        document: LedgerDocument.parse(
+          '2026-06-10 * "较早记录"\n'
+          '  Expenses:Food  10 CNY\n'
+          '  Assets:Cash  -10 CNY\n'
+          '2026-06-12 * "较晚记录"\n'
+          '  Expenses:Food  20 CNY\n'
+          '  Assets:Cash  -20 CNY\n',
+        ),
+      );
+      expect(controller.transactions.map((e) => e.txn.date), [
+        '2026-06-12',
+        '2026-06-10',
+      ]);
+
+      controller.doc.appendTransaction(
+        Transaction(
+          date: '2026-06-11',
+          narration: '新记录',
+          postings: [
+            Posting('Expenses:Food', Amount(Decimal.parse('5'), 'CNY')),
+            Posting('Assets:Cash', Amount(Decimal.parse('-5'), 'CNY')),
+          ],
+        ),
+      );
+
+      expect(controller.transactions.map((e) => e.txn.date), [
+        '2026-06-12',
+        '2026-06-11',
+        '2026-06-10',
+      ]);
+    });
+
     test('同一天的交易保持后录入的在前', () {
       final controller = LedgerController(
         document: LedgerDocument.parse(

@@ -2,6 +2,31 @@ import 'package:master_bean_core/master_bean_core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('revision', () {
+    test('写操作后自增，便于派生数据缓存失效', () {
+      final doc = LedgerDocument.parse('2026-01-01 open Assets:Cash\n');
+      final start = doc.revision;
+      doc.appendTransaction(
+        Transaction(
+          date: '2026-01-02',
+          narration: '午餐',
+          postings: [
+            Posting('Expenses:Food', Amount(Decimal.parse('10'), 'CNY')),
+            Posting('Assets:Cash', Amount(Decimal.parse('-10'), 'CNY')),
+          ],
+        ),
+      );
+      expect(doc.revision, greaterThan(start));
+
+      final afterAppend = doc.revision;
+      expect(doc.transactions.single.txn.narration, '午餐'); // 读操作不改变版本号
+      expect(doc.revision, afterAppend);
+
+      doc.deleteTransaction(doc.transactions.single);
+      expect(doc.revision, greaterThan(afterAppend));
+    });
+  });
+
   group('appendTransaction', () {
     test('自动平衡并追加到文件末尾', () {
       final doc = LedgerDocument.parse(
