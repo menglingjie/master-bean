@@ -693,29 +693,63 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                 2 => Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    FloatingActionButton.small(
-                      key: const Key('sell_investment'),
-                      heroTag: 'sell_investment',
-                      tooltip: '卖出证券',
-                      onPressed: () =>
-                          _openInvestmentEditor(InvestmentEditorAction.sell),
-                      child: const Icon(Icons.remove),
-                    ),
+                    if (compact)
+                      FloatingActionButton.small(
+                        key: const Key('sell_investment'),
+                        heroTag: 'sell_investment',
+                        tooltip: '卖出证券',
+                        onPressed: () =>
+                            _openInvestmentEditor(InvestmentEditorAction.sell),
+                        child: const Icon(Icons.remove),
+                      )
+                    else
+                      FloatingActionButton.extended(
+                        key: const Key('sell_investment'),
+                        heroTag: 'sell_investment',
+                        tooltip: '卖出证券',
+                        onPressed: () =>
+                            _openInvestmentEditor(InvestmentEditorAction.sell),
+                        extendedTextStyle: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                        ),
+                        icon: const Icon(Icons.remove),
+                        label: const Text('卖出'),
+                      ),
                     const SizedBox(width: AppSpacing.md),
-                    FloatingActionButton.small(
-                      key: const Key('dividend_investment'),
-                      heroTag: 'dividend_investment',
-                      tooltip: '记录分红',
-                      onPressed: () =>
-                          _openDividendEditor(DividendEditorAction.cash),
-                      child: const Icon(Icons.payments_outlined),
-                    ),
+                    if (compact)
+                      FloatingActionButton.small(
+                        key: const Key('dividend_investment'),
+                        heroTag: 'dividend_investment',
+                        tooltip: '记录分红',
+                        onPressed: () =>
+                            _openDividendEditor(DividendEditorAction.cash),
+                        child: const Icon(Icons.payments_outlined),
+                      )
+                    else
+                      FloatingActionButton.extended(
+                        key: const Key('dividend_investment'),
+                        heroTag: 'dividend_investment',
+                        tooltip: '记录分红',
+                        onPressed: () =>
+                            _openDividendEditor(DividendEditorAction.cash),
+                        extendedTextStyle: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                        ),
+                        icon: const Icon(Icons.payments_outlined),
+                        label: const Text('分红'),
+                      ),
                     const SizedBox(width: AppSpacing.md),
                     FloatingActionButton.extended(
                       key: const Key('buy_investment'),
                       heroTag: 'buy_investment',
                       onPressed: () =>
                           _openInvestmentEditor(InvestmentEditorAction.buy),
+                      extendedTextStyle: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0,
+                      ),
                       icon: const Icon(Icons.add),
                       label: const Text('买入'),
                     ),

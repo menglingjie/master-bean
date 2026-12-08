@@ -445,6 +445,80 @@ void main() {
     expect(find.text('5.00 CNY'), findsNothing);
   });
 
+  testWidgets('宽屏投资汇总金额右对齐且数字统一保留两位小数', (tester) async {
+    final controller = investmentController();
+    await tester.binding.setSurfaceSize(const Size(1200, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+
+    final primaryRight = tester
+        .getRect(find.byKey(const Key('investment_summary_primary')))
+        .right;
+    for (final label in ['总成本', '总市值', '浮动盈亏', '已实现盈亏', '分红收入', '投资费用']) {
+      final amountRight = tester
+          .getRect(find.byKey(Key('investment_summary_amount_$label')))
+          .right;
+      expect(amountRight, moreOrLessEquals(primaryRight, epsilon: 0.01));
+    }
+    expect(
+      find.text('SH-600519 · 100.00 股\n成本 1,500.00 · 现价 未更新'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('桌面端投资操作按钮使用清晰的常规尺寸与文字', (tester) async {
+    final controller = investmentController();
+    await tester.binding.setSurfaceSize(const Size(1200, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+
+    for (final entry in [
+      (const Key('sell_investment'), '卖出'),
+      (const Key('dividend_investment'), '分红'),
+      (const Key('buy_investment'), '买入'),
+    ]) {
+      final button = find.byKey(entry.$1);
+      expect(
+        find.descendant(of: button, matching: find.text(entry.$2)),
+        findsOneWidget,
+      );
+      expect(tester.getRect(button).height, greaterThan(48));
+    }
+  });
+
+  testWidgets('桌面端买入与分红页底部按钮和表单内容左右对齐', (tester) async {
+    final controller = investmentController();
+    await tester.binding.setSurfaceSize(const Size(1200, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+
+    Future<void> expectAligned(String bodyKey, String actionsKey) async {
+      final body = tester.getRect(find.byKey(Key(bodyKey)));
+      final actions = tester.getRect(find.byKey(Key(actionsKey)));
+      expect(body.height, greaterThan(0));
+      expect(actions.left, moreOrLessEquals(body.left + 16, epsilon: 0.01));
+      expect(actions.right, moreOrLessEquals(body.right - 16, epsilon: 0.01));
+    }
+
+    await tester.tap(find.byKey(const Key('buy_investment')));
+    await tester.pumpAndSettle();
+    await expectAligned('investment_editor_body', 'investment_editor_actions');
+    await tester.tap(find.byKey(const Key('investment_editor_cancel')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('dividend_investment')));
+    await tester.pumpAndSettle();
+    await expectAligned('dividend_editor_body', 'dividend_editor_actions');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('竖屏手机新增券商：名称与代码字段纵向堆叠，提示不被截断', (tester) async {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(360, 800));

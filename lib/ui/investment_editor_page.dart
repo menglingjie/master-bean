@@ -522,6 +522,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
+              key: const Key('investment_editor_body'),
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg,
                 AppSpacing.lg,
@@ -564,32 +565,41 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
-          padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
             color: AppTheme.colorsOf(context).card,
             border: Border(
               top: BorderSide(color: AppTheme.colorsOf(context).border),
             ),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  key: const Key('investment_editor_cancel'),
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Row(
+                  key: const Key('investment_editor_actions'),
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        key: const Key('investment_editor_cancel'),
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('取消'),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        key: const Key('investment_editor_submit'),
+                        onPressed: _submit,
+                        child: Text(_isBuy ? '确认买入' : '确认卖出'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                flex: 2,
-                child: FilledButton(
-                  key: const Key('investment_editor_submit'),
-                  onPressed: _submit,
-                  child: Text(_isBuy ? '确认买入' : '确认卖出'),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -996,7 +1006,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             const SizedBox(height: AppSpacing.xs),
             Text(
               '获得 ${_plannedUnits!.toPlainString()} $_selectedCommodity · '
-              '成本价 ${formatCurrencyValue(_decimal(_price)!, minScale: 2)} ${buy.currency}',
+              '成本价 ${formatCurrencyValue(_decimal(_price)!)} ${buy.currency}',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
             ),

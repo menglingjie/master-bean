@@ -13,30 +13,38 @@ extension DecimalDisplay on Decimal {
 /// 金额语义色角色。
 enum AmountTone { income, expense, neutral }
 
-/// 千分位格式化：35 → 35.00，-12000 → -12,000.00。
-String formatCurrencyValue(Decimal value, {int minScale = 2}) {
-  final plain = value.toPlainString(minScale: minScale);
+/// 数字展示格式化：统一四舍五入到 [scale] 位小数并添加千分位。
+///
+/// 35 → 35.00，-12000.12345 → -12,000.12。
+String formatDecimalValue(Decimal value, {int scale = 2}) {
+  final plain = value.round(scale).toPlainString(minScale: scale);
   final negative = plain.startsWith('-');
   final body = negative ? plain.substring(1) : plain;
   final dot = body.indexOf('.');
   final intPart = dot < 0 ? body : body.substring(0, dot);
   final rest = dot < 0 ? '' : body.substring(dot);
   final grouped = intPart.replaceAllMapped(
-      RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]},');
+    RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+    (m) => '${m[1]},',
+  );
   return '${negative ? '-' : ''}$grouped$rest';
 }
 
+/// 金额展示格式化，默认保留两位小数。
+String formatCurrencyValue(Decimal value, {int scale = 2}) =>
+    formatDecimalValue(value, scale: scale);
+
 /// 取各货币绝对值：配合语义色 + showSign 展示「正负方向由颜色/前缀表达」的
 /// 场景（结余/净资产），避免数字自身符号与 tone 前缀叠加成 `--`。
-Map<String, Decimal> absAmounts(Map<String, Decimal> values) =>
-    {for (final e in values.entries) e.key: e.value.abs};
+Map<String, Decimal> absAmounts(Map<String, Decimal> values) => {
+  for (final e in values.entries) e.key: e.value.abs,
+};
 
 /// 多货币汇总的展示文本（如 `1,280.00 CNY · 12.00 USD`）。
-String formatAmountsMap(Map<String, Decimal> amounts, {int minScale = 2}) {
+String formatAmountsMap(Map<String, Decimal> amounts, {int scale = 2}) {
   if (amounts.isEmpty) return '0.00';
   return amounts.entries
-      .map((e) =>
-          '${formatCurrencyValue(e.value, minScale: minScale)} ${e.key}')
+      .map((e) => '${formatCurrencyValue(e.value, scale: scale)} ${e.key}')
       .join(' · ');
 }
 
@@ -64,8 +72,8 @@ class AmountText extends StatelessWidget {
     this.showSign = false,
     this.size = 15,
     this.style,
-  })  : value = null,
-        currency = null;
+  }) : value = null,
+       currency = null;
 
   final Decimal? value;
   final Map<String, Decimal>? amounts;
@@ -99,8 +107,7 @@ class AmountText extends StatelessWidget {
     if (multi != null) {
       if (multi.isEmpty) return '0.00';
       return multi.entries
-          .map((e) =>
-              '${_prefix()}${formatCurrencyValue(e.value)} ${e.key}')
+          .map((e) => '${_prefix()}${formatCurrencyValue(e.value)} ${e.key}')
           .join(' · ');
     }
     return '${_prefix()}${formatCurrencyValue(value!)} $currency';

@@ -156,6 +156,7 @@ class _SummaryCard extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: AmountText.multi(
               primary,
+              key: const Key('investment_summary_primary'),
               style: AppText.amountLg(theme.colorScheme.onSurface),
             ),
           ),
@@ -195,13 +196,17 @@ class _SummaryCard extends StatelessWidget {
       child: Row(
         children: [
           Text(label, style: const TextStyle(fontSize: 13)),
-          const Spacer(),
-          Flexible(
-            child: AmountText.multi(
-              values,
-              tone: tone,
-              showSign: showSign,
-              style: AppText.amountSm(color),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: AmountText.multi(
+                values,
+                key: Key('investment_summary_amount_$label'),
+                tone: tone,
+                showSign: showSign,
+                style: AppText.amountSm(color),
+              ),
             ),
           ),
         ],
@@ -341,9 +346,9 @@ class _HoldingRow extends StatelessWidget {
                   style: theme.textTheme.titleSmall,
                 ),
                 Text(
-                  '${holding.commodity} · ${holding.units.toPlainString()} $unitLabel\n'
-                  '成本 ${holding.averageCost.toPlainString(minScale: 2)} · '
-                  '$priceLabel ${holding.price?.amount.number.toPlainString(minScale: 2) ?? '未更新'}',
+                  '${holding.commodity} · ${formatDecimalValue(holding.units)} $unitLabel\n'
+                  '成本 ${formatCurrencyValue(holding.averageCost)} · '
+                  '$priceLabel ${holding.price == null ? '未更新' : formatCurrencyValue(holding.price!.amount.number)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),

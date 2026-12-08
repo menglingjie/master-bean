@@ -244,6 +244,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
+              key: const Key('dividend_editor_body'),
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg,
                 AppSpacing.lg,
@@ -286,32 +287,41 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
-          padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
             color: AppTheme.colorsOf(context).card,
             border: Border(
               top: BorderSide(color: AppTheme.colorsOf(context).border),
             ),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  key: const Key('dividend_editor_cancel'),
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Row(
+                  key: const Key('dividend_editor_actions'),
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        key: const Key('dividend_editor_cancel'),
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('取消'),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        key: const Key('dividend_editor_submit'),
+                        onPressed: _submit,
+                        child: Text(_isCash ? '确认现金分红' : '确认红利再投'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                flex: 2,
-                child: FilledButton(
-                  key: const Key('dividend_editor_submit'),
-                  onPressed: _submit,
-                  child: Text(_isCash ? '确认现金分红' : '确认红利再投'),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
