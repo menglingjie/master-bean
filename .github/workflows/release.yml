@@ -79,7 +79,7 @@ jobs:
 
       - name: 打包 GUI（macOS）
         if: matrix.target == 'macos'
-        run: /usr/bin/ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/master_bean.app build/master_bean-macos-$(uname -m).zip
+        run: /usr/bin/ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/MasterBean.app build/master_bean-macos-$(uname -m).zip
 
       - uses: actions/upload-artifact@v4
         with:

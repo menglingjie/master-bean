@@ -33,7 +33,7 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
-  gtk_window_set_title(window, "master_bean");
+  gtk_window_set_title(window, "MasterBean");
 
   g_autofree gchar* executable_path =
       g_file_read_link("/proc/self/exe", nullptr);

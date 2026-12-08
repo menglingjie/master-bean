@@ -5,7 +5,7 @@
     <!-- usesCleartextTraffic：允许用户配置 http:// 的 OpenAI 兼容服务
          （如局域网 Ollama / LM Studio）。Android 9+ 默认禁止明文 HTTP。 -->
     <application
-        android:label="master_bean"
+        android:label="MasterBean"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
