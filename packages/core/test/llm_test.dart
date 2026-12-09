@@ -15,6 +15,51 @@ final accounts = [
 ];
 
 void main() {
+  group('LlmAmountMasker', () {
+    test('隐藏金额，保留日期和数量，并可在本地还原', () {
+      final masked = LlmAmountMasker.mask('2026-12-09 午饭 35 元，买了 2 杯咖啡');
+      expect(masked.hasMaskedAmounts, isTrue);
+      expect(masked.text, '2026-12-09 午饭 __MB_AMOUNT_1__ 元，买了 2 杯咖啡');
+      expect(masked.text, isNot(contains('35')));
+      expect(
+        masked.restore('{"amount":"__MB_AMOUNT_1__"}'),
+        '{"amount":"35"}',
+      );
+    });
+
+    test('支持小数、千分位、货币符号与负号', () {
+      final masked = LlmAmountMasker.mask('昨天打车12.5，工资 20,000 元，'
+          'iPhone17 花了¥ 4,999，退款 -35元');
+      expect(masked.text, isNot(contains('12.5')));
+      expect(masked.text, isNot(contains('20,000')));
+      expect(masked.text, isNot(contains('4,999')));
+      expect(masked.text, contains('iPhone17'));
+      expect(masked.text, contains('-__MB_AMOUNT_4__元'));
+      expect(
+        masked.restore('"__MB_AMOUNT_1__" "__MB_AMOUNT_2__" '
+            '"__MB_AMOUNT_3__" "-__MB_AMOUNT_4__"'),
+        '"12.5" "20000" "4999" "-35"',
+      );
+    });
+
+    test('日期、时间、数量和型号数字不脱敏', () {
+      final masked = LlmAmountMasker.mask(
+          '2026/12/9 12:30 买了 2 杯咖啡和 1.5kg 豆子，iPhone17 没花钱');
+      expect(masked.hasMaskedAmounts, isFalse);
+      expect(masked.text, '2026/12/9 12:30 买了 2 杯咖啡和 1.5kg 豆子，'
+          'iPhone17 没花钱');
+    });
+
+    test('无单位金额和半角逗号分隔金额也会脱敏', () {
+      final masked = LlmAmountMasker.mask('午饭35,打车20.');
+      expect(masked.text, '午饭__MB_AMOUNT_1__,打车__MB_AMOUNT_2__.');
+      expect(
+        masked.restore('"__MB_AMOUNT_1__" "__MB_AMOUNT_2__"'),
+        '"35" "20"',
+      );
+    });
+  });
+
   group('LlmClient.parseDraft', () {
     test('解析合法草稿', () {
       final txn = LlmClient.parseDraft(
@@ -103,7 +148,7 @@ void main() {
           {
             'message': {
               'content': '{"date":"2026-12-04","narration":"午饭","postings":['
-                  '{"account":"Expenses:Food","amount":"35"},'
+                  '{"account":"Expenses:Food","amount":"__MB_AMOUNT_1__"},'
                   '{"account":"Assets:Bank","amount":null}]}'
             }
           }
@@ -115,13 +160,41 @@ void main() {
           accounts: accounts, now: DateTime(2026, 12, 4));
       expect(txn.narration, '午饭');
       expect(txn.postings.first.account, 'Expenses:Food');
-      // 请求内容校验：模型名、账户列表、当前日期
+      expect(txn.postings.first.amount!.number.toPlainString(), '35');
+      // 请求内容校验：模型名、账户列表、当前日期，原始金额不发送
       expect(lastRequest!['model'], 'test-model');
       final system = lastRequest!['messages'][0]['content'] as String;
       expect(system, contains('Expenses:Food'));
       expect(system, contains('别名：餐饮'));
       expect(system, contains('2026-12-04'));
+      expect(system, contains('__MB_AMOUNT_N__'));
+      expect(lastRequest!['messages'][1]['content'],
+          '午饭 __MB_AMOUNT_1__ 元');
+      expect(lastRequest!['messages'][1]['content'] as String,
+          isNot(contains('35')));
+    });
+
+    test('显式关闭脱敏时发送原文', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': '{"date":"2026-12-04","narration":"午饭","postings":['
+                  '{"account":"Expenses:Food","amount":"35"},'
+                  '{"account":"Assets:Bank","amount":null}]}'
+            }
+          }
+        ]
+      });
+      final client = LlmClient(LlmConfig(
+          baseUrl: baseUrl,
+          apiKey: '',
+          model: 'm',
+          maskAmounts: false));
+      await client.parseEntry('午饭 35 元', accounts: accounts);
       expect(lastRequest!['messages'][1]['content'], '午饭 35 元');
+      final system = lastRequest!['messages'][0]['content'] as String;
+      expect(system, isNot(contains('__MB_AMOUNT_N__')));
     });
 
     test('默认扣款账户注入 prompt', () async {
@@ -130,7 +203,7 @@ void main() {
           {
             'message': {
               'content': '{"date":"2026-12-04","narration":"午饭","postings":['
-                  '{"account":"Expenses:Food","amount":"35"},'
+                  '{"account":"Expenses:Food","amount":"__MB_AMOUNT_1__"},'
                   '{"account":"Assets:Cash","amount":null}]}'
             }
           }
@@ -164,7 +237,7 @@ void main() {
           {
             'message': {
               'content': '{"date":"2026-12-04","narration":"午饭","postings":['
-                  '{"account":"Expenses:Food","amount":"35"},'
+                  '{"account":"Expenses:Food","amount":"__MB_AMOUNT_1__"},'
                   '{"account":"Assets:Bank","amount":null}]}'
             }
           }
@@ -186,7 +259,8 @@ void main() {
       expect(text, contains('llm.request'));
       expect(text, contains('llm.response'));
       expect(text, contains('llm.draft'));
-      expect(text, contains('午饭 35 元'));
+      expect(text, contains('午饭 __MB_AMOUNT_1__ 元'));
+      expect(text, isNot(contains('午饭 35 元')));
       expect(text, contains('Expenses:Food'));
       expect(text, isNot(contains('super-secret')));
     });
@@ -202,6 +276,7 @@ void main() {
         apiKey: 'sk-test',
         model: 'gpt-x',
         defaultPaymentAccount: 'Assets:Cash',
+        maskAmounts: false,
       ).save(path: path);
       final loaded = LlmConfig.load(path: path);
       expect(loaded, isNotNull);
@@ -209,6 +284,17 @@ void main() {
       expect(loaded.apiKey, 'sk-test');
       expect(loaded.model, 'gpt-x');
       expect(loaded.defaultPaymentAccount, 'Assets:Cash');
+      expect(loaded.maskAmounts, isFalse);
+    });
+
+    test('金额脱敏默认开启，旧配置缺省时也开启', () {
+      const config = LlmConfig(baseUrl: 'https://x/v1', apiKey: '', model: 'm');
+      expect(config.maskAmounts, isTrue);
+      final loaded = LlmConfig.fromJson(const {
+        'baseUrl': 'https://x/v1',
+        'model': 'm',
+      });
+      expect(loaded.maskAmounts, isTrue);
     });
 
     test('无配置返回 null', () {

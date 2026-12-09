@@ -36,6 +36,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final _apiKey = TextEditingController();
   final _model = TextEditingController();
   String? _defaultPayment;
+  bool _maskAmounts = true;
   bool _loggingEnabled = false;
   String? _logDirectory;
   bool _autoSave = true;
@@ -48,6 +49,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _apiKey.text = config?.apiKey ?? '';
     _model.text = config?.model ?? '';
     _defaultPayment = config?.defaultPaymentAccount;
+    _maskAmounts = config?.maskAmounts ?? true;
 
     final logConfig = LogConfig.load();
     _loggingEnabled = logConfig.enabled;
@@ -70,6 +72,7 @@ class _SettingsPageState extends State<SettingsPage> {
       apiKey: _apiKey.text.trim(),
       model: _model.text.trim(),
       defaultPaymentAccount: _defaultPayment,
+      maskAmounts: _maskAmounts,
     ).save();
 
     final logConfig =
@@ -273,6 +276,32 @@ class _SettingsPageState extends State<SettingsPage> {
                   labelText: '模型名',
                   hintText: '如 gpt-4o-mini / deepseek-chat / qwen2.5',
                 ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('发送前隐藏金额',
+                            style: theme.textTheme.titleSmall),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          '默认开启；用占位符替代价格，LLM 返回后在本机还原。'
+                          '日期、数量及型号中的数字会尽量保留。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppTheme.colorsOf(context).muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('llm_mask_amounts'),
+                    value: _maskAmounts,
+                    onChanged: (v) => setState(() => _maskAmounts = v),
+                  ),
+                ],
               ),
             ],
           ),

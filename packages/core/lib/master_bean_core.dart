@@ -13,6 +13,7 @@ export 'src/formatter.dart';
 export 'src/investment.dart';
 export 'src/investment_config.dart';
 export 'src/llm.dart';
+export 'src/llm_amount_mask.dart';
 export 'src/logging.dart';
 export 'src/price.dart';
 export 'src/report.dart';

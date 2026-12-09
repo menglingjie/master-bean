@@ -5,6 +5,7 @@ import 'dart:io';
 import 'amount.dart';
 import 'decimal.dart';
 import 'entries.dart';
+import 'llm_amount_mask.dart';
 import 'logging.dart';
 import 'transaction.dart';
 
@@ -18,11 +19,15 @@ class LlmConfig {
   /// 默认扣款账户（open 账户名）：一句话未指明付款账户时使用。
   final String? defaultPaymentAccount;
 
+  /// 发送给 LLM 前是否隐藏输入中的金额（默认开启）。
+  final bool maskAmounts;
+
   const LlmConfig({
     required this.baseUrl,
     required this.apiKey,
     required this.model,
     this.defaultPaymentAccount,
+    this.maskAmounts = true,
   });
 
   bool get isConfigured => baseUrl.isNotEmpty && model.isNotEmpty;
@@ -35,6 +40,7 @@ class LlmConfig {
             (json['defaultPaymentAccount'] as String? ?? '').trim().isEmpty
                 ? null
                 : (json['defaultPaymentAccount'] as String).trim(),
+        maskAmounts: json['maskAmounts'] as bool? ?? true,
       );
 
   Map<String, dynamic> toJson() => {
@@ -43,6 +49,7 @@ class LlmConfig {
         'model': model,
         if (defaultPaymentAccount != null)
           'defaultPaymentAccount': defaultPaymentAccount,
+        'maskAmounts': maskAmounts,
       };
 
   /// 移动端（Android/iOS）由 GUI 用 path_provider 设置覆盖路径。
@@ -82,6 +89,7 @@ class LlmConfig {
           ? env['MBEAN_LLM_MODEL']!.trim()
           : config.model,
       defaultPaymentAccount: config.defaultPaymentAccount,
+      maskAmounts: config.maskAmounts,
     );
     return merged.isConfigured ? merged : null;
   }
@@ -111,24 +119,29 @@ class LlmClient {
     DateTime? now,
   }) async {
     final today = _fmtDate(now ?? DateTime.now());
+    final masked = config.maskAmounts
+        ? LlmAmountMasker.mask(input)
+        : LlmMaskedInput.raw(input);
     final system = _systemPrompt(today, accounts, currency,
-        defaultPaymentAccount: config.defaultPaymentAccount);
+        defaultPaymentAccount: config.defaultPaymentAccount,
+        hasMaskedAmounts: masked.hasMaskedAmounts);
     final body = jsonEncode({
       'model': config.model,
       'temperature': 0,
       'messages': [
         {'role': 'system', 'content': system},
-        {'role': 'user', 'content': input},
+        {'role': 'user', 'content': masked.text},
       ],
     });
 
-    // 只记录请求内容与提示词，不记录 apiKey。
+    // 只记录脱敏后的请求内容与提示词，不记录 apiKey 和原始金额。
     logger.info('llm.request', {
       'baseUrl': config.baseUrl,
       'model': config.model,
       'currency': currency,
       'today': today,
-      'input': input,
+      'input': masked.text,
+      'amountsMasked': masked.hasMaskedAmounts,
       'systemPrompt': system,
     });
 
@@ -157,7 +170,7 @@ class LlmClient {
       }
       final decoded = jsonDecode(text) as Map<String, dynamic>;
       final content = decoded['choices'][0]['message']['content'] as String;
-      final txn = parseDraft(content,
+      final txn = parseDraft(masked.restore(content),
           accounts: accounts, currency: currency, today: today);
       logger.info('llm.draft', _draftLog(txn));
       return txn;
@@ -242,7 +255,7 @@ class LlmClient {
 
   static String _systemPrompt(
       String today, List<OpenEntry> accounts, String currency,
-      {String? defaultPaymentAccount}) {
+      {String? defaultPaymentAccount, required bool hasMaskedAmounts}) {
     final accountLines = [
       for (final a in accounts)
         '- ${a.account}${a.name == null ? '' : '（别名：${a.name}）'}'
@@ -250,6 +263,10 @@ class LlmClient {
     final paymentRule = defaultPaymentAccount != null
         ? '用户未指明付款账户时，一律使用默认扣款账户：$defaultPaymentAccount。'
         : '用户未指明付款账户时优先使用银行卡，其次现金。';
+    final maskRule = hasMaskedAmounts
+        ? '\n9. 输入中的 __MB_AMOUNT_N__ 是金额占位符。posting 金额来自该金额时，'
+            '必须原样输出占位符（可前置负号），不要猜测、计算、改写或编造占位符。'
+        : '';
     return '''
 你是复式记账（beancount）助手，根据用户的中文输入生成一笔交易。
 当前日期：$today。默认货币：$currency。
@@ -266,7 +283,7 @@ ${accountLines.join('\n')}
 6. 用户未指明日期时使用当前日期。$paymentRule
    用户在文本中明确提到的付款账户（如"用现金""刷招行信用卡"）优先于默认扣款账户。
 7. 费用/收入账户由你根据语义选择最匹配的；同类有多个候选时选最通用（层级最浅）的，不要编造账户。
-8. narration 用简洁中文摘要；payee 无法确定时为 null。
+8. narration 用简洁中文摘要；payee 无法确定时为 null。$maskRule
 ''';
   }
 }

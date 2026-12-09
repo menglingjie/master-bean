@@ -689,6 +689,38 @@ void main() {
     expect(logConfigFile.readAsStringSync(), contains('"enabled": true'));
   });
 
+  testWidgets('设置页可关闭金额脱敏并持久化', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('master_bean_mask_ui');
+    final oldLlmPath = LlmConfig.configPathOverride;
+    final path = '${tmp.path}/config.json';
+    LlmConfig.configPathOverride = path;
+    const LlmConfig(
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'secret',
+      model: 'test-model',
+    ).save(path: path);
+    addTearDown(() {
+      LlmConfig.configPathOverride = oldLlmPath;
+      tmp.deleteSync(recursive: true);
+    });
+
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+
+    final maskSwitch = find.byKey(const Key('llm_mask_amounts'));
+    await ensureVisible(tester, maskSwitch);
+    expect(tester.widget<Switch>(maskSwitch).value, isTrue);
+    await tester.tap(maskSwitch);
+    await tester.pumpAndSettle();
+    await ensureVisible(tester, find.byKey(const Key('llm_settings_save')));
+    await tester.tap(find.byKey(const Key('llm_settings_save')));
+    await tester.pumpAndSettle();
+
+    expect(LlmConfig.load(path: path)!.maskAmounts, isFalse);
+  });
+
   /// 面板默认收起 + 时间筛选默认当前自然月。
   testWidgets('交易页：概览/搜索/时间筛选默认收起，默认当前月', (tester) async {
     final now = DateTime.now();
