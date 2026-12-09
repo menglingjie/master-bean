@@ -5,6 +5,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'android_ledger_file.dart';
+import 'app_update.dart';
 import 'ledger_controller.dart';
 import 'ledger_session.dart';
 import 'ui/ledger_home_page.dart';
@@ -36,7 +37,11 @@ Future<void> main() async {
 
   final messengerKey = GlobalKey<ScaffoldMessengerState>();
   runApp(
-    MasterBeanApp(controller: controller, scaffoldMessengerKey: messengerKey),
+    MasterBeanApp(
+      controller: controller,
+      scaffoldMessengerKey: messengerKey,
+      updateChecker: AppUpdateChecker(),
+    ),
   );
   if (restoreError != null) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -62,11 +67,15 @@ class MasterBeanApp extends StatelessWidget {
   /// 启动恢复失败时用于显示提示。
   final GlobalKey<ScaffoldMessengerState>? scaffoldMessengerKey;
 
+  /// 启动后自动检查更新；测试中传 null 可避免网络请求。
+  final AppUpdateChecker? updateChecker;
+
   const MasterBeanApp({
     super.key,
     required this.controller,
     this.llmParser,
     this.scaffoldMessengerKey,
+    this.updateChecker,
   });
 
   @override
@@ -78,7 +87,11 @@ class MasterBeanApp extends StatelessWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: ThemeMode.system,
-      home: LedgerHomePage(controller: controller, llmParser: llmParser),
+      home: LedgerHomePage(
+        controller: controller,
+        llmParser: llmParser,
+        updateChecker: updateChecker,
+      ),
     );
   }
 }

@@ -62,6 +62,10 @@ GUI 设置页（右上角齿轮 → 诊断日志）可直接开关，保存后�
 
 应用会记录上次打开或编辑的账本，再次启动时自动恢复，无需重新选择文件。桌面端记录账本文件路径；Android 记录系统授予的 SAF 文档授权，并重新读取原账本。若文件已被删除、移动或授权失效，应用仍会正常启动并显示错误提示。
 
+## 新版本自动检测
+
+GUI 每次启动后会异步检查 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 的最新正式版；发现更高版本时，弹窗展示当前/最新版本与发布说明，可选择打开对应下载页。应用不会自动下载或安装更新，也不会上传账本或配置。离线、请求超时或 API 限流时静默跳过，不影响启动和记账，下次启动会重试。
+
 ## 下载
 
 从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.6.1**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。

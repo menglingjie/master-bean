@@ -4,8 +4,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../android_ledger_file.dart';
+import '../app_update.dart';
 import '../ledger_controller.dart';
 import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
@@ -19,6 +21,7 @@ import 'settings_page.dart';
 import 'theme.dart';
 import 'transaction_editor_page.dart';
 import 'transactions_page.dart';
+import 'update_available_dialog.dart';
 import 'update_prices_dialog.dart';
 
 const _ledgerFileExtensions = ['bean', 'beancount', 'txt'];
@@ -31,8 +34,14 @@ bool isSupportedLedgerFileName(String name) {
 class LedgerHomePage extends StatefulWidget {
   final LedgerController controller;
   final Future<Transaction> Function(String input)? llmParser;
+  final AppUpdateChecker? updateChecker;
 
-  const LedgerHomePage({super.key, required this.controller, this.llmParser});
+  const LedgerHomePage({
+    super.key,
+    required this.controller,
+    this.llmParser,
+    this.updateChecker,
+  });
 
   @override
   State<LedgerHomePage> createState() => _LedgerHomePageState();
@@ -56,6 +65,43 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     // 自动保存写回：Android SAF 文档没有本地路径，需经平台通道异步写入；
     // 其他平台 saveExternal 保持 null（本地路径由控制器同步写盘）。
     controller.saveExternal = _writeBackAndroidDocument;
+    if (widget.updateChecker != null) {
+      // 首帧后异步检查，网络状况不会拖延应用启动或账本恢复。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkForUpdate();
+      });
+    }
+  }
+
+  Future<void> _checkForUpdate() async {
+    final UpdateCheckResult? result;
+    try {
+      result = await widget.updateChecker!.check();
+    } on Object catch (e, st) {
+      // 离线、API 限流或响应异常时静默降级，下次启动再试。
+      AppLogger.instance.error('update.check_failed', e, stackTrace: st);
+      return;
+    }
+    if (result == null || !mounted) return;
+
+    final release = await showUpdateAvailableDialog(context, result: result);
+    if (release == null || !mounted) return;
+    await _openRelease(release);
+  }
+
+  Future<void> _openRelease(AppRelease release) async {
+    try {
+      final opened = await launchUrl(
+        release.url,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        _showError('无法打开下载页面', '系统未找到可用浏览器');
+      }
+    } on Object catch (e, st) {
+      AppLogger.instance.error('update.open_failed', e, stackTrace: st);
+      if (mounted) _showError('无法打开下载页面', e);
+    }
   }
 
   /// 写回当前打开的 SAF 原文档；无 SAF 目标时返回 false（保持未保存标记）。
