@@ -488,6 +488,35 @@ void main() {
     expect(find.text('已关闭'), findsOneWidget);
   });
 
+  testWidgets('已关闭账户可重新开启', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('close_account_Assets:Cash')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('close_account_confirm')));
+    await tester.pumpAndSettle();
+    expect(controller.activeAccounts.length, 9);
+
+    // 已关闭账户排在列表末尾
+    await tester.fling(find.byType(ListView), const Offset(0, -2000), 2000);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reopen_account_Assets:Cash')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reopen_account_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(controller.activeAccounts.length, 10);
+    expect(
+      controller.activeAccounts.map((a) => a.account),
+      contains('Assets:Cash'),
+    );
+    expect(controller.doc.toText(), isNot(contains('close Assets:Cash')));
+    expect(find.text('已关闭'), findsNothing);
+  });
+
   testWidgets('编辑账户：修改账户名级联更新历史交易', (tester) async {
     final controller = LedgerController(
       document: LedgerDocument.parse(

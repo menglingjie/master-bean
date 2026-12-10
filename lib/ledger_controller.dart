@@ -465,6 +465,14 @@ class LedgerController extends ChangeNotifier {
     _notifyChanged();
   }
 
+  /// 重新开启账户：移除 close 指令，恢复为可记账账户。
+  void reopenAccount(OpenEntry entry) {
+    doc.reopenAccount(account: entry.account);
+    logger.info('account.reopen', {'account': entry.account});
+    dirty = true;
+    _notifyChanged();
+  }
+
   /// 收支汇总（展示层聚合，纯读取不改状态）：
   /// 支出 = Expenses:* 各 posting 绝对值之和；收入 = Income:* 绝对值之和；
   /// 结余 = 收入 - 支出。均按货币分列，[month] 为 YYYY-MM（null=全部）。

@@ -192,6 +192,20 @@ final class LedgerDocument {
     _append(CloseEntry(['$date close $account'], date: date, account: account));
   }
 
+  /// 重新开启已关闭账户：删除该账户的 close 指令。
+  /// beancount 不允许账户关闭后再次 open，重新开启即移除 close；
+  /// 账户未 open 或未关闭时抛异常。
+  void reopenAccount({required String account}) {
+    if (!openDirectives.any((e) => e.account == account)) {
+      throw StateError('账户未 open: $account');
+    }
+    if (!entries.any((e) => e is CloseEntry && e.account == account)) {
+      throw StateError('账户未关闭: $account');
+    }
+    entries.removeWhere((e) => e is CloseEntry && e.account == account);
+    _markChanged();
+  }
+
   /// 编辑账户：开户日期/货币/别名，以及账户名（级联更新所有历史引用）。
   /// 参数为 null 表示该项不变；[name] 传空字符串表示删除别名。
   void editAccount(

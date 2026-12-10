@@ -250,6 +250,31 @@ void main() {
       );
     });
 
+    test('reopenAccount 移除 close 指令并保留交易', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Bank CNY\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank  -35.00 CNY\n',
+      );
+      doc.appendClose(date: '2026-12-05', account: 'Assets:Bank');
+      expect(doc.entries.whereType<CloseEntry>(), hasLength(1));
+
+      doc.reopenAccount(account: 'Assets:Bank');
+      expect(doc.entries.whereType<CloseEntry>(), isEmpty);
+      expect(doc.toText(), isNot(contains('close Assets:Bank')));
+      expect(doc.transactions, hasLength(1));
+
+      // 重新开启后可再次关闭并重新开启
+      doc.appendClose(date: '2026-12-06', account: 'Assets:Bank');
+      doc.reopenAccount(account: 'Assets:Bank');
+      expect(doc.entries.whereType<CloseEntry>(), isEmpty);
+
+      // 未关闭或未开户时抛错
+      expect(() => doc.reopenAccount(account: 'Assets:Bank'), throwsStateError);
+      expect(() => doc.reopenAccount(account: 'Assets:None'), throwsStateError);
+    });
+
     test('editAccount 修改日期货币别名与账户名级联', () {
       final doc = LedgerDocument.parse(
         '2026-01-01 open Assets:Bank CNY\n'

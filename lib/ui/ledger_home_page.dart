@@ -437,6 +437,36 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  Future<void> _reopenAccount(OpenEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('重新开启账户'),
+        content: Text(
+          '确定重新开启「${entry.name ?? entry.account}」吗？'
+          '重新开启后可继续记账，历史交易保留。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('reopen_account_confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('重新开启'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      controller.reopenAccount(entry);
+    } on Object catch (e) {
+      _showError('重新开启账户失败', e);
+    }
+  }
+
   Future<void> _open() async {
     try {
       // Android 必须保留 SAF 的 content:// 目标；file_picker 返回的是缓存副本，
@@ -828,6 +858,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         onAdd: _addAccount,
         onEdit: _editAccount,
         onClose: _closeAccount,
+        onReopen: _reopenAccount,
         onOpenInvestments: (broker) => setState(() => _tab = 2),
       ),
       2 => InvestmentsPage(

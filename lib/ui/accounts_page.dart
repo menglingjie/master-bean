@@ -14,6 +14,7 @@ class AccountsPage extends StatelessWidget {
   final VoidCallback onAdd;
   final void Function(OpenEntry) onEdit;
   final void Function(OpenEntry) onClose;
+  final void Function(OpenEntry) onReopen;
   final void Function(String broker) onOpenInvestments;
 
   const AccountsPage({
@@ -22,6 +23,7 @@ class AccountsPage extends StatelessWidget {
     required this.onAdd,
     required this.onEdit,
     required this.onClose,
+    required this.onReopen,
     required this.onOpenInvestments,
   });
 
@@ -136,6 +138,7 @@ class AccountsPage extends StatelessWidget {
           closed: item.closed,
           onEdit: () => onEdit(a),
           onClose: () => onClose(a),
+          onReopen: () => onReopen(a),
         );
       },
     );
@@ -178,6 +181,7 @@ class _AccountRow extends StatelessWidget {
   final bool closed;
   final VoidCallback onEdit;
   final VoidCallback onClose;
+  final VoidCallback onReopen;
 
   const _AccountRow({
     required this.entry,
@@ -186,6 +190,7 @@ class _AccountRow extends StatelessWidget {
     required this.closed,
     required this.onEdit,
     required this.onClose,
+    required this.onReopen,
   });
 
   @override
@@ -261,7 +266,14 @@ class _AccountRow extends StatelessWidget {
             tooltip: '编辑账户',
             onPressed: onEdit,
           ),
-          if (!closed)
+          if (closed)
+            IconButton(
+              key: Key('reopen_account_${entry.account}'),
+              icon: const Icon(Icons.lock_open_outlined, size: 18),
+              tooltip: '重新开启',
+              onPressed: onReopen,
+            )
+          else
             IconButton(
               key: Key('close_account_${entry.account}'),
               icon: const Icon(Icons.lock_outline, size: 18),
