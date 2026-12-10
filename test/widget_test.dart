@@ -718,6 +718,58 @@ void main() {
     expect(logConfigFile.readAsStringSync(), contains('"enabled": true'));
   });
 
+  testWidgets('设置页可打开日志查看器，查看并删除日志文件', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('master_bean_log_view');
+    final oldLogDir = LogConfig.directoryOverride;
+    final logDir = '${tmp.path}/logs';
+    LogConfig.directoryOverride = logDir;
+    addTearDown(() {
+      LogConfig.directoryOverride = oldLogDir;
+      tmp.deleteSync(recursive: true);
+    });
+
+    // 预置两个日志文件（每天一个，JSON 行）。
+    Directory(logDir).createSync(recursive: true);
+    File('$logDir/mbean-2026-12-09.log').writeAsStringSync(
+      '{"time":"2026-12-09T10:00:00","level":"info",'
+      '"category":"ledger.open","data":{"path":"a.bean"}}\n',
+    );
+    File('$logDir/mbean-2026-12-10.log').writeAsStringSync(
+      '{"time":"2026-12-10T11:30:00","level":"error",'
+      '"category":"llm.error","error":"boom"}\n',
+    );
+
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+
+    await ensureVisible(tester, find.byKey(const Key('open_log_viewer')));
+    await tester.tap(find.byKey(const Key('open_log_viewer')));
+    await tester.pumpAndSettle();
+
+    // 列表含两个日志文件。
+    expect(find.text('mbean-2026-12-10.log'), findsOneWidget);
+    expect(find.text('mbean-2026-12-09.log'), findsOneWidget);
+
+    // 打开 12-10，按行解析展示类别、级别、时间与数据。
+    await tester.tap(find.byKey(const Key('log_file_mbean-2026-12-10.log')));
+    await tester.pumpAndSettle();
+    expect(find.text('llm.error'), findsOneWidget);
+    expect(find.text('ERROR'), findsOneWidget);
+    expect(find.text('11:30:00'), findsOneWidget);
+    expect(find.byType(SelectableText), findsWidgets);
+
+    // 删除该文件（详情页确认对话框），返回后列表只剩一个。
+    await tester.tap(find.byKey(const Key('log_file_delete_detail')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '删除'));
+    await tester.pumpAndSettle();
+    expect(File('$logDir/mbean-2026-12-10.log').existsSync(), isFalse);
+    expect(find.text('mbean-2026-12-10.log'), findsNothing);
+    expect(find.text('mbean-2026-12-09.log'), findsOneWidget);
+  });
+
   testWidgets('设置页可关闭金额脱敏并持久化', (tester) async {
     final tmp = Directory.systemTemp.createTempSync('master_bean_mask_ui');
     final oldLlmPath = LlmConfig.configPathOverride;

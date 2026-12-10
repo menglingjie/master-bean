@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import 'log_viewer_page.dart';
 import 'theme.dart';
 import 'widgets/section_card.dart';
 
@@ -375,6 +376,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 '启用后按天写入 mbean-YYYY-MM-DD.log；不会记录 API Key。',
                 style: theme.textTheme.bodySmall
                     ?.copyWith(color: AppTheme.colorsOf(context).muted),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('open_log_viewer'),
+                  onPressed: () => showLogViewer(context),
+                  icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                  label: const Text('查看日志'),
+                ),
               ),
             ],
           ),
