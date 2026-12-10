@@ -187,9 +187,13 @@ class _BalanceSheet extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.md),
         _Section(title: '资产', lines: assetLines, total: assets, names: names),
-        if (investmentReport.holdings.isNotEmpty)
+        if (investmentReport.holdings.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
           _InvestmentBalanceSection(controller: controller),
+        ],
+        const SizedBox(height: AppSpacing.md),
         _Section(
           title: '负债',
           lines: report.linesUnder('Liabilities'),
@@ -406,6 +410,7 @@ class _IncomeStatement extends StatelessWidget {
                       bars: true,
                       barTone: AmountTone.expense,
                     ),
+                    const SizedBox(height: AppSpacing.md),
                     _Section(
                       title: '收入',
                       lines: incomeLines,
@@ -648,6 +653,7 @@ class _TrialBalance extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.md),
         SectionCard(
           child: Column(
             mainAxisSize: MainAxisSize.min,
