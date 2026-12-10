@@ -6,7 +6,7 @@ import 'theme.dart';
 import 'widgets/section_card.dart';
 
 /// 打开设置页（UI-2026-12-06 §6.6）：紧凑屏全屏页，中/大屏对话框。
-/// 保存成功返回 true（调用方弹 SnackBar 提示）。
+/// 保存成功返回 true；保存提示由页面自身弹出，任何入口打开都能看到。
 Future<bool?> showSettings(
   BuildContext context, {
   required List<OpenEntry> accounts,
@@ -68,25 +68,65 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _save() {
-    LlmConfig(
-      baseUrl: _baseUrl.text.trim(),
-      apiKey: _apiKey.text.trim(),
-      model: _model.text.trim(),
-      defaultPaymentAccount: _defaultPayment,
-      maskAmounts: _maskAmounts,
-    ).save();
+    try {
+      LlmConfig(
+        baseUrl: _baseUrl.text.trim(),
+        apiKey: _apiKey.text.trim(),
+        model: _model.text.trim(),
+        defaultPaymentAccount: _defaultPayment,
+        maskAmounts: _maskAmounts,
+      ).save();
 
-    final logConfig =
-        LogConfig(enabled: _loggingEnabled, directory: _logDirectory);
-    logConfig.save();
-    // 立即生效，无需重启。
-    AppLogger.instance.configure(
-      enabled: logConfig.enabled,
-      directory: logConfig.directory,
-    );
+      final logConfig =
+          LogConfig(enabled: _loggingEnabled, directory: _logDirectory);
+      logConfig.save();
+      // 立即生效，无需重启。
+      AppLogger.instance.configure(
+        enabled: logConfig.enabled,
+        directory: logConfig.directory,
+      );
 
-    AutoSaveConfig(enabled: _autoSave).save();
+      AutoSaveConfig(enabled: _autoSave).save();
+    } on Object catch (e) {
+      // 某个配置写盘失败时也不能让页面卡死：提示错误后照常关闭设置页。
+      // 图标用 onInverseSurface，深色主题下 SnackBar 背景偏亮也能看清。
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                Icon(Icons.error_outline,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onInverseSurface),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(child: Text('保存失败：$e')),
+              ],
+            ),
+          ),
+        );
+      AppLogger.instance.error('settings.save_failed', e);
+      Navigator.pop(context, true);
+      return;
+    }
 
+    // 保存成功提示：用根 ScaffoldMessenger 弹出，关闭设置页后仍停留在
+    // 当前页面，无论从主页还是一句话记账入口打开设置都能看到反馈。
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.check_circle,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.onInverseSurface),
+              const SizedBox(width: AppSpacing.sm),
+              const Text('设置已保存'),
+            ],
+          ),
+        ),
+      );
     Navigator.pop(context, true);
   }
 

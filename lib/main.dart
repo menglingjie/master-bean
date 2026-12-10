@@ -21,6 +21,7 @@ Future<void> main() async {
     LogConfig.directoryOverride = '${dir.path}/logs';
     LastLedgerStore.pathOverride = '${dir.path}/last_ledger.json';
     InvestmentConfig.configPathOverride = '${dir.path}/investment.json';
+    AutoSaveConfig.configPathOverride = '${dir.path}/save.json';
   }
   AppLogger.instance.configureFromConfig();
   // 自动保存默认开启，开关持久化在 save.json（设置页可改）。

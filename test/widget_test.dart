@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean/ledger_controller.dart';
 import 'package:master_bean/main.dart';
 import 'package:master_bean/ui/ledger_home_page.dart';
+import 'package:master_bean/ui/settings_page.dart';
 import 'package:master_bean/ui/widgets/section_card.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
@@ -815,6 +816,85 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(LlmConfig.load(path: path)!.maskAmounts, isFalse);
+  });
+
+  testWidgets('设置页保存后弹出「设置已保存」提示并关闭页面（紧凑屏）', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('master_bean_save_toast');
+    final oldLlmPath = LlmConfig.configPathOverride;
+    final oldLogPath = LogConfig.configPathOverride;
+    final oldLogDir = LogConfig.directoryOverride;
+    final oldSavePath = AutoSaveConfig.configPathOverride;
+    LlmConfig.configPathOverride = '${tmp.path}/config.json';
+    LogConfig.configPathOverride = '${tmp.path}/logging.json';
+    LogConfig.directoryOverride = '${tmp.path}/logs';
+    AutoSaveConfig.configPathOverride = '${tmp.path}/save.json';
+    AppLogger.instance.configure(enabled: false);
+    addTearDown(() {
+      LlmConfig.configPathOverride = oldLlmPath;
+      LogConfig.configPathOverride = oldLogPath;
+      LogConfig.directoryOverride = oldLogDir;
+      AutoSaveConfig.configPathOverride = oldSavePath;
+      AppLogger.instance.configure(enabled: false);
+      tmp.deleteSync(recursive: true);
+    });
+
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('llm_settings_save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SettingsPage), findsNothing);
+    final toast = find.text('设置已保存');
+    expect(toast, findsOneWidget);
+    final rect = tester.getRect(toast);
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(800));
+  });
+
+  testWidgets('配置写盘失败也关闭设置页并提示错误，不卡死（Android 无 HOME 场景）', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('master_bean_save_err');
+    final oldLlmPath = LlmConfig.configPathOverride;
+    final oldLogPath = LogConfig.configPathOverride;
+    final oldLogDir = LogConfig.directoryOverride;
+    final oldSavePath = AutoSaveConfig.configPathOverride;
+    LlmConfig.configPathOverride = '${tmp.path}/config.json';
+    LogConfig.configPathOverride = '${tmp.path}/logging.json';
+    LogConfig.directoryOverride = '${tmp.path}/logs';
+    // 把 AutoSaveConfig 指向一个「目录」，createSync/writeAsStringSync 会抛异常，
+    // 模拟 Android 没有 HOME 时默认路径不可写。
+    Directory('${tmp.path}/save.json').createSync();
+    AutoSaveConfig.configPathOverride = '${tmp.path}/save.json';
+    AppLogger.instance.configure(enabled: false);
+    addTearDown(() {
+      LlmConfig.configPathOverride = oldLlmPath;
+      LogConfig.configPathOverride = oldLogPath;
+      LogConfig.directoryOverride = oldLogDir;
+      AutoSaveConfig.configPathOverride = oldSavePath;
+      AppLogger.instance.configure(enabled: false);
+      tmp.deleteSync(recursive: true);
+    });
+
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('llm_settings_save')));
+    await tester.pumpAndSettle();
+
+    // 关键：页面必须关闭（不再卡死），且给出错误反馈。
+    expect(find.byType(SettingsPage), findsNothing);
+    expect(find.textContaining('保存失败'), findsOneWidget);
+    expect(find.text('设置已保存'), findsNothing);
   });
 
   /// 面板默认收起 + 时间筛选默认当前自然月。
