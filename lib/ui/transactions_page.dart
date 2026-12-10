@@ -155,19 +155,25 @@ List<TransactionEntry> filterTransactions(
   // 无筛选时直接用已缓存的全量排序结果。
   if (month == null && query.isEmpty) return controller.transactions;
 
+  final accountNames = {for (final a in controller.accounts) a.account: a.name};
   final needle = query.toLowerCase();
   // 先按月份/关键词过滤，再只对命中结果排序。
   return controller.transactionsWhere((e) {
     final t = e.txn;
     if (month != null && !t.date.startsWith(month)) return false;
     if (needle.isNotEmpty) {
+      final accountAliases = t.postings
+          .map((p) => accountNames[p.account] ?? '')
+          .join(' ');
       final securityNames = t.postings
           .map((p) => p.amount?.currency)
           .whereType<String>()
           .map((c) => controller.securityByCommodity[c]?.name ?? '')
           .join(' ');
       final hay =
-          '${t.narration} ${t.payee ?? ''} ${t.postings.map((p) => p.account).join(' ')} '
+          '${t.narration} ${t.payee ?? ''} '
+                  '${t.postings.map((p) => p.account).join(' ')} '
+                  '$accountAliases '
                   '${t.postings.map((p) => p.amount?.currency ?? '').join(' ')} '
                   '$securityNames'
               .toLowerCase();
@@ -424,7 +430,7 @@ class _OverviewCard extends StatelessWidget {
   }
 }
 
-/// 搜索框：摘要 / 收款方 / 账户。
+/// 搜索框：摘要 / 收款方 / 账户或账户别名。
 class _SearchField extends StatefulWidget {
   final String query;
   final ValueChanged<String> onChanged;
@@ -464,8 +470,11 @@ class _SearchFieldState extends State<_SearchField> {
         controller: _controller,
         // 搜索面板展开即聚焦，省一次点击。
         autofocus: true,
+        // 搜索框没有可见边框，文字需相对前后图标显式垂直居中。
+        textAlignVertical: TextAlignVertical.center,
         decoration: InputDecoration(
-          hintText: '搜索摘要 / 收款方 / 账户',
+          hintText: '搜索摘要 / 收款方 / 账户或别名',
+          contentPadding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _controller.text.isEmpty
               ? null

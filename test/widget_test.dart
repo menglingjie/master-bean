@@ -318,11 +318,13 @@ void main() {
     expect(find.text('不平衡交易（不含 complex）'), findsOneWidget);
   });
 
-  testWidgets('交易筛选：按月份与关键词', (tester) async {
+  testWidgets('交易筛选：按月份、关键词与账户中文别名', (tester) async {
     final controller = LedgerController(
       document: LedgerDocument.parse(
         '2026-01-01 open Expenses:Food\n'
+        '  name: "餐饮"\n'
         '2026-01-01 open Expenses:Transport\n'
+        '  name: "地铁卡"\n'
         '2026-01-01 open Assets:Bank\n'
         '2026-01-02 * "午餐"\n'
         '  Expenses:Food  35.00 CNY\n'
@@ -358,6 +360,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(txnRow('午餐'), findsOneWidget);
     expect(txnRow('地铁'), findsNothing);
+
+    // 账户中文别名搜索：餐饮 → 午餐（仍支持账户路径搜索）
+    await tester.enterText(find.byKey(const Key('txn_search')), '餐饮');
+    await tester.pumpAndSettle();
+    expect(txnRow('午餐'), findsOneWidget);
+    expect(txnRow('地铁'), findsNothing);
+    await tester.enterText(
+      find.byKey(const Key('txn_search')),
+      'Expenses:Transport',
+    );
+    await tester.pumpAndSettle();
+    expect(txnRow('午餐'), findsNothing);
+    expect(txnRow('地铁'), findsOneWidget);
 
     // 无结果提示
     await tester.enterText(find.byKey(const Key('txn_search')), '不存在');
@@ -864,6 +879,12 @@ void main() {
     // 搜索面板：展开 → 输入过滤；收起后面板消失但关键词仍生效
     await openTxnPanel(tester, 'txn_toggle_search');
     expect(find.byKey(const Key('txn_search')), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('txn_search')))
+          .textAlignVertical,
+      TextAlignVertical.center,
+    );
     await tester.enterText(find.byKey(const Key('txn_search')), '咖啡');
     await tester.pumpAndSettle();
     expect(txnRow('咖啡'), findsOneWidget);
