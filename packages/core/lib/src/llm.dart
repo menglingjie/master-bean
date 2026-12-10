@@ -117,11 +117,33 @@ class LlmClient {
     required List<OpenEntry> accounts,
     String currency = 'CNY',
     DateTime? now,
+
+    /// 用户已明确同意：本次脱敏检查失败时发送完整原始描述。
+    ///
+    /// 仅供 GUI/CLI 在用户确认后传入；默认必须为 `false`。
+    bool allowUnmaskedOnMaskFailure = false,
   }) async {
     final today = _fmtDate(now ?? DateTime.now());
-    final masked = config.maskAmounts
+    var masked = config.maskAmounts
         ? LlmAmountMasker.mask(input)
         : LlmMaskedInput.raw(input);
+    var maskingBypassed = !config.maskAmounts;
+    if (masked.hasIssues) {
+      if (!allowUnmaskedOnMaskFailure) {
+        logger.info('llm.mask_blocked', {
+          'issueCount': masked.issues.length,
+          'kinds': [for (final issue in masked.issues) issue.kind.name],
+        });
+        throw LlmAmountMaskingException(masked.issues);
+      }
+      // 用户只授权本次请求；不修改全局配置，也不做部分脱敏。
+      logger.info('llm.mask_bypassed', {
+        'issueCount': masked.issues.length,
+        'kinds': [for (final issue in masked.issues) issue.kind.name],
+      });
+      masked = LlmMaskedInput.raw(input);
+      maskingBypassed = true;
+    }
     final system = _systemPrompt(today, accounts, currency,
         defaultPaymentAccount: config.defaultPaymentAccount,
         hasMaskedAmounts: masked.hasMaskedAmounts);
@@ -142,6 +164,7 @@ class LlmClient {
       'today': today,
       'input': masked.text,
       'amountsMasked': masked.hasMaskedAmounts,
+      if (maskingBypassed) 'maskingBypassed': true,
       'systemPrompt': system,
     });
 

@@ -164,7 +164,13 @@ class AddCommand extends Command<int> {
 
 class QuickCommand extends Command<int> {
   QuickCommand() {
-    argParser.addFlag('yes', abbr: 'y', negatable: false, help: '跳过确认直接入账');
+    argParser
+      ..addFlag('yes', abbr: 'y', negatable: false, help: '跳过确认直接入账')
+      ..addFlag(
+        'allow-unmasked',
+        negatable: false,
+        help: '金额脱敏检查失败时，本次发送完整原始描述（隐私风险）',
+      );
   }
 
   @override
@@ -192,7 +198,40 @@ class QuickCommand extends Command<int> {
         '或设置环境变量 MBEAN_LLM_BASE_URL / MBEAN_LLM_API_KEY / MBEAN_LLM_MODEL',
       );
     }
-    final txn = await LlmClient(config).parseEntry(input, accounts: accounts);
+    final client = LlmClient(config);
+    Transaction txn;
+    try {
+      txn = await client.parseEntry(input, accounts: accounts);
+    } on LlmAmountMaskingException catch (e) {
+      print('已暂停发送：以下内容无法安全脱敏。');
+      for (final issue in e.issues) {
+        print('  - ${issue.message}');
+      }
+      print('你的描述尚未发送给 LLM。建议修改为标准金额格式后重试。');
+      if (argResults!['allow-unmasked'] == true) {
+        print('已通过 --allow-unmasked 允许本次发送完整原文。');
+        txn = await client.parseEntry(
+          input,
+          accounts: accounts,
+          allowUnmaskedOnMaskFailure: true,
+        );
+      } else if (!stdin.hasTerminal) {
+        print('未发送。请修改描述，或使用 --allow-unmasked 明确允许本次发送原文。');
+        return 1;
+      } else {
+        stdout.write('仍要发送完整原文（包括所有金额）？[y/N] ');
+        final answer = stdin.readLineSync()?.trim().toLowerCase();
+        if (answer != 'y') {
+          print('已取消，未发送。');
+          return 1;
+        }
+        txn = await client.parseEntry(
+          input,
+          accounts: accounts,
+          allowUnmaskedOnMaskFailure: true,
+        );
+      }
+    }
     print('草稿（未入账）：');
     print(
       '${txn.date}  ${txn.narration}'

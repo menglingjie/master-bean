@@ -154,6 +154,29 @@ void main() {
       final (code, _) = await run(['quick', file, '午饭 35 元']);
       expect(code, 1);
     });
+
+    test('脱敏检查失败默认不发送，--yes 也不绕过隐私确认', () async {
+      final file = path('quick.bean');
+      File(file).writeAsStringSync(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n',
+      );
+      final oldConfig = LlmConfig.configPathOverride;
+      final config = path('quick-config.json');
+      LlmConfig.configPathOverride = config;
+      const LlmConfig(
+        baseUrl: 'http://127.0.0.1:1/v1',
+        apiKey: '',
+        model: 'test-model',
+      ).save(path: config);
+      addTearDown(() => LlmConfig.configPathOverride = oldConfig);
+
+      final (code, out) = await run(['quick', '--yes', file, '午饭 2 万元']);
+      expect(code, 1);
+      expect(out, contains('已暂停发送'));
+      expect(out, contains('尚未发送给 LLM'));
+      expect(out, isNot(contains('无法连接 LLM 服务')));
+    });
   });
 
   group('accounts / txns', () {

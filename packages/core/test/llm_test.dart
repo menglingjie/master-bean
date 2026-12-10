@@ -58,6 +58,65 @@ void main() {
         '"35" "20"',
       );
     });
+
+    test('不支持的数量级和子单位不会被部分替换', () {
+      final cases = {
+        '工资 2 万元': '2万',
+        '房贷 200 万': '200万',
+        '公交 3 分钱': '分钱',
+        '晚餐 5 角': '角',
+        '工资 1,00,000 元': '1,00,000',
+        '午饭35,00元': '35,00',
+        '收入 1e3 元': '1e3',
+        '工资 2k': 'k',
+      };
+      for (final entry in cases.entries) {
+        final masked = LlmAmountMasker.mask(entry.key);
+        expect(masked.hasIssues, isTrue, reason: entry.key);
+        expect(masked.hasMaskedAmounts, isFalse, reason: entry.key);
+        expect(masked.text, entry.key, reason: '无法安全处理时不应留下部分占位符：${entry.key}');
+        expect(
+          masked.issues.any((issue) => issue.snippet.contains(entry.value)),
+          isTrue,
+          reason: '应指出具体片段：${entry.key}',
+        );
+      }
+    });
+
+    test('数量级数量、时间和正常金额不误报', () {
+      for (final input in [
+        '2 杯咖啡',
+        '2 万人',
+        '2 万台',
+        '2 万公里',
+        '12点30分',
+        '30分钟',
+        '2026年12月9日',
+      ]) {
+        final masked = LlmAmountMasker.mask(input);
+        expect(masked.hasIssues, isFalse, reason: input);
+      }
+      final normal = LlmAmountMasker.mask('2026-12-09 12:30 2杯咖啡 35元');
+      expect(normal.hasIssues, isFalse);
+      expect(normal.text, '2026-12-09 12:30 2杯咖啡 __MB_AMOUNT_1__元');
+    });
+
+    test('货币语境下没有阿拉伯数字时也需要确认', () {
+      final masked = LlmAmountMasker.mask('午饭三十五元');
+      expect(masked.hasIssues, isTrue);
+      expect(masked.hasMaskedAmounts, isFalse);
+
+      final chineseMagnitude = LlmAmountMasker.mask('工资两万');
+      expect(chineseMagnitude.hasIssues, isTrue);
+      expect(chineseMagnitude.hasMaskedAmounts, isFalse);
+    });
+
+    test('混合输入中的中文金额也会触发暂停', () {
+      final masked = LlmAmountMasker.mask('咖啡 35 元，午饭三十五元');
+      expect(masked.hasIssues, isTrue);
+      expect(masked.hasMaskedAmounts, isTrue);
+      expect(masked.text, contains('__MB_AMOUNT_1__'));
+    });
   });
 
   group('LlmClient.parseDraft', () {
@@ -195,6 +254,39 @@ void main() {
       expect(lastRequest!['messages'][1]['content'], '午饭 35 元');
       final system = lastRequest!['messages'][0]['content'] as String;
       expect(system, isNot(contains('__MB_AMOUNT_N__')));
+    });
+
+    test('脱敏检查失败时默认不发送网络请求', () async {
+      final client = LlmClient(
+          LlmConfig(baseUrl: baseUrl, apiKey: '', model: 'm'));
+      await expectLater(
+        client.parseEntry('午饭 2 万元', accounts: accounts),
+        throwsA(isA<LlmAmountMaskingException>()),
+      );
+      expect(lastRequest, isNull);
+    });
+
+    test('用户明确同意后本次发送完整原文', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': '{"date":"2026-12-04","narration":"工资","postings":['
+                  '{"account":"Assets:Bank","amount":"20000"},'
+                  '{"account":"Income:Salary","amount":null}]}'
+            }
+          }
+        ]
+      });
+      final client = LlmClient(
+          LlmConfig(baseUrl: baseUrl, apiKey: '', model: 'm'));
+      final txn = await client.parseEntry(
+        '工资 2 万元',
+        accounts: accounts,
+        allowUnmaskedOnMaskFailure: true,
+      );
+      expect(lastRequest!['messages'][1]['content'], '工资 2 万元');
+      expect(txn.postings.first.amount!.number.toPlainString(), '20000');
     });
 
     test('默认扣款账户注入 prompt', () async {

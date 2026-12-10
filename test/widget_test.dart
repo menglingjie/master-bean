@@ -989,4 +989,68 @@ void main() {
     expect(checkBalance(txn).balanced, isTrue);
     expect(txn.postings.last.amount.toString(), '-35.00 CNY');
   });
+
+  testWidgets('一句话记账：脱敏失败先暂停，用户可选择修改或本次发送原文',
+      (tester) async {
+    final controller = LedgerController()..newLedger();
+    final draft = Transaction(
+      date: '2026-12-04',
+      narration: '工资',
+      postings: [
+        Posting('Assets:Bank', Amount(Decimal.parse('20000'), 'CNY')),
+        const Posting('Income:Salary'),
+      ],
+    );
+    var calls = 0;
+    await tester.pumpWidget(MasterBeanApp(
+      controller: controller,
+      llmParser: (input) async {
+        calls++;
+        if (calls < 3) {
+          throw const LlmAmountMaskingException([
+            LlmMaskIssue(
+              kind: LlmMaskIssueKind.unsupportedAmountUnit,
+              snippet: '2万',
+              message: '金额写法“2万”暂不支持自动还原',
+            ),
+          ]);
+        }
+        return draft;
+      },
+    ));
+
+    await tester.tap(find.byKey(const Key('ai_entry')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('llm_input')), '工资 2 万元');
+    await tester.tap(find.byKey(const Key('llm_generate')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('llm_mask_dialog')), findsOneWidget);
+    expect(find.textContaining('尚未发送给 LLM'), findsOneWidget);
+    expect(calls, 1);
+
+    // 返回修改：不发送，输入仍保留在弹板中。
+    await tester.tap(find.byKey(const Key('llm_mask_edit')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('llm_mask_dialog')), findsNothing);
+    expect(find.byKey(const Key('llm_input')), findsOneWidget);
+    expect(calls, 1);
+
+    // 再次生成并明确同意：本次允许继续，随后进入编辑器。
+    await tester.tap(find.byKey(const Key('llm_generate')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('llm_mask_dialog')), findsOneWidget);
+    expect(calls, 2);
+    await tester.tap(find.byKey(const Key('llm_mask_send_raw')));
+    await tester.pumpAndSettle();
+
+    expect(calls, 3);
+    expect(find.byKey(const Key('editor_narration')), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('editor_narration')))
+          .controller!
+          .text,
+      '工资',
+    );
+  });
 }

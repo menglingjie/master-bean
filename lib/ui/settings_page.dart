@@ -289,7 +289,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           '默认开启；用占位符替代价格，LLM 返回后在本机还原。'
-                          '日期、数量及型号中的数字会尽量保留。',
+                          '遇到无法安全识别的金额时会暂停发送，由你选择修改描述'
+                          '或仅本次发送原文。',
                           style: theme.textTheme.bodySmall?.copyWith(
                               color: AppTheme.colorsOf(context).muted),
                         ),

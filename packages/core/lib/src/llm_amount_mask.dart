@@ -2,18 +2,28 @@
 ///
 /// 只把金额数字替换为占位符，原始数字不会发送给 LLM。模型返回占位符后，
 /// 由 [LlmMaskedInput.restore] 在本地还原，再交给既有金额校验流程。
+///
+/// 识别采用“宁可暂停，不可静默猜错”的策略：遇到无法安全处理的金额格式时，
+/// [LlmAmountMasker.mask] 会返回带 [LlmMaskIssue] 的结果，调用方默认不应发送。
 final class LlmMaskedInput {
   /// 可发送给 LLM 的文本。
   final String text;
 
   final Map<String, String> _amounts;
 
-  const LlmMaskedInput._(this.text, this._amounts);
+  /// 本地无法可靠处理的内容；非空表示默认不应发送。
+  final List<LlmMaskIssue> issues;
 
-  /// 不脱敏的原文（仅用于显式关闭脱敏时）。
-  factory LlmMaskedInput.raw(String text) => LlmMaskedInput._(text, const {});
+  const LlmMaskedInput._(this.text, this._amounts, this.issues);
+
+  /// 不脱敏的原文（仅用于显式关闭脱敏或用户明确同意时）。
+  factory LlmMaskedInput.raw(String text) =>
+      LlmMaskedInput._(text, const {}, const []);
 
   bool get hasMaskedAmounts => _amounts.isNotEmpty;
+
+  /// 是否存在需要用户确认的问题。
+  bool get hasIssues => issues.isNotEmpty;
 
   /// 在 LLM 输出中还原金额。千分位逗号在此移除，以符合 Decimal 的字面量格式。
   String restore(String content) {
@@ -28,18 +38,94 @@ final class LlmMaskedInput {
   }
 }
 
+/// 脱敏时检测到的问题类型。
+enum LlmMaskIssueKind {
+  /// 数字格式无法安全识别，例如不规范的千分位。
+  invalidNumberFormat,
+
+  /// 识别为金额，但本地暂不支持其单位或数量级。
+  unsupportedAmountUnit,
+
+  /// 文本有货币单位，却没有识别出可脱敏的阿拉伯数字金额。
+  unrecognizedAmount,
+}
+
+/// 一条本地脱敏提示，供 GUI/CLI 在不发送请求的情况下展示给用户。
+final class LlmMaskIssue {
+  final LlmMaskIssueKind kind;
+
+  /// 本地无法安全处理的片段，仅用于本地提示，不进入远端请求。
+  final String snippet;
+
+  final String message;
+
+  const LlmMaskIssue({
+    required this.kind,
+    required this.snippet,
+    required this.message,
+  });
+}
+
+/// 默认阻止请求：调用方需明确询问用户，是否仅本次发送原始描述。
+final class LlmAmountMaskingException implements Exception {
+  final List<LlmMaskIssue> issues;
+
+  const LlmAmountMaskingException(this.issues);
+
+  @override
+  String toString() =>
+      '金额脱敏未完成: ${issues.map((issue) => issue.message).join('；')}';
+}
+
 /// 基于本地规则的金额脱敏器，不调用网络或 LLM。
 ///
 /// 明确带货币符号/单位的数字一定会脱敏；无单位数字也会脱敏，但日期、时间、
 /// 常见数量（如“2 杯”）和紧贴英文单词的型号数字（如 iPhone17）会保留。
+///
+/// 无法安全处理的金额不会被部分替换，而是通过 [LlmMaskedInput.issues] 暴露，
+/// 以免把金额拆成多个片段后发送或还原出错误数值。
 final class LlmAmountMasker {
   static final _number = RegExp(r'(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+');
+  static final _validNumber = RegExp(
+    r'^(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)$',
+  );
 
   /// 完整日期/时间片段，其中的数字不按金额处理。
   static final _dateOrTime = RegExp(
     r'\d{4}[-/]\d{1,2}[-/]\d{1,2}'
     r'|\d{1,2}[-/]\d{1,2}'
-    r'|\d{1,2}:\d{2}(?::\d{2})?',
+    r'|\d{1,2}:\d{2}(?::\d{2})?'
+    r'|\d{1,2}(?:点|时)\d{1,2}分',
+  );
+
+  /// 版本号、IP 等由多个点分隔的数字，避免误报为金额或格式错误。
+  static final _versionLike = RegExp(r'\d+(?:\.\d+){2,}');
+
+  /// 数字后的中文数量级。当前不自动换算，遇到时暂停并让用户改写。
+  static final _magnitude = RegExp(r'^(万|亿|千|百)');
+
+  /// 数字后的角/分等子单位，或“美分”等暂不支持的外币子单位。
+  static final _unsupportedSubunit = RegExp(r'^(?:角|毛|分钱|分(?!钟)|[美欧英日港]分)');
+
+  /// 科学计数法或 `2k` 这类本地不会自动换算的写法。
+  static final _scientificTail = RegExp(r'^[eE][+-]?\d+');
+  static final _asciiLetter = RegExp(r'^[A-Za-z]');
+
+  /// 中文数字金额，例如“三十五元”“两万元”“五角”“三分钱”。
+  static final _chineseAmount = RegExp(
+    r'[零〇一二两三四五六七八九十百千万亿]+(?:元|块|圆|角|毛|分钱?)',
+  );
+
+  /// 没有货币单位、但以中文数量级结尾的金额，例如“工资两万”。
+  static final _chineseBareMagnitude = RegExp(
+    r'[零〇一二两三四五六七八九十百]+(?:万|亿)(?=\s*(?:$|[，,。；;！!？?]))',
+  );
+
+  /// 没有阿拉伯数字时，也据此判断文本中是否明确出现了货币语境。
+  static final _currencySignal = RegExp(
+    r'元|块|圆|角|毛|分钱|人民币|CNY|RMB|USD|EUR|GBP|JPY|HKD|[¥￥$€£]'
+    r'|[零〇一二两三四五六七八九十百千万亿]+(?:万|亿)(?=\s*(?:$|[，,。；;！!？?]))',
+    caseSensitive: false,
   );
 
   static const _currencyPrefix = ['¥', '￥', r'$', '€', '£'];
@@ -55,7 +141,7 @@ final class LlmAmountMasker {
   ];
   static const _currencySuffix = ['元', '块', '圆'];
 
-  /// 常见时间、日期和数量单位。它们后面的数字不作为价格脱敏。
+  /// 常见时间、日期和数量单位。它们前面的数字不作为价格脱敏。
   static const _nonAmountSuffix = [
     '年',
     '月',
@@ -119,34 +205,215 @@ final class LlmAmountMasker {
     final protectedRanges = [
       for (final match in _dateOrTime.allMatches(input))
         (start: match.start, end: match.end),
+      for (final match in _versionLike.allMatches(input))
+        (start: match.start, end: match.end),
     ];
+    final runs = _numericRuns(input).toList();
+    final issues = <LlmMaskIssue>[];
+    final blockedRanges = <({int start, int end})>[];
+    final seenIssues = <String>{};
+
+    bool addIssue(LlmMaskIssueKind kind, String snippet, String message) {
+      final key = '${kind.name}\u0000$snippet';
+      if (!seenIssues.add(key)) return false;
+      issues.add(LlmMaskIssue(kind: kind, snippet: snippet, message: message));
+      return true;
+    }
+
+    for (final match in _chineseAmount.allMatches(input)) {
+      addIssue(
+        LlmMaskIssueKind.unrecognizedAmount,
+        match.group(0)!,
+        '中文金额“${match.group(0)}”暂不支持自动处理',
+      );
+    }
+    for (final match in _chineseBareMagnitude.allMatches(input)) {
+      addIssue(
+        LlmMaskIssueKind.unrecognizedAmount,
+        match.group(0)!,
+        '中文金额“${match.group(0)}”暂不支持自动处理',
+      );
+    }
+
+    for (final run in runs) {
+      if (_isProtected(run, protectedRanges)) continue;
+      final after = input.substring(run.end).trimLeft();
+
+      if (!_validNumber.hasMatch(run.source)) {
+        addIssue(
+          LlmMaskIssueKind.invalidNumberFormat,
+          run.source,
+          '数字“${run.source}”的格式无法安全处理',
+        );
+        blockedRanges.add((start: run.start, end: run.end));
+        continue;
+      }
+
+      final rawAfter = input.substring(run.end);
+      final scientific = _scientificTail.firstMatch(rawAfter);
+      if (scientific != null) {
+        addIssue(
+          LlmMaskIssueKind.invalidNumberFormat,
+          '${run.source}${scientific.group(0)}',
+          '数字“${run.source}${scientific.group(0)}”的写法暂不支持自动还原',
+        );
+        blockedRanges.add((start: run.start, end: run.end + scientific.end));
+        continue;
+      }
+
+      final magnitude = _magnitude.firstMatch(after);
+      if (magnitude != null &&
+          _isAmount(input, run.start, run.end, protectedRanges)) {
+        final rest = after.substring(magnitude.end).trimLeft();
+        if (_looksLikeQuantity(rest)) {
+          // “2万人”“2万台”是数量，不是金额，整体保留即可。
+          blockedRanges.add((start: run.start, end: run.end));
+        } else {
+          addIssue(
+            LlmMaskIssueKind.unsupportedAmountUnit,
+            '${run.source}${magnitude.group(0)}',
+            '金额写法“${run.source}${magnitude.group(0)}”暂不支持自动还原',
+          );
+          blockedRanges.add((start: run.start, end: run.end));
+        }
+      }
+
+      final subunit = _unsupportedSubunit.firstMatch(after);
+      if (subunit != null) {
+        addIssue(
+          LlmMaskIssueKind.unsupportedAmountUnit,
+          '${run.source}${subunit.group(0)}',
+          '金额单位“${subunit.group(0)}”暂不支持自动还原',
+        );
+        blockedRanges.add((start: run.start, end: run.end));
+      }
+
+      final letter = _asciiLetter.firstMatch(after);
+      if (letter != null &&
+          _isAmount(input, run.start, run.end, protectedRanges) &&
+          !_currencyWords.any((word) => _startsWithIgnoreCase(after, word))) {
+        addIssue(
+          LlmMaskIssueKind.unsupportedAmountUnit,
+          '${run.source}${letter.group(0)}',
+          '数字后的字母“${letter.group(0)}”暂不支持自动换算',
+        );
+        blockedRanges.add((start: run.start, end: run.end));
+      }
+    }
+
     final buffer = StringBuffer();
     final amounts = <String, String>{};
     var cursor = 0;
     for (final match in _number.allMatches(input)) {
-      if (!_isAmount(input, match, protectedRanges)) continue;
+      if (!_isAmount(input, match.start, match.end, protectedRanges) ||
+          _overlapsBlocked(match.start, match.end, blockedRanges)) {
+        continue;
+      }
       buffer.write(input.substring(cursor, match.start));
       final token = '__MB_AMOUNT_${amounts.length + 1}__';
       amounts[token] = match.group(0)!;
       buffer.write(token);
       cursor = match.end;
     }
-    if (amounts.isEmpty) return LlmMaskedInput.raw(input);
+
+    if (amounts.isEmpty && issues.isEmpty) {
+      final marker = _currencySignal.firstMatch(input);
+      if (marker != null) {
+        addIssue(
+          LlmMaskIssueKind.unrecognizedAmount,
+          marker.group(0)!,
+          '检测到货币单位，但没有识别出可安全脱敏的阿拉伯数字金额',
+        );
+      }
+    }
+
+    if (amounts.isEmpty) {
+      return LlmMaskedInput._(input, const {}, issues);
+    }
     buffer.write(input.substring(cursor));
-    return LlmMaskedInput._(buffer.toString(), amounts);
+    return LlmMaskedInput._(buffer.toString(), amounts, issues);
+  }
+
+  /// 扫描一个完整的数字串。逗号和点只有后面紧跟数字时才算数字内部字符，
+  /// 因此“午饭35,打车20.”中的逗号和句末点仍作为普通标点。
+  static Iterable<({int start, int end, String source})> _numericRuns(
+    String input,
+  ) sync* {
+    var i = 0;
+    while (i < input.length) {
+      final current = input[i];
+      final dotStart =
+          current == '.' && i + 1 < input.length && _isDigit(input[i + 1]);
+      if (!_isDigit(current) && !dotStart) {
+        i++;
+        continue;
+      }
+
+      final start = i;
+      if (dotStart) {
+        i += 2;
+      } else {
+        while (i < input.length && _isDigit(input[i])) {
+          i++;
+        }
+      }
+      while (i < input.length) {
+        final separator = input[i];
+        if (separator != ',' && separator != '.') break;
+        var next = i + 1;
+        while (next < input.length &&
+            (input[next] == ',' || input[next] == '.')) {
+          next++;
+        }
+        if (next >= input.length || !_isDigit(input[next])) break;
+        i = next + 1;
+        while (i < input.length && _isDigit(input[i])) {
+          i++;
+        }
+      }
+      yield (start: start, end: i, source: input.substring(start, i));
+    }
+  }
+
+  static bool _isProtected(
+    ({int start, int end, String source}) run,
+    List<({int start, int end})> protectedRanges,
+  ) {
+    for (final range in protectedRanges) {
+      if (run.start >= range.start && run.end <= range.end) return true;
+    }
+    return _versionLike.hasMatch(run.source);
+  }
+
+  static bool _overlapsBlocked(
+    int start,
+    int end,
+    List<({int start, int end})> blockedRanges,
+  ) {
+    for (final range in blockedRanges) {
+      if (start < range.end && end > range.start) return true;
+    }
+    return false;
+  }
+
+  /// 数量级后仍跟数量单位时（如“2万人”），不要当成金额。
+  static bool _looksLikeQuantity(String rest) {
+    if (rest.isEmpty) return false;
+    return _nonAmountSuffix.any((unit) => rest.startsWith(unit));
   }
 
   static bool _isAmount(
     String input,
-    RegExpMatch match,
+    int start,
+    int end,
     List<({int start, int end})> protectedRanges,
   ) {
     for (final range in protectedRanges) {
-      if (match.start >= range.start && match.end <= range.end) return false;
+      if (start >= range.start && end <= range.end) return false;
     }
 
-    final before = input.substring(0, match.start);
-    final after = input.substring(match.end);
+    final before = input.substring(0, start);
+    final after = input.substring(end);
     final previous = before.isEmpty ? '' : before[before.length - 1];
     final next = after.isEmpty ? '' : after[0];
     final trimmedBefore = before.trimRight();
@@ -166,22 +433,14 @@ final class LlmAmountMasker {
 
     // 避免命中更长数字、版本号或紧邻编号中的片段。
     if (_isDigit(previous) || _isDigit(next)) return false;
-    if (previous == '.' &&
-        match.start >= 2 &&
-        _isDigit(input[match.start - 2])) {
+    if (previous == '.' && start >= 2 && _isDigit(input[start - 2])) {
       return false;
     }
-    if (next == '.' &&
-        match.end + 1 < input.length &&
-        _isDigit(input[match.end + 1])) {
+    if (next == '.' && end + 1 < input.length && _isDigit(input[end + 1])) {
       return false;
     }
-    if ((previous == ',' &&
-            match.start >= 2 &&
-            _isDigit(input[match.start - 2])) ||
-        (next == ',' &&
-            match.end + 1 < input.length &&
-            _isDigit(input[match.end + 1]))) {
+    if ((previous == ',' && start >= 2 && _isDigit(input[start - 2])) ||
+        (next == ',' && end + 1 < input.length && _isDigit(input[end + 1]))) {
       return false;
     }
 
@@ -195,7 +454,11 @@ final class LlmAmountMasker {
     return true;
   }
 
-  static bool _isDigit(String value) => RegExp(r'^\d$').hasMatch(value);
+  static bool _isDigit(String value) {
+    if (value.length != 1) return false;
+    final code = value.codeUnitAt(0);
+    return code >= 48 && code <= 57;
+  }
 
   static bool _endsWithIgnoreCase(String value, String suffix) =>
       value.length >= suffix.length &&

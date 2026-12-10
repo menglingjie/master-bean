@@ -67,10 +67,26 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
       _error = null;
     });
     try {
-      final parser = widget.parser ?? _defaultParser;
-      final txn = await parser(text);
-      if (!mounted) return;
-      Navigator.pop(context, txn);
+      var allowUnmasked = false;
+      while (true) {
+        try {
+          final txn = await _parse(
+            text,
+            allowUnmaskedOnMaskFailure: allowUnmasked,
+          );
+          if (!mounted) return;
+          Navigator.pop(context, txn);
+          return;
+        } on LlmAmountMaskingException catch (e) {
+          if (allowUnmasked || !mounted) rethrow;
+          setState(() => _busy = false);
+          final allowed = await _confirmUnmasked(e);
+          if (!mounted) return;
+          if (!allowed) return;
+          setState(() => _busy = true);
+          allowUnmasked = true;
+        }
+      }
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
@@ -80,13 +96,106 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
     }
   }
 
-  Future<Transaction> _defaultParser(String input) async {
+  Future<Transaction> _parse(
+    String input, {
+    bool allowUnmaskedOnMaskFailure = false,
+  }) {
+    final parser = widget.parser;
+    if (parser != null) return parser(input);
+    return _defaultParser(
+      input,
+      allowUnmaskedOnMaskFailure: allowUnmaskedOnMaskFailure,
+    );
+  }
+
+  Future<Transaction> _defaultParser(
+    String input, {
+    bool allowUnmaskedOnMaskFailure = false,
+  }) async {
     final config = LlmConfig.load();
     if (config == null) {
       throw StateError('未配置 LLM，请先在设置中填写 API 地址与模型');
     }
-    return LlmClient(config)
-        .parseEntry(input, accounts: widget.accounts);
+    return LlmClient(config).parseEntry(
+      input,
+      accounts: widget.accounts,
+      allowUnmaskedOnMaskFailure: allowUnmaskedOnMaskFailure,
+    );
+  }
+
+  Future<bool> _confirmUnmasked(LlmAmountMaskingException error) async {
+    final config = LlmConfig.load();
+    final uri = config == null ? null : Uri.tryParse(config.baseUrl);
+    final host = uri?.host;
+    final service = host == null || host.isEmpty ? '你配置的 LLM 服务' : host;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return AlertDialog(
+          key: const Key('llm_mask_dialog'),
+          title: const Text('已暂停发送：有内容无法安全脱敏'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('你的描述尚未发送给 LLM。', style: theme.textTheme.bodyMedium),
+                if (error.issues.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  for (final issue in error.issues.take(4))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                      child: Text(
+                        '· ${issue.message}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  if (error.issues.length > 4)
+                    Text(
+                      '· 还有 ${error.issues.length - 4} 项未安全处理',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  '建议返回并改为标准金额格式，例如「20000元」「35.50元」。',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  '如果选择仅本次发送原文，描述中的所有金额和其他内容'
+                  '都会发送给 $service，且不会保存这次选择。',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const Key('llm_mask_send_raw'),
+              style: TextButton.styleFrom(
+                foregroundColor: theme.colorScheme.error,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('仅本次发送原文'),
+            ),
+            FilledButton(
+              key: const Key('llm_mask_edit'),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('返回修改'),
+            ),
+          ],
+        );
+      },
+    );
+    return confirmed == true;
   }
 
   Future<void> _openSettings() async {
