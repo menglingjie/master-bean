@@ -75,6 +75,16 @@ void main() {
       expect(txn.narration, '午餐');
     });
 
+    test('空收款方占位解析为无收款方', () {
+      const text =
+          '2026-12-04 * "" "买早餐"\n'
+          '  Expenses:Food:Groceries  221.70 CNY\n'
+          '  Assets:Alipay:YuEBao  -221.70 CNY\n';
+      final txn = LedgerDocument.parse(text).transactions.single.txn;
+      expect(txn.payee, isNull);
+      expect(txn.narration, '买早餐');
+    });
+
     test('round-trip 无损', () {
       expect(doc.toText(), sample);
     });

@@ -2,10 +2,13 @@ import 'amount.dart';
 import 'transaction.dart';
 
 /// 序列化本软件新写入的交易（格式约定见 ADR-0002）。
+///
+/// beancount 交易头的两个字符串依次是「收款方」「摘要」。收款方未知时仍保留
+/// 该位置并写空串（`2026-12-04 * "" "买早餐"`），使写入形状统一：
+/// 之后补写收款方不必改动整行结构，解析时也能按位置区分收款方与摘要。
 List<String> formatTransaction(Transaction txn) {
-  final header = txn.payee == null
-      ? '${txn.date} * "${txn.narration}"'
-      : '${txn.date} * "${txn.payee}" "${txn.narration}"';
+  final payee = txn.payee ?? '';
+  final header = '${txn.date} * "$payee" "${txn.narration}"';
   return [header, for (final p in txn.postings) '  ${formatPosting(p)}'];
 }
 

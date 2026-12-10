@@ -132,8 +132,13 @@ LedgerEntry _parseEntry(List<String> lines) {
 LedgerEntry _parseTransaction(List<String> lines, String date) {
   final header = lines.first;
   final strings = _quoted.allMatches(header).map((m) => m[1]!).toList();
-  final String? payee = strings.length >= 2 ? strings[0] : null;
-  final String narration = strings.isEmpty ? '' : strings.last;
+  // beancount 交易头：第一个字符串是收款方，第二个是摘要；只有一个字符串
+  // 时按官方规则视为摘要（收款方缺省）。空收款方归一为无收款方。
+  final String? payee =
+      strings.length >= 2 && strings[0].isNotEmpty ? strings[0] : null;
+  final String narration = strings.length >= 2
+      ? strings[1]
+      : (strings.isEmpty ? '' : strings[0]);
 
   final postings = <Posting>[];
   var complex = false;

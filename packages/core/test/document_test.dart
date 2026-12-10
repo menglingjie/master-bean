@@ -72,11 +72,11 @@ void main() {
       }
       expect(
         doc.toText(),
-        '2026-01-02 * "午餐0"\n'
+        '2026-01-02 * "" "午餐0"\n'
         '  Expenses:Food  35.00 CNY\n'
         '  Assets:Bank  -35.00 CNY\n'
         '\n'
-        '2026-01-03 * "午餐1"\n'
+        '2026-01-03 * "" "午餐1"\n'
         '  Expenses:Food  35.00 CNY\n'
         '  Assets:Bank  -35.00 CNY\n',
       );

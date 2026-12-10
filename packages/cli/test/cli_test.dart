@@ -72,6 +72,11 @@ void main() {
         'Assets:Bank:ICBC',
       ]);
       expect(code, 0);
+      // 未填收款方时仍保留收款方位置，写成空串
+      expect(
+        File(file).readAsStringSync(),
+        contains('2026-12-05 * "" "地铁"'),
+      );
 
       final doc = LedgerDocument.parse(File(file).readAsStringSync());
       expect(doc.transactions, hasLength(2));
