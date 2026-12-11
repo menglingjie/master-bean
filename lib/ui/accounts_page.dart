@@ -286,7 +286,7 @@ class _AccountRow extends StatelessWidget {
   }
 }
 
-/// 券商汇总行：现金、持仓数、成本/市值；点击进入投资 tab。
+/// 投资平台汇总行：现金、持仓数、成本/市值；点击进入投资 tab。
 class _BrokerRow extends StatelessWidget {
   final LedgerController controller;
   final OpenEntry entry;
@@ -364,7 +364,7 @@ class _BrokerRow extends StatelessWidget {
               IconButton(
                 key: Key('edit_account_${entry.account}'),
                 icon: const Icon(Icons.edit_outlined, size: 18),
-                tooltip: '编辑券商',
+                tooltip: '编辑投资平台',
                 onPressed: onEdit,
               ),
               const Icon(Icons.chevron_right),

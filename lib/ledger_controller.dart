@@ -83,7 +83,9 @@ class LedgerController extends ChangeNotifier {
   ///
   /// 列表页默认只展示当前月：先按日期/关键词缩小范围，再对少量结果排序，
   /// 比「全量排序后过滤」快得多；[test] 保持文档顺序，同日交易的先后不变。
-  List<TransactionEntry> transactionsWhere(bool Function(TransactionEntry) test) {
+  List<TransactionEntry> transactionsWhere(
+    bool Function(TransactionEntry) test,
+  ) {
     return _sortedDescending([
       for (final e in doc.transactions)
         if (test(e)) e,
@@ -147,7 +149,7 @@ class LedgerController extends ChangeNotifier {
     for (final c in securities) c.currency: c,
   };
 
-  /// 投资买卖的付款/收款账户：普通资产与负债账户 + 券商现金。
+  /// 投资买卖的付款/收款账户：普通资产与负债账户 + 投资平台现金。
   List<OpenEntry> get investmentCashAccounts {
     final securities = securityCommodities(doc);
     return [
@@ -181,7 +183,7 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 新建券商及其现金账户；券商代码用于账户路径，名称用于展示。
+  /// 新建投资平台（券商/基金销售平台）及其现金账户；代码用于账户路径，名称用于展示。
   void addBroker({
     required String date,
     required String code,
@@ -190,9 +192,9 @@ class LedgerController extends ChangeNotifier {
   }) {
     final normalized = code.trim().toUpperCase();
     if (!RegExp(r'^[A-Z][A-Z0-9-]*$').hasMatch(normalized)) {
-      throw ArgumentError('券商代码需以字母开头，只能包含字母、数字和短横线');
+      throw ArgumentError('平台代码需以字母开头，只能包含字母、数字和短横线');
     }
-    if (name.trim().isEmpty) throw ArgumentError('券商名称不能为空');
+    if (name.trim().isEmpty) throw ArgumentError('平台名称不能为空');
     final account = 'Assets:Investments:$normalized';
     doc.appendOpen(
       date: date,
@@ -245,7 +247,7 @@ class LedgerController extends ChangeNotifier {
     }
   }
 
-  /// 新建证券主数据与指定券商下的证券账户；commodity 已存在时复用。
+  /// 新建证券主数据与指定投资平台下的证券账户；commodity 已存在时复用。
   void addSecurity({
     required String date,
     required String brokerAccount,
@@ -269,7 +271,7 @@ class LedgerController extends ChangeNotifier {
       throw ArgumentError('非法证券类型: $type');
     }
     if (!doc.openDirectives.any((a) => a.account == brokerAccount)) {
-      throw StateError('券商账户不存在: $brokerAccount');
+      throw StateError('投资平台账户不存在: $brokerAccount');
     }
     if (!doc.commodities.any((c) => c.currency == commodity)) {
       doc.appendCommodity(

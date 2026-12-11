@@ -130,6 +130,88 @@ void main() {
     expect(find.text('贵州茅台'), findsWidgets);
   });
 
+  testWidgets('场外基金可从余额宝付款，持仓仍归支付宝平台', (tester) async {
+    final controller = LedgerController();
+    controller.addAccount(
+      date: '2026-01-01',
+      account: 'Assets:Bank:CMB',
+      name: '招商银行卡',
+    );
+    controller.addAccount(
+      date: '2026-01-01',
+      account: 'Assets:Alipay:YuEBao',
+      name: '余额宝',
+    );
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('buy_investment')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('investment_new_broker_name')),
+      '支付宝',
+    );
+    await tester.enterText(
+      find.byKey(const Key('investment_new_broker_code')),
+      'ALIPAY',
+    );
+    await tester.tap(find.byKey(const Key('investment_market')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('场外基金').last);
+    await tester.pumpAndSettle();
+
+    // 场外基金不再默认使用平台现金；标准银行卡账户优先。
+    expect(find.text('招商银行卡（Assets:Bank:CMB）'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('investment_new_security_name')),
+      '易方达蓝筹精选混合',
+    );
+    await tester.enterText(
+      find.byKey(const Key('investment_new_security_code')),
+      '005827',
+    );
+
+    final cashSelector = find.byKey(const Key('investment_cash_account'));
+    await visible(tester, cashSelector);
+    await tester.tap(cashSelector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('余额宝（Assets:Alipay:YuEBao）').last);
+    await tester.pumpAndSettle();
+    await visible(tester, find.byKey(const Key('investment_amount')));
+    await tester.enterText(find.byKey(const Key('investment_amount')), '1000');
+    await visible(tester, find.byKey(const Key('investment_price')));
+    await tester.enterText(find.byKey(const Key('investment_price')), '2');
+
+    await tester.tap(find.byKey(const Key('investment_editor_submit')));
+    await tester.pumpAndSettle();
+
+    final entry = controller.doc.transactions.single;
+    expect(checkBalance(entry.txn).balanced, isTrue);
+    expect(entry.txn.postings[0].account, 'Assets:Alipay:YuEBao');
+    expect(entry.txn.postings[0].amount!.number.compareTo(d('-1000')), 0);
+    expect(entry.txn.postings[0].amount!.currency, 'CNY');
+    expect(
+      entry.txn.postings[1].account,
+      'Assets:Investments:ALIPAY:FUND-005827',
+    );
+    expect(entry.txn.postings[1].amount!.number.compareTo(d('500')), 0);
+    expect(entry.txn.postings[1].amount!.currency, 'FUND-005827');
+    expect(entry.txn.postings[1].cost!.number.toPlainString(), '2');
+    expect(
+      controller.doc.openDirectives.map((a) => a.account),
+      containsAll([
+        'Assets:Investments:ALIPAY',
+        'Assets:Investments:ALIPAY:Cash',
+        'Assets:Investments:ALIPAY:FUND-005827',
+      ]),
+    );
+    expect(controller.investmentReport.holdings.single.broker, 'ALIPAY');
+  });
+
   testWidgets('跨批次卖出：表单预览 FIFO，入账后剩余 50 股且已实现 22000', (tester) async {
     final controller = investmentController(secondBuy: true);
     await tester.pumpWidget(MasterBeanApp(controller: controller));

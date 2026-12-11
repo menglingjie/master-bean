@@ -302,15 +302,43 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     return accounts;
   }
 
-  String? _defaultCashAccount() {
+  /// 平台现金（含尚未落账的新平台虚拟现金）只用于证券买卖结算；
+  /// 场外基金通常从银行卡、余额宝等外部资金账户扣款。
+  bool _isPlatformCash(String account) {
     final broker = _effectiveBrokerAccount;
-    final accounts = widget.controller.investmentCashAccounts;
-    if (broker != null) {
+    if (broker != null && account == '$broker:Cash') return true;
+    return widget.controller.brokerAccounts.any(
+      (b) => account == '${b.account}:Cash',
+    );
+  }
+
+  String? _defaultCashAccount() {
+    final accounts = _cashAccounts;
+    String? platformCash;
+    if (_effectiveBrokerAccount != null) {
       for (final account in accounts) {
-        if (account.account == '$broker:Cash') return account.account;
+        if (account.account == '${_effectiveBrokerAccount!}:Cash') {
+          platformCash = account.account;
+          break;
+        }
       }
     }
-    if (_brokerAccount == _newOption && broker != null) return '$broker:Cash';
+
+    if (_isFundSecurity) {
+      // 优先标准银行卡账户；没有时选第一个非平台资金账户，避免把
+      // 场外基金申购默认记成从证券资金账户扣款。用户仍可手动改选。
+      for (final account in accounts) {
+        if (!_isPlatformCash(account.account) &&
+            account.account.startsWith('Assets:Bank')) {
+          return account.account;
+        }
+      }
+      for (final account in accounts) {
+        if (!_isPlatformCash(account.account)) return account.account;
+      }
+    }
+
+    if (platformCash != null) return platformCash;
     return accounts.isEmpty ? null : accounts.first.account;
   }
 
@@ -416,10 +444,10 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     try {
       if (_isBuy) {
         if (_effectiveBrokerAccount == null) {
-          throw const FormatException('请选择或新建券商');
+          throw const FormatException('请选择或新建投资平台');
         }
         if (_brokerAccount == _newOption && _brokerName.text.trim().isEmpty) {
-          throw const FormatException('请填写券商名称');
+          throw const FormatException('请填写平台名称');
         }
         if (_securityAccount == _newOption &&
             (_securityName.text.trim().isEmpty ||
@@ -617,7 +645,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         DropdownMenu<String>(
           key: const Key('investment_broker'),
           expandedInsets: EdgeInsets.zero,
-          label: const Text('券商'),
+          label: const Text('投资平台'),
           initialSelection: _brokerAccount,
           dropdownMenuEntries: [
             for (final broker in brokers)
@@ -625,7 +653,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                 value: broker.account,
                 label: broker.name ?? broker.account,
               ),
-            const DropdownMenuEntry(value: _newOption, label: '+ 新增券商'),
+            const DropdownMenuEntry(value: _newOption, label: '+ 新增投资平台'),
           ],
           onSelected: (value) {
             if (value == null) return;
@@ -649,7 +677,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             first: TextField(
               key: const Key('investment_new_broker_name'),
               controller: _brokerName,
-              decoration: const InputDecoration(labelText: '券商名称，如 华泰证券'),
+              decoration: const InputDecoration(labelText: '平台名称，如 华泰证券 / 支付宝'),
               onChanged: (_) => setState(() {}),
             ),
             second: TextField(
@@ -692,6 +720,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               if (latest != null) {
                 _price.text = latest.amount.number.toPlainString();
               }
+              _cashAccount = _defaultCashAccount();
               _error = null;
             });
           },
@@ -702,6 +731,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             children: [
               Expanded(
                 child: DropdownMenu<String>(
+                  key: const Key('investment_market'),
                   expandedInsets: EdgeInsets.zero,
                   label: const Text('市场'),
                   initialSelection: _market,
@@ -722,6 +752,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                         'US' => 'USD',
                         _ => 'CNY',
                       };
+                      _cashAccount = _defaultCashAccount();
                     });
                   },
                 ),
@@ -729,6 +760,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: DropdownMenu<String>(
+                  key: const Key('investment_type'),
                   expandedInsets: EdgeInsets.zero,
                   label: const Text('类型'),
                   initialSelection: _type,
@@ -740,6 +772,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                   onSelected: (value) => setState(() {
                     _type = value ?? 'stock';
                     _byAmount = _type == 'fund';
+                    _cashAccount = _defaultCashAccount();
                   }),
                 ),
               ),
@@ -892,6 +925,8 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         DropdownMenu<String>(
           key: const Key('investment_cash_account'),
           expandedInsets: EdgeInsets.zero,
+          enabled: _cashAccounts.isNotEmpty,
+          hintText: _isBuy ? '选择付款账户' : '选择收款账户',
           label: Text(_isBuy ? '付款账户' : '收款账户'),
           initialSelection: _cashAccount,
           dropdownMenuEntries: [
@@ -905,6 +940,17 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           ],
           onSelected: (value) => setState(() => _cashAccount = value),
         ),
+        if (_isFundSecurity)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              _isBuy
+                  ? '基金持仓平台与付款账户相互独立，可选择银行卡、余额宝或平台现金。'
+                  : '赎回款可到账银行卡、余额宝或平台现金，请按实际到账账户选择。',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AppTheme.colorsOf(context).muted),
+            ),
+          ),
         if (_isBuy) ...[
           const SizedBox(height: AppSpacing.md),
           SegmentedButton<bool>(

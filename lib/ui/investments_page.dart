@@ -7,7 +7,7 @@ import 'widgets/amount_text.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/section_card.dart';
 
-/// 投资页：估值汇总 + 按券商分组的持仓。
+/// 投资页：估值汇总 + 按投资平台分组的持仓。
 class InvestmentsPage extends StatelessWidget {
   final LedgerController controller;
   final void Function(Holding? holding) onBuy;

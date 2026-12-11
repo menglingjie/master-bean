@@ -7,6 +7,16 @@ import 'package:master_bean_core/master_bean_core.dart';
 void main() {
   test('券商/证券创建可复用 commodity，批量价格只追加改动项', () {
     final controller = LedgerController();
+    controller.addAccount(
+      date: '2026-01-01',
+      account: 'Assets:Bank:CMB',
+      name: '招商银行卡',
+    );
+    controller.addAccount(
+      date: '2026-01-01',
+      account: 'Assets:Alipay:YuEBao',
+      name: '余额宝',
+    );
     controller.addBroker(date: '2026-01-01', code: 'htzq', name: '华泰证券');
     controller.addSecurity(
       date: '2026-01-01',
@@ -44,7 +54,11 @@ void main() {
     );
     expect(
       controller.investmentCashAccounts.map((a) => a.account),
-      contains('Assets:Investments:HTZQ:Cash'),
+      containsAll([
+        'Assets:Investments:HTZQ:Cash',
+        'Assets:Bank:CMB',
+        'Assets:Alipay:YuEBao',
+      ]),
     );
 
     controller.updatePrices(
