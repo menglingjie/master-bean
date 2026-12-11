@@ -15,6 +15,7 @@ class InvestmentDetailPage extends StatelessWidget {
   final VoidCallback onCashDividend;
   final VoidCallback onReinvestDividend;
   final VoidCallback onUpdatePrices;
+  final void Function(TransactionEntry) onEdit;
 
   const InvestmentDetailPage({
     super.key,
@@ -25,6 +26,7 @@ class InvestmentDetailPage extends StatelessWidget {
     required this.onCashDividend,
     required this.onReinvestDividend,
     required this.onUpdatePrices,
+    required this.onEdit,
   });
 
   @override
@@ -167,18 +169,35 @@ class InvestmentDetailPage extends StatelessWidget {
                     ? const Text('暂无交易')
                     : Column(
                         children: [
-                          for (final entry in transactions)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                entry.txn.narration.isEmpty
-                                    ? '投资交易'
-                                    : entry.txn.narration,
-                              ),
-                              subtitle: Text(entry.txn.date),
-                              trailing: Text(
-                                '${entry.txn.postings.where((p) => p.account == holding.account).map((p) => p.amount?.number.toPlainString() ?? '').join(', ')}'
-                                ' ${holding.commodity}',
+                          for (final (index, entry) in transactions.indexed)
+                            Material(
+                              color: Colors.transparent,
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                onTap: () => onEdit(entry),
+                                title: Text(
+                                  entry.txn.narration.isEmpty
+                                      ? '投资交易'
+                                      : entry.txn.narration,
+                                ),
+                                subtitle: Text(entry.txn.date),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '${entry.txn.postings.where((p) => p.account == holding.account).map((p) => p.amount?.number.toPlainString() ?? '').join(', ')}'
+                                      ' ${holding.commodity}',
+                                    ),
+                                    IconButton(
+                                      key: Key(
+                                        'detail_edit_transaction_$index',
+                                      ),
+                                      icon: const Icon(Icons.edit_outlined),
+                                      tooltip: '编辑投资记录',
+                                      onPressed: () => onEdit(entry),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                         ],

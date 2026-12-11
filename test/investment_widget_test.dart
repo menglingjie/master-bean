@@ -421,6 +421,35 @@ void main() {
     expect(find.text(securityAccount), findsNothing);
   });
 
+  testWidgets('投资详情交易记录提供修改入口', (tester) async {
+    final controller = investmentController();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('holding_$securityAccount')));
+    await tester.pumpAndSettle();
+
+    await visible(tester, find.byKey(const Key('detail_edit_transaction_0')));
+    await tester.tap(find.byKey(const Key('detail_edit_transaction_0')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('编辑交易'), findsOneWidget);
+    await visible(tester, find.byKey(const Key('editor_narration')));
+    await tester.enterText(
+      find.byKey(const Key('editor_narration')),
+      '买入 贵州茅台（已修改）',
+    );
+    await visible(tester, find.byKey(const Key('editor_submit')));
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+
+    final saved = controller.doc.transactions.single;
+    expect(saved.txn.narration, '买入 贵州茅台（已修改）');
+    expect(saved.txn.postings[1].cost!.number.toPlainString(), '1500');
+    expect(find.text('买入 贵州茅台（已修改）'), findsOneWidget);
+  });
+
   testWidgets('编辑投资交易保留成本与买入日期', (tester) async {
     final today = LedgerController.today();
     final controller = investmentController();

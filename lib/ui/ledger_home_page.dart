@@ -325,6 +325,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
             holding: holding,
           ),
           onUpdatePrices: _updatePrices,
+          onEdit: _editTransaction,
         ),
       ),
     );
