@@ -81,7 +81,7 @@ class LedgerController extends ChangeNotifier {
 
   /// 先过滤再排序的交易列表。
   ///
-  /// 列表页默认只展示当前月：先按日期/关键词缩小范围，再对少量结果排序，
+  /// 列表页默认只展示当前月：先按日期/关键词/账户缩小范围，再对少量结果排序，
   /// 比「全量排序后过滤」快得多；[test] 保持文档顺序，同日交易的先后不变。
   List<TransactionEntry> transactionsWhere(
     bool Function(TransactionEntry) test,

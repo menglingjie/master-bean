@@ -381,6 +381,65 @@ void main() {
     expect(find.text('没有符合筛选条件的交易'), findsOneWidget);
   });
 
+  testWidgets('交易筛选：账户下拉精确匹配账户路径，不做关键字匹配', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '  name: "餐饮"\n'
+        '2026-01-01 open Expenses:Food:Snacks\n'
+        '  name: "零食"\n'
+        '2026-01-01 open Assets:Bank\n'
+        '  name: "银行卡"\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank  -35.00 CNY\n'
+        '2026-01-03 * "薯片"\n'
+        '  Expenses:Food:Snacks  8.00 CNY\n'
+        '  Assets:Bank  -8.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    Finder txnRow(String text) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(text));
+
+    // 时间筛选默认当前月；切到全部月份后两笔交易都可见。
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_all')));
+    await tester.pumpAndSettle();
+    expect(txnRow('午餐'), findsOneWidget);
+    expect(txnRow('薯片'), findsOneWidget);
+
+    // 选择「餐饮（Expenses:Food）」：只保留分录账户完全匹配的记录，
+    // 不会像关键字搜索那样命中 Expenses:Food:Snacks。
+    await openTxnPanel(tester, 'txn_toggle_account');
+    expect(find.byKey(const Key('txn_account_filter')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('txn_account_filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）').last);
+    await tester.pumpAndSettle();
+    expect(txnRow('午餐'), findsOneWidget);
+    expect(txnRow('薯片'), findsNothing);
+
+    // 收起面板后账户筛选仍生效。
+    await openTxnPanel(tester, 'txn_toggle_account');
+    expect(find.byKey(const Key('txn_account_filter')), findsNothing);
+    expect(txnRow('午餐'), findsOneWidget);
+    expect(txnRow('薯片'), findsNothing);
+
+    // 选择「全部账户」清除筛选。
+    await openTxnPanel(tester, 'txn_toggle_account');
+    await tester.tap(find.byKey(const Key('txn_account_filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部账户').last);
+    await tester.pumpAndSettle();
+    expect(txnRow('午餐'), findsOneWidget);
+    expect(txnRow('薯片'), findsOneWidget);
+  });
+
   testWidgets('交易页概览卡：支出/收入/结余与金额语义色', (tester) async {
     final controller = LedgerController(
       document: LedgerDocument.parse(
@@ -898,7 +957,7 @@ void main() {
   });
 
   /// 面板默认收起 + 时间筛选默认当前自然月。
-  testWidgets('交易页：概览/搜索/时间筛选默认收起，默认当前月', (tester) async {
+  testWidgets('交易页：概览/搜索/账户/时间筛选默认收起，默认当前月', (tester) async {
     final now = DateTime.now();
     final monthKey = monthKeyOf(now);
     final controller = LedgerController(
@@ -915,15 +974,17 @@ void main() {
     );
     await tester.pumpWidget(MasterBeanApp(controller: controller));
 
-    // 默认收起：三枚开关在，面板内容一律不渲染（不占用列表空间）
+    // 默认收起：四枚开关在，面板内容一律不渲染（不占用列表空间）
     for (final key in [
       'txn_toggle_overview',
       'txn_toggle_search',
+      'txn_toggle_account',
       'txn_toggle_month',
     ]) {
       expect(find.byKey(Key(key)), findsOneWidget, reason: key);
     }
     expect(find.byKey(const Key('txn_search')), findsNothing);
+    expect(find.byKey(const Key('txn_account_filter')), findsNothing);
     expect(find.byKey(const Key('txn_month_all')), findsNothing);
     expect(find.text('结余'), findsNothing);
 

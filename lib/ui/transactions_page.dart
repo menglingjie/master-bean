@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../account_templates.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
@@ -10,14 +11,16 @@ import 'widgets/section_card.dart';
 /// 交易页（UI-2026-12-06 §6.1）：可收起工具条 + 按日分组列表。
 ///
 /// 交互定稿：点行 = 编辑；行尾 ⋮ 菜单 = 编辑/删除。
-/// 概览 / 搜索 / 时间筛选默认收起（手风琴式互斥展开），不占用列表空间；
+/// 概览 / 搜索 / 账户 / 时间筛选默认收起（手风琴式互斥展开），不占用列表空间；
 /// 时间筛选默认选中当前自然月。
 class TransactionsPage extends StatefulWidget {
   final LedgerController controller;
   final String? month;
   final String query;
+  final String? account;
   final ValueChanged<String?> onMonthChanged;
   final ValueChanged<String> onQueryChanged;
+  final ValueChanged<String?> onAccountChanged;
   final void Function(TransactionEntry) onEdit;
   final void Function(TransactionEntry) onDelete;
   final VoidCallback onAdd;
@@ -27,8 +30,10 @@ class TransactionsPage extends StatefulWidget {
     required this.controller,
     required this.month,
     required this.query,
+    required this.account,
     required this.onMonthChanged,
     required this.onQueryChanged,
+    required this.onAccountChanged,
     required this.onEdit,
     required this.onDelete,
     required this.onAdd,
@@ -39,7 +44,7 @@ class TransactionsPage extends StatefulWidget {
 }
 
 /// 工具条可展开的面板（手风琴：同时只展开一个）。
-enum _FilterPanel { none, overview, search, month }
+enum _FilterPanel { none, overview, search, account, month }
 
 class _TransactionsPageState extends State<TransactionsPage> {
   _FilterPanel _panel = _FilterPanel.none;
@@ -52,9 +57,19 @@ class _TransactionsPageState extends State<TransactionsPage> {
     return all;
   }
 
-  String get _emptyMessage => widget.controller.hasTransactions
-      ? '没有符合筛选条件的交易'
-      : '还没有交易，点击右下角"记账"开始';
+  /// 可筛选账户取全部 open 指令；已关闭账户的历史交易仍可查看。
+  /// 选中账户若后来从 open 指令移除，也保留其显示项以便清除筛选。
+  List<OpenEntry> get _accountOptions {
+    final accounts = [...widget.controller.accounts];
+    final selected = widget.account;
+    if (selected != null && !accounts.any((a) => a.account == selected)) {
+      accounts.add(OpenEntry(const [], date: '', account: selected));
+    }
+    return accounts;
+  }
+
+  String get _emptyMessage =>
+      widget.controller.hasTransactions ? '没有符合筛选条件的交易' : '还没有交易，点击右下角"记账"开始';
 
   void _toggle(_FilterPanel panel) {
     setState(() => _panel = _panel == panel ? _FilterPanel.none : panel);
@@ -70,12 +85,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
       widget.controller,
       widget.month,
       widget.query,
+      account: widget.account,
     );
     return Column(
       children: [
         _FilterBar(
           month: widget.month,
           query: widget.query,
+          account: widget.account,
           openPanel: _panel,
           onToggle: _toggle,
         ),
@@ -113,6 +130,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     onChanged: widget.onQueryChanged,
                   ),
                 ),
+              if (_panel == _FilterPanel.account)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: _AccountFilterDropdown(
+                    account: widget.account,
+                    options: _accountOptions,
+                    onChanged: widget.onAccountChanged,
+                  ),
+                ),
               if (_panel == _FilterPanel.month)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -146,21 +172,27 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 }
 
-/// 月份 + 关键词过滤（沿用原有谓词，来源 ledger_home_page）。
+/// 月份 + 关键词 + 账户过滤（沿用原有谓词，来源 ledger_home_page）。
 List<TransactionEntry> filterTransactions(
   LedgerController controller,
   String? month,
-  String query,
-) {
+  String query, {
+  String? account,
+}) {
   // 无筛选时直接用已缓存的全量排序结果。
-  if (month == null && query.isEmpty) return controller.transactions;
+  if (month == null && query.isEmpty && account == null) {
+    return controller.transactions;
+  }
 
   final accountNames = {for (final a in controller.accounts) a.account: a.name};
   final needle = query.toLowerCase();
-  // 先按月份/关键词过滤，再只对命中结果排序。
+  // 先按月份/关键词/账户过滤，再只对命中结果排序。
   return controller.transactionsWhere((e) {
     final t = e.txn;
     if (month != null && !t.date.startsWith(month)) return false;
+    if (account != null && !t.postings.any((p) => p.account == account)) {
+      return false;
+    }
     if (needle.isNotEmpty) {
       final accountAliases = t.postings
           .map((p) => accountNames[p.account] ?? '')
@@ -183,16 +215,18 @@ List<TransactionEntry> filterTransactions(
   });
 }
 
-/// 工具条：概览 / 搜索 / 时间筛选 三枚开关，默认收起。
+/// 工具条：概览 / 搜索 / 账户 / 时间筛选四枚开关，默认收起。
 class _FilterBar extends StatelessWidget {
   final String? month;
   final String query;
+  final String? account;
   final _FilterPanel openPanel;
   final ValueChanged<_FilterPanel> onToggle;
 
   const _FilterBar({
     required this.month,
     required this.query,
+    required this.account,
     required this.openPanel,
     required this.onToggle,
   });
@@ -228,6 +262,15 @@ class _FilterBar extends StatelessWidget {
                 // 面板收起但关键词仍生效时，用角标提示。
                 dot: query.isNotEmpty,
                 onTap: () => onToggle(_FilterPanel.search),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              _FilterToggle(
+                key: const Key('txn_toggle_account'),
+                icon: Icons.account_balance_wallet_outlined,
+                label: '按账户',
+                active: openPanel == _FilterPanel.account,
+                dot: account != null,
+                onTap: () => onToggle(_FilterPanel.account),
               ),
             ],
           ),
@@ -492,6 +535,56 @@ class _SearchFieldState extends State<_SearchField> {
         onChanged: (q) {
           setState(() {}); // 刷新清除按钮显隐
           widget.onChanged(q.trim());
+        },
+      ),
+    );
+  }
+}
+
+/// 账户筛选：只匹配完整账户路径，不做关键词或前缀搜索。
+class _AccountFilterDropdown extends StatelessWidget {
+  final String? account;
+  final List<OpenEntry> options;
+  final ValueChanged<String?> onChanged;
+
+  const _AccountFilterDropdown({
+    required this.account,
+    required this.options,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SectionCard(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs,
+      ),
+      child: DropdownButtonFormField<String>(
+        key: const Key('txn_account_filter'),
+        initialValue: account ?? '',
+        isExpanded: true,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        decoration: const InputDecoration(labelText: '按账户筛选'),
+        items: [
+          const DropdownMenuItem(
+            key: Key('txn_account_all'),
+            value: '',
+            child: Text('全部账户'),
+          ),
+          for (final entry in options)
+            DropdownMenuItem(
+              key: Key('txn_account_${entry.account}'),
+              value: entry.account,
+              child: Text(
+                accountDisplay(entry),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onChanged: (value) {
+          if (value != null) onChanged(value.isEmpty ? null : value);
         },
       ),
     );

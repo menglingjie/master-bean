@@ -56,6 +56,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   /// 时间筛选默认当前自然月（概览默认选中当前月）；null = 全部月份。
   late String? _month = _currentMonth();
   String _query = '';
+  String? _account;
 
   LedgerController get controller => widget.controller;
 
@@ -846,8 +847,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         controller: controller,
         month: _month,
         query: _query,
+        account: _account,
         onMonthChanged: (m) => setState(() => _month = m),
         onQueryChanged: (q) => setState(() => _query = q),
+        onAccountChanged: (a) => setState(() => _account = a),
         onEdit: _editTransaction,
         onDelete: _deleteTransaction,
         onAdd: _addTransaction,
