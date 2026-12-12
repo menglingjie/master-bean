@@ -757,14 +757,21 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                     )
                   : null,
               // FAB 随 tab 切换：交易页=记账入口，账户页=添加账户。
+              // 账户按钮同样放在 Row 内，避免 Scaffold 把直接传入的扩展 FAB
+              // 识别成另一种切换动画，与交易 / 投资页的按钮组保持一致。
               floatingActionButton: switch (_tab) {
                 0 => _entryFab(context),
-                1 => FloatingActionButton.extended(
-                  key: const Key('add_account'),
-                  heroTag: 'add_account',
-                  onPressed: _addAccount,
-                  icon: const Icon(Icons.add),
-                  label: const Text('添加账户'),
+                1 => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FloatingActionButton.extended(
+                      key: const Key('add_account'),
+                      heroTag: 'add_account',
+                      onPressed: _addAccount,
+                      icon: const Icon(Icons.add),
+                      label: const Text('添加账户'),
+                    ),
+                  ],
                 ),
                 2 => Row(
                   mainAxisSize: MainAxisSize.min,

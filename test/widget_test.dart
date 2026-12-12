@@ -137,6 +137,33 @@ void main() {
     expect(find.text('已关闭'), findsOneWidget);
   });
 
+  testWidgets('交易、账户、投资的右下角按钮使用一致的切换动画', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    Future<void> expectSameFabTransition(String tab, Key buttonKey) async {
+      await tester.tap(find.text(tab));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Scaffold 对按钮组使用 ScaleTransition + RotationTransition；账户页不能
+      // 因为直接返回 FloatingActionButton.extended 而单独走扩展 FAB 动画。
+      expect(
+        find.ancestor(
+          of: find.byKey(buttonKey),
+          matching: find.byType(RotationTransition),
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await expectSameFabTransition('账户', const Key('add_account'));
+    await expectSameFabTransition('投资', const Key('buy_investment'));
+    await expectSameFabTransition('交易', const Key('add_txn'));
+  });
+
   testWidgets('添加自定义账户后出现在账户列表', (tester) async {
     final controller = LedgerController()..newLedger();
     await tester.pumpWidget(MasterBeanApp(controller: controller));
