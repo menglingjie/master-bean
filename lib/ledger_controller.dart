@@ -247,6 +247,20 @@ class LedgerController extends ChangeNotifier {
     }
   }
 
+  /// 确保期初权益账户存在；旧账本首次初始化持仓时自动补建。
+  void ensureOpeningBalancesAccount({String? date}) {
+    if (doc.openDirectives.any((a) => a.account == 'Equity:Opening-Balances')) {
+      return;
+    }
+    doc.appendOpen(
+      date: date ?? today(),
+      account: 'Equity:Opening-Balances',
+      name: '期初余额',
+    );
+    dirty = true;
+    _notifyChanged();
+  }
+
   /// 新建证券主数据与指定投资平台下的证券账户；commodity 已存在时复用。
   void addSecurity({
     required String date,

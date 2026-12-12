@@ -249,6 +249,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           quoteCurrency: security.quoteCurrency,
         );
       }
+      if (result.action == InvestmentEditorAction.initialize) {
+        controller.ensureOpeningBalancesAccount(date: date);
+      }
       controller.addTransaction(result.transaction);
     } on Object catch (e) {
       _showError('投资入账失败', e);
@@ -876,6 +879,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
             _openInvestmentEditor(InvestmentEditorAction.buy, holding: holding),
         onSell: (holding) => _openInvestmentEditor(
           InvestmentEditorAction.sell,
+          holding: holding,
+        ),
+        onInitialize: (holding) => _openInvestmentEditor(
+          InvestmentEditorAction.initialize,
           holding: holding,
         ),
         onCashDividend: (holding) =>

@@ -35,6 +35,127 @@ LedgerDocument buildTwoBuys() {
 }
 
 void main() {
+  group('期初持仓', () {
+    test('按显式成本批次入账，对方贷记期初权益且不产生现金', () {
+      final doc = LedgerDocument.parse('');
+      final plan = planInitialPosition(
+        date: '2026-01-01',
+        acquiredDate: '2025-06-15',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        units: d('100'),
+        costPerUnit: d('1400'),
+        currency: 'CNY',
+        narration: '期初持仓 贵州茅台',
+      );
+      expect(plan.costBasis.toPlainString(), '140000');
+      expect(plan.transaction.postings, hasLength(2));
+      expect(
+        plan.transaction.postings[0].amount.toString(),
+        '100.00 SH-600519',
+      );
+      expect(plan.transaction.postings[0].cost!.date, '2025-06-15');
+      expect(plan.transaction.postings[1].account, 'Equity:Opening-Balances');
+      expect(plan.transaction.postings[1].amount.toString(), '-140000.00 CNY');
+      expect(checkBalance(plan.transaction).balanced, isTrue);
+      expect(
+        plan.transaction.postings.every((p) => p.account != cashAccount),
+        isTrue,
+      );
+
+      doc.appendTransaction(plan.transaction);
+      final parsed = LedgerDocument.parse(doc.toText());
+      expect(parsed.transactions.single.hasComplexPostings, isFalse);
+      final holding = InvestmentReport.build(parsed).holdings.single;
+      expect(holding.units, d('100'));
+      expect(holding.costBasis, d('140000'));
+      expect(holding.averageCost.toPlainString(), '1400.000000');
+    });
+
+    test('期初批次参与后续 FIFO 卖出', () {
+      final doc = LedgerDocument.parse('');
+      doc.appendTransaction(
+        buildInitialPosition(
+          date: '2026-01-01',
+          acquiredDate: '2025-06-15',
+          securityAccount: securityAccount,
+          commodity: commodity,
+          units: d('100'),
+          costPerUnit: d('1400'),
+          currency: 'CNY',
+        ),
+      );
+      doc.appendTransaction(
+        buildBuy(
+          date: '2026-01-05',
+          securityAccount: securityAccount,
+          cashAccount: cashAccount,
+          feeAccount: feeAccount,
+          commodity: commodity,
+          units: d('100'),
+          price: d('1600'),
+          currency: 'CNY',
+        ),
+      );
+      final sale = planSell(
+        doc,
+        date: '2026-02-01',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d('150'),
+        price: d('1700'),
+        currency: 'CNY',
+      );
+      expect(sale.lots.map((lot) => lot.lot.acquiredDate), [
+        '2025-06-15',
+        '2026-01-05',
+      ]);
+      expect(sale.lots.map((lot) => lot.units.toPlainString()), ['100', '50']);
+      expect(sale.costBasis.toPlainString(), '220000');
+      expect(sale.gain.toPlainString(), '35000');
+    });
+
+    test('非法份额、成本和取得日期被拒绝', () {
+      expect(
+        () => planInitialPosition(
+          date: '2026-01-01',
+          securityAccount: securityAccount,
+          commodity: commodity,
+          units: d('0'),
+          costPerUnit: d('10'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planInitialPosition(
+          date: '2026-01-01',
+          securityAccount: securityAccount,
+          commodity: commodity,
+          units: d('1'),
+          costPerUnit: d('0'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planInitialPosition(
+          date: '2026-01-01',
+          acquiredDate: '2026-01-02',
+          securityAccount: securityAccount,
+          commodity: commodity,
+          units: d('1'),
+          costPerUnit: d('10'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
   group('买入构造', () {
     test('现金、成本与手续费严格平衡', () {
       final plan = planBuy(

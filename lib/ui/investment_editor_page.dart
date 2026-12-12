@@ -17,7 +17,7 @@ const _gainAccount = 'Income:Investments:Gains';
 /// 低于该宽度就改为纵向堆叠，避免提示文案被截成「代码，如……」。
 const double _fieldPairMinWidth = 480;
 
-enum InvestmentEditorAction { buy, sell }
+enum InvestmentEditorAction { buy, sell, initialize }
 
 class NewBrokerDraft {
   final String code;
@@ -102,6 +102,8 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   final _units = TextEditingController();
   final _amount = TextEditingController();
   final _price = TextEditingController();
+  final _costPerUnit = TextEditingController();
+  final _acquiredDate = TextEditingController();
   final _fee = TextEditingController();
   final _brokerCode = TextEditingController();
   final _brokerName = TextEditingController();
@@ -118,6 +120,9 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   String? _error;
 
   bool get _isBuy => widget.action == InvestmentEditorAction.buy;
+  bool get _isSell => widget.action == InvestmentEditorAction.sell;
+  bool get _isInitialize => widget.action == InvestmentEditorAction.initialize;
+  bool get _canCreateTarget => _isBuy || _isInitialize;
   InvestmentReport get _report => widget.controller.investmentReport;
 
   @override
@@ -131,19 +136,20 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           : 'Assets:Investments:${initial.broker}';
       _securityAccount = initial.account;
       _price.text = initial.price?.amount.number.toPlainString() ?? '';
-    } else if (!_isBuy && _report.holdings.isNotEmpty) {
+    } else if (_isSell && _report.holdings.isNotEmpty) {
       final holding = _report.holdings.first;
       _brokerAccount = 'Assets:Investments:${holding.broker}';
       _securityAccount = holding.account;
       _price.text = holding.price?.amount.number.toPlainString() ?? '';
-    } else if (_isBuy && widget.controller.brokerAccounts.isNotEmpty) {
+    } else if (_canCreateTarget &&
+        widget.controller.brokerAccounts.isNotEmpty) {
       _brokerAccount = widget.controller.brokerAccounts.first.account;
       final securities = _securityAccounts(_brokerAccount!);
       if (securities.isNotEmpty) _securityAccount = securities.first.account;
     }
-    _securityAccount ??= _isBuy ? _newOption : null;
-    _brokerAccount ??= _isBuy ? _newOption : null;
-    if (!_isBuy) {
+    _securityAccount ??= _canCreateTarget ? _newOption : null;
+    _brokerAccount ??= _canCreateTarget ? _newOption : null;
+    if (_isSell) {
       final positive = _report.holdings
           .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
           .toList();
@@ -177,6 +183,8 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
       _units,
       _amount,
       _price,
+      _costPerUnit,
+      _acquiredDate,
       _fee,
       _brokerCode,
       _brokerName,
@@ -216,7 +224,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   }
 
   String get _selectedCommodity {
-    if (!_isBuy) return _selectedHolding?.commodity ?? '';
+    if (_isSell) return _selectedHolding?.commodity ?? '';
     if (_securityAccount != _newOption) {
       return _commodityOf(_securityAccount!);
     }
@@ -227,14 +235,14 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
       widget.controller.securityByCommodity[_selectedCommodity];
 
   bool get _isFundSecurity {
-    if (_securityAccount == _newOption && _isBuy) {
+    if (_securityAccount == _newOption && _canCreateTarget) {
       return _type == 'fund' || _market == 'FUND';
     }
     return _selectedSecurityInfo?.type == 'fund';
   }
 
   String get _currency {
-    if (_securityAccount == _newOption && _isBuy) {
+    if (_securityAccount == _newOption && _canCreateTarget) {
       return _quoteCurrency.text.trim().toUpperCase();
     }
     return _selectedSecurityInfo?.quoteCurrency ??
@@ -243,7 +251,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   }
 
   String get _selectedSecurityName {
-    if (_securityAccount == _newOption && _isBuy) {
+    if (_securityAccount == _newOption && _canCreateTarget) {
       final name = _securityName.text.trim();
       return name.isEmpty ? _securityCode.text.trim() : name;
     }
@@ -274,7 +282,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   }
 
   String? get _effectiveSecurityAccount {
-    if (!_isBuy) return _securityAccount;
+    if (!_canCreateTarget) return _securityAccount;
     final broker = _effectiveBrokerAccount;
     if (broker == null) return null;
     if (_securityAccount != _newOption) return _securityAccount;
@@ -404,6 +412,38 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     }
   }
 
+  InitialPositionPlan? _initialPositionPreview() {
+    final account = _effectiveSecurityAccount;
+    final units = _decimal(_units);
+    final costPerUnit = _decimal(_costPerUnit);
+    final commodity = _selectedCommodity;
+    if (account == null ||
+        units == null ||
+        costPerUnit == null ||
+        commodity.isEmpty) {
+      return null;
+    }
+    try {
+      return planInitialPosition(
+        date: _date.text.trim(),
+        acquiredDate: _acquiredDate.text.trim().isEmpty
+            ? null
+            : _acquiredDate.text.trim(),
+        securityAccount: account,
+        commodity: commodity,
+        units: units,
+        costPerUnit: costPerUnit,
+        currency: _currency,
+        payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
+        narration: _narration.text.trim().isEmpty
+            ? '期初持仓 $_selectedSecurityName'
+            : _narration.text.trim(),
+      );
+    } on Object {
+      return null;
+    }
+  }
+
   SellPlan? _sellPreview() {
     final account = _securityAccount;
     final cash = _cashAccount;
@@ -442,7 +482,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
 
   void _submit() {
     try {
-      if (_isBuy) {
+      if (_canCreateTarget) {
         if (_effectiveBrokerAccount == null) {
           throw const FormatException('请选择或新建投资平台');
         }
@@ -454,14 +494,26 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                 _securityCode.text.trim().isEmpty)) {
           throw const FormatException('请填写证券名称和代码');
         }
-        if (_cashAccount == null) throw const FormatException('请选择付款账户');
-        final plan = _buyPreview();
-        if (plan == null) throw const FormatException('请完整填写买入份额/金额和价格');
+        final Transaction transaction;
+        if (_isBuy) {
+          if (_cashAccount == null) throw const FormatException('请选择付款账户');
+          final plan = _buyPreview();
+          if (plan == null) {
+            throw const FormatException('请完整填写买入份额/金额和价格');
+          }
+          transaction = plan.transaction;
+        } else {
+          final plan = _initialPositionPreview();
+          if (plan == null) {
+            throw const FormatException('请完整填写期初份额和每份成本');
+          }
+          transaction = plan.transaction;
+        }
         Navigator.pop(
           context,
           InvestmentEditorResult(
             action: widget.action,
-            transaction: plan.transaction,
+            transaction: transaction,
             newBroker: _brokerAccount == _newOption
                 ? NewBrokerDraft(
                     _brokerCode.text.trim().toUpperCase(),
@@ -527,6 +579,21 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     }
   }
 
+  Future<void> _pickAcquiredDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate:
+          DateTime.tryParse(_acquiredDate.text) ??
+          DateTime.tryParse(_date.text) ??
+          DateTime.now(),
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null && mounted) {
+      setState(() => _acquiredDate.text = _formatDate(picked));
+    }
+  }
+
   static String _formatDate(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
@@ -534,7 +601,11 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _isBuy ? '买入证券' : '卖出证券';
+    final title = _isBuy
+        ? '买入证券'
+        : _isInitialize
+        ? '初始化已有持仓'
+        : '卖出证券';
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -560,15 +631,15 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               children: [
                 SectionCard(
                   title: Text(
-                    _isBuy ? '投资标的' : '选择持仓',
+                    _isSell ? '选择持仓' : '投资标的',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  child: _isBuy ? _buyTargetForm() : _sellTargetForm(),
+                  child: _isSell ? _sellTargetForm() : _buyTargetForm(),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 SectionCard(
                   title: Text(
-                    '交易信息',
+                    _isInitialize ? '期初信息' : '交易信息',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   child: _transactionForm(),
@@ -621,7 +692,13 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                       child: FilledButton(
                         key: const Key('investment_editor_submit'),
                         onPressed: _submit,
-                        child: Text(_isBuy ? '确认买入' : '确认卖出'),
+                        child: Text(
+                          _isBuy
+                              ? '确认买入'
+                              : _isInitialize
+                              ? '确认初始化'
+                              : '确认卖出',
+                        ),
                       ),
                     ),
                   ],
@@ -905,6 +982,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   }
 
   Widget _transactionForm() {
+    if (_isInitialize) return _initializationForm();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1038,10 +1116,112 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     );
   }
 
+  Widget _initializationForm() {
+    final colors = AppTheme.colorsOf(context);
+    final unitLabel = _isFundSecurity ? '份' : '股';
+    final holding = _selectedHolding;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const Key('investment_date'),
+          controller: _date,
+          decoration: InputDecoration(
+            labelText: '期初日期 YYYY-MM-DD',
+            suffixIcon: IconButton(
+              key: const Key('investment_date_pick'),
+              icon: const Icon(Icons.calendar_today_outlined),
+              onPressed: _pickDate,
+            ),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        if (holding != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              '该账户当前已有 ${holding.units.toPlainString()} $unitLabel，'
+              '本次会新增一个期初成本批次。',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+          ),
+        const SizedBox(height: AppSpacing.md),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('investment_units'),
+                controller: _units,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(labelText: '期初$unitLabel'),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: TextField(
+                key: const Key('investment_cost'),
+                controller: _costPerUnit,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: '每$unitLabel成本（$_currency）',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          key: const Key('investment_acquired_date'),
+          controller: _acquiredDate,
+          decoration: InputDecoration(
+            labelText: '取得日期（可空，默认期初日期）',
+            suffixIcon: IconButton(
+              key: const Key('investment_acquired_date_pick'),
+              icon: const Icon(Icons.event_outlined),
+              onPressed: _pickAcquiredDate,
+            ),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          '期初份额按填写的成本形成买入批次，并贷记 '
+          'Equity:Opening-Balances，不扣银行卡或平台现金。'
+          '历史成本未知时，可按期初当日的价格/净值填写；'
+          '不同取得日期或成本请分批初始化。',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: colors.muted),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          key: const Key('investment_payee'),
+          controller: _payee,
+          decoration: const InputDecoration(labelText: '对方（可空）'),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        TextField(
+          key: const Key('investment_narration'),
+          controller: _narration,
+          decoration: InputDecoration(labelText: '摘要（默认“期初持仓 证券名”）'),
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
+    );
+  }
+
   Widget _previewCard() {
     final colors = AppTheme.colorsOf(context);
     final buy = _isBuy ? _buyPreview() : null;
-    final sell = _isBuy ? null : _sellPreview();
+    final initial = _isInitialize ? _initialPositionPreview() : null;
+    final sell = _isSell ? _sellPreview() : null;
     return SectionCard(
       title: Text('入账预览', style: Theme.of(context).textTheme.titleMedium),
       child: Column(
@@ -1053,6 +1233,24 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             Text(
               '获得 ${_plannedUnits!.toPlainString()} $_selectedCommodity · '
               '成本价 ${formatCurrencyValue(_decimal(_price)!)} ${buy.currency}',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+          ] else if (initial != null) ...[
+            Text(
+              '新增 ${initial.units.toPlainString()} $_selectedCommodity · '
+              '成本 ${formatCurrencyValue(initial.costBasis)} ${initial.currency}',
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '取得日期 ${initial.transaction.postings.first.cost!.date} · '
+              '对方账户 Equity:Opening-Balances',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '不涉及现金，不记买入费用',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
             ),
@@ -1080,7 +1278,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               ),
           ] else
             Text(
-              '填写完整后显示现金、成本与盈亏',
+              _isInitialize ? '填写完整后显示期初份额与成本' : '填写完整后显示现金、成本与盈亏',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
             ),

@@ -12,6 +12,7 @@ class InvestmentsPage extends StatelessWidget {
   final LedgerController controller;
   final void Function(Holding? holding) onBuy;
   final void Function(Holding? holding) onSell;
+  final void Function(Holding? holding) onInitialize;
   final void Function(Holding holding) onCashDividend;
   final void Function(Holding holding) onReinvestDividend;
   final VoidCallback onUpdatePrices;
@@ -23,6 +24,7 @@ class InvestmentsPage extends StatelessWidget {
     required this.controller,
     required this.onBuy,
     required this.onSell,
+    required this.onInitialize,
     required this.onCashDividend,
     required this.onReinvestDividend,
     required this.onUpdatePrices,
@@ -76,7 +78,7 @@ class InvestmentsPage extends StatelessWidget {
             height: 360,
             child: EmptyState(
               icon: Icons.candlestick_chart_outlined,
-              message: '还没有投资持仓，先买入一只证券',
+              message: '还没有投资持仓，可买入或初始化已有份额',
               actionLabel: '买入证券',
               onAction: () => onBuy(null),
             ),
@@ -89,20 +91,32 @@ class InvestmentsPage extends StatelessWidget {
               holdings: report.holdingsUnderBroker(broker),
               onBuy: onBuy,
               onSell: onSell,
+              onInitialize: onInitialize,
               onCashDividend: onCashDividend,
               onReinvestDividend: onReinvestDividend,
               onOpenDetail: onOpenDetail,
             ),
-        if (brokers.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: const Key('investment_update_prices'),
-              onPressed: onUpdatePrices,
-              icon: const Icon(Icons.price_change_outlined),
-              label: const Text('批量更新净值/价格'),
-            ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            spacing: AppSpacing.md,
+            children: [
+              if (brokers.isNotEmpty)
+                TextButton.icon(
+                  key: const Key('investment_update_prices'),
+                  onPressed: onUpdatePrices,
+                  icon: const Icon(Icons.price_change_outlined),
+                  label: const Text('批量更新净值/价格'),
+                ),
+              TextButton.icon(
+                key: const Key('initialize_investment'),
+                onPressed: () => onInitialize(null),
+                icon: const Icon(Icons.playlist_add_outlined),
+                label: const Text('初始化已有持仓'),
+              ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -221,6 +235,7 @@ class _BrokerSection extends StatelessWidget {
   final List<Holding> holdings;
   final void Function(Holding? holding) onBuy;
   final void Function(Holding? holding) onSell;
+  final void Function(Holding? holding) onInitialize;
   final void Function(Holding holding) onCashDividend;
   final void Function(Holding holding) onReinvestDividend;
   final void Function(Holding holding) onOpenDetail;
@@ -231,6 +246,7 @@ class _BrokerSection extends StatelessWidget {
     required this.holdings,
     required this.onBuy,
     required this.onSell,
+    required this.onInitialize,
     required this.onCashDividend,
     required this.onReinvestDividend,
     required this.onOpenDetail,
@@ -285,6 +301,7 @@ class _BrokerSection extends StatelessWidget {
                 holding: holding,
                 onBuy: () => onBuy(holding),
                 onSell: () => onSell(holding),
+                onInitialize: () => onInitialize(holding),
                 onCashDividend: () => onCashDividend(holding),
                 onReinvestDividend: () => onReinvestDividend(holding),
                 onOpenDetail: () => onOpenDetail(holding),
@@ -302,6 +319,7 @@ class _HoldingRow extends StatelessWidget {
   final Holding holding;
   final VoidCallback onBuy;
   final VoidCallback onSell;
+  final VoidCallback onInitialize;
   final VoidCallback onCashDividend;
   final VoidCallback onReinvestDividend;
   final VoidCallback onOpenDetail;
@@ -311,6 +329,7 @@ class _HoldingRow extends StatelessWidget {
     required this.holding,
     required this.onBuy,
     required this.onSell,
+    required this.onInitialize,
     required this.onCashDividend,
     required this.onReinvestDividend,
     required this.onOpenDetail,
@@ -385,6 +404,8 @@ class _HoldingRow extends StatelessWidget {
                   onBuy();
                 case 'sell':
                   onSell();
+                case 'initialize':
+                  onInitialize();
                 case 'cashDividend':
                   onCashDividend();
                 case 'reinvestDividend':
@@ -396,6 +417,7 @@ class _HoldingRow extends StatelessWidget {
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'buy', child: Text('买入')),
               PopupMenuItem(value: 'sell', child: Text('卖出')),
+              PopupMenuItem(value: 'initialize', child: Text('补记期初批次')),
               PopupMenuItem(value: 'cashDividend', child: Text('现金分红')),
               PopupMenuItem(value: 'reinvestDividend', child: Text('红利再投')),
               PopupMenuItem(value: 'detail', child: Text('详情')),

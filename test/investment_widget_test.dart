@@ -65,6 +65,109 @@ LedgerController investmentController({bool secondBuy = false}) {
 }
 
 void main() {
+  testWidgets('初始化记账前已有股票：不扣现金，建立成本批次并贷记期初余额', (tester) async {
+    final controller = LedgerController();
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+
+    await visible(tester, find.byKey(const Key('initialize_investment')));
+    await tester.tap(find.byKey(const Key('initialize_investment')));
+    await tester.pumpAndSettle();
+    expect(find.text('初始化已有持仓'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('investment_new_broker_name')),
+      '华泰证券',
+    );
+    await tester.enterText(
+      find.byKey(const Key('investment_new_broker_code')),
+      'HTZQ',
+    );
+    await tester.enterText(
+      find.byKey(const Key('investment_new_security_name')),
+      '贵州茅台',
+    );
+    await tester.enterText(
+      find.byKey(const Key('investment_new_security_code')),
+      '600519',
+    );
+    await visible(tester, find.byKey(const Key('investment_units')));
+    await tester.enterText(find.byKey(const Key('investment_units')), '100');
+    await tester.enterText(find.byKey(const Key('investment_cost')), '1400');
+    await tester.enterText(
+      find.byKey(const Key('investment_acquired_date')),
+      '2025-06-15',
+    );
+    await tester.tap(find.byKey(const Key('investment_editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(
+      controller.doc.openDirectives.map((a) => a.account),
+      containsAll([
+        'Assets:Investments:HTZQ',
+        cashAccount,
+        securityAccount,
+        'Equity:Opening-Balances',
+      ]),
+    );
+    final entry = controller.doc.transactions.single;
+    expect(entry.txn.narration, '期初持仓 贵州茅台');
+    expect(entry.hasComplexPostings, isFalse);
+    expect(checkBalance(entry.txn).balanced, isTrue);
+    expect(entry.txn.postings, hasLength(2));
+    expect(entry.txn.postings[0].account, securityAccount);
+    expect(entry.txn.postings[0].amount.toString(), '100.00 SH-600519');
+    expect(entry.txn.postings[0].cost!.date, '2025-06-15');
+    expect(entry.txn.postings[1].account, 'Equity:Opening-Balances');
+    expect(entry.txn.postings[1].amount.toString(), '-140000.00 CNY');
+    expect(entry.txn.postings.any((p) => p.account == cashAccount), isFalse);
+    final holding = controller.investmentReport.holdings.single;
+    expect(holding.units, d('100'));
+    expect(holding.costBasis, d('140000'));
+  });
+
+  testWidgets('已有基金账户可初始化期初份额，表单无需现金账户', (tester) async {
+    final controller = LedgerController();
+    controller.addBroker(date: '2026-01-01', code: 'ALIPAY', name: '支付宝');
+    controller.addSecurity(
+      date: '2026-01-01',
+      brokerAccount: 'Assets:Investments:ALIPAY',
+      commodity: 'FUND-110020',
+      name: '易方达蓝筹精选混合',
+      code: '110020',
+      market: 'FUND',
+      type: 'fund',
+      quoteCurrency: 'CNY',
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await visible(tester, find.byKey(const Key('initialize_investment')));
+    await tester.tap(find.byKey(const Key('initialize_investment')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('investment_cash_account')), findsNothing);
+    await visible(tester, find.byKey(const Key('investment_units')));
+    await tester.enterText(
+      find.byKey(const Key('investment_units')),
+      '123.4567',
+    );
+    await tester.enterText(find.byKey(const Key('investment_cost')), '1.2345');
+    await tester.tap(find.byKey(const Key('investment_editor_submit')));
+    await tester.pumpAndSettle();
+
+    final txn = controller.doc.transactions.single.txn;
+    expect(txn.postings.first.account, 'Assets:Investments:ALIPAY:FUND-110020');
+    expect(txn.postings.first.amount!.currency, 'FUND-110020');
+    expect(txn.postings.first.cost!.number, d('1.2345'));
+    expect(txn.postings.last.amount!.number, -(d('123.4567') * d('1.2345')));
+    expect(checkBalance(txn).balanced, isTrue);
+    expect(controller.investmentReport.holdings.single.units, d('123.4567'));
+  });
+
   testWidgets('首次买入：同时创建券商、证券、现金/费用/收益账户并平衡入账', (tester) async {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));

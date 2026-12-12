@@ -1,3 +1,4 @@
+import 'account.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'document.dart';
@@ -446,6 +447,103 @@ Transaction buildBuy({
   price: price,
   currency: currency,
   fee: fee,
+  payee: payee,
+  narration: narration,
+).transaction;
+
+/// 期初持仓预览与交易：把记账前已持有的份额作为显式成本批次入账。
+final class InitialPositionPlan {
+  final Transaction transaction;
+  final Decimal units;
+  final Decimal costPerUnit;
+  final Decimal costBasis;
+  final String currency;
+
+  const InitialPositionPlan({
+    required this.transaction,
+    required this.units,
+    required this.costPerUnit,
+    required this.costBasis,
+    required this.currency,
+  });
+}
+
+/// 构造期初持仓：证券按成本入账，对方贷记期初权益，不经过现金账户。
+///
+/// 取得日期写入成本批次，后续卖出仍按 FIFO 结转。不同取得日期或成本的
+/// 份额应分批调用本构造函数，分别形成 lot。
+InitialPositionPlan planInitialPosition({
+  required String date,
+  required String securityAccount,
+  required String commodity,
+  required Decimal units,
+  required Decimal costPerUnit,
+  required String currency,
+  String equityAccount = 'Equity:Opening-Balances',
+  String? acquiredDate,
+  String? payee,
+  String narration = '',
+}) {
+  final zero = Decimal.fromInt(0);
+  final effectiveAcquiredDate = acquiredDate ?? date;
+  if (units.compareTo(zero) <= 0) throw ArgumentError('期初份额必须大于零');
+  if (costPerUnit.compareTo(zero) <= 0) throw ArgumentError('期初成本必须大于零');
+  if (!Amount.isValidCurrency(commodity) || !Amount.isValidCurrency(currency)) {
+    throw ArgumentError('非法货币代码');
+  }
+  final datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  if (!datePattern.hasMatch(date)) throw ArgumentError('非法日期: $date');
+  if (!datePattern.hasMatch(effectiveAcquiredDate)) {
+    throw ArgumentError('非法取得日期: $effectiveAcquiredDate');
+  }
+  if (effectiveAcquiredDate.compareTo(date) > 0) {
+    throw ArgumentError('取得日期不能晚于期初日期');
+  }
+  if (!Account.isValid(securityAccount) || !Account.isValid(equityAccount)) {
+    throw ArgumentError('非法账户');
+  }
+  final costBasis = units * costPerUnit;
+  return InitialPositionPlan(
+    transaction: Transaction(
+      date: date,
+      payee: payee,
+      narration: narration,
+      postings: [
+        Posting(
+          securityAccount,
+          Amount(units, commodity),
+          Cost(costPerUnit, currency, date: effectiveAcquiredDate),
+        ),
+        Posting(equityAccount, Amount(-costBasis, currency)),
+      ],
+    ),
+    units: units,
+    costPerUnit: costPerUnit,
+    costBasis: costBasis,
+    currency: currency,
+  );
+}
+
+Transaction buildInitialPosition({
+  required String date,
+  required String securityAccount,
+  required String commodity,
+  required Decimal units,
+  required Decimal costPerUnit,
+  required String currency,
+  String equityAccount = 'Equity:Opening-Balances',
+  String? acquiredDate,
+  String? payee,
+  String narration = '',
+}) => planInitialPosition(
+  date: date,
+  securityAccount: securityAccount,
+  commodity: commodity,
+  units: units,
+  costPerUnit: costPerUnit,
+  currency: currency,
+  equityAccount: equityAccount,
+  acquiredDate: acquiredDate,
   payee: payee,
   narration: narration,
 ).transaction;
