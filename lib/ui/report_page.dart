@@ -45,7 +45,11 @@ class _ReportPageState extends State<ReportPage> {
 
   @override
   Widget build(BuildContext context) {
-    final names = {for (final a in controller.accounts) a.account: a.name};
+    final names = {
+      for (final a in controller.accounts) a.account: a.name,
+      // 资产卡片中的投资汇总行；明细在下方投资卡片中按券商展开。
+      'Assets:Investments': '投资',
+    };
     return DefaultTabController(
       length: 3,
       child: Column(
@@ -107,19 +111,33 @@ class _BalanceSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final basis = controller.valuationBasis;
     final investmentReport = controller.investmentReport;
-    final assets = _addAmounts(
-      report.totalUnder('Assets'),
-      InvestmentReport.totalsFor(investmentReport.holdings, basis: basis),
+    final investmentValue = InvestmentReport.totalsFor(
+      investmentReport.holdings,
+      basis: basis,
     );
+    // 投资证券不在普通资产行中，现金余额仍保留在 LedgerReport 中。
+    // 先汇总平台现金，再和持仓估值合并，避免合计里出现不可见余额。
+    final investmentPlatform = _sumReportLines(
+      report
+          .linesUnder('Assets')
+          .where((line) => line.account.startsWith('Assets:Investments:')),
+    );
+    final investmentAssets = _addAmounts(investmentPlatform, investmentValue);
+    final regularAssetLines = report
+        .linesUnder('Assets')
+        .where((line) => !line.account.startsWith('Assets:Investments:'))
+        .toList();
+    final assetLines = [
+      ...regularAssetLines,
+      if (investmentAssets.isNotEmpty)
+        ReportLine('Assets:Investments', investmentAssets),
+    ];
+    final assets = _sumReportLines(assetLines);
     final liabilities = report.totalUnder('Liabilities');
     final net = _netWith(basis);
     final netNegative = net.values.any(
       (v) => v.compareTo(Decimal.fromInt(0)) < 0,
     );
-    final assetLines = report
-        .linesUnder('Assets')
-        .where((line) => !line.account.startsWith('Assets:Investments:'))
-        .toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -189,7 +207,7 @@ class _BalanceSheet extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         _Section(title: '资产', lines: assetLines, total: assets, names: names),
-        if (investmentReport.holdings.isNotEmpty) ...[
+        if (investmentAssets.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),
           _InvestmentBalanceSection(controller: controller),
         ],
@@ -214,18 +232,34 @@ class _InvestmentBalanceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final investment = controller.investmentReport;
+    final report = controller.report;
     final basis = controller.valuationBasis;
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
-    final brokers = investment.brokers;
+    final brokers = <String>{
+      ...investment.brokers,
+      for (final line in report.linesUnder('Assets'))
+        if (line.account.startsWith('Assets:Investments:'))
+          line.account.split(':')[2],
+    }.toList()..sort();
+    final platformCash = _sumReportLines(
+      report
+          .linesUnder('Assets')
+          .where((line) => line.account.startsWith('Assets:Investments:')),
+    );
+    final investmentAssets = _addAmounts(
+      platformCash,
+      InvestmentReport.totalsFor(investment.holdings, basis: basis),
+    );
     return SectionCard(
-      title: Text('投资', style: theme.textTheme.titleMedium),
+      title: Text('投资明细', style: theme.textTheme.titleMedium),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final broker in brokers) ...[
             Builder(
               builder: (context) {
+                final brokerAccount = 'Assets:Investments:$broker';
                 final holdings = investment.holdingsUnderBroker(broker);
                 final value = InvestmentReport.totalsFor(
                   holdings,
@@ -235,8 +269,20 @@ class _InvestmentBalanceSection extends StatelessWidget {
                   holdings,
                   basis: ValuationBasis.cost,
                 );
+                final cash = _sumReportLines(
+                  report.lines.where(
+                    (line) =>
+                        line.account == brokerAccount ||
+                        line.account.startsWith('$brokerAccount:'),
+                  ),
+                );
+                final total = _addAmounts(cash, value);
+                final holdingsText =
+                    '持仓${basis == ValuationBasis.market ? '市值' : '成本'} '
+                    '${formatAmountsMap(value)}'
+                    '${basis == ValuationBasis.market ? ' · 成本 ${formatAmountsMap(cost)}' : ''}';
                 final open = controller.accounts
-                    .where((a) => a.account == 'Assets:Investments:$broker')
+                    .where((a) => a.account == brokerAccount)
                     .firstOrNull;
                 return Row(
                   children: [
@@ -249,7 +295,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
                             style: theme.textTheme.bodyMedium,
                           ),
                           Text(
-                            '成本 ${formatAmountsMap(cost)}',
+                            '平台现金 ${formatAmountsMap(cash)}\n$holdingsText',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.muted,
                             ),
@@ -258,7 +304,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
                       ),
                     ),
                     AmountText.multi(
-                      value,
+                      total,
                       style: AppText.amountSm(theme.colorScheme.onSurface),
                     ),
                   ],
@@ -268,6 +314,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
           ],
           const Divider(),
+          _reportTotalRow(context, '投资合计', investmentAssets),
           _reportTotalRow(
             context,
             '浮动盈亏',
@@ -314,7 +361,7 @@ Widget _reportTotalRow(
   );
 }
 
-Map<String, Decimal> _sumReportLines(List<ReportLine> lines) {
+Map<String, Decimal> _sumReportLines(Iterable<ReportLine> lines) {
   final result = <String, Decimal>{};
   for (final line in lines) {
     for (final entry in line.amounts.entries) {

@@ -457,6 +457,8 @@ void main() {
 
   testWidgets('批量更新净值并切换报表成本/市值口径', (tester) async {
     final controller = investmentController();
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MasterBeanApp(controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
@@ -481,10 +483,18 @@ void main() {
     await tester.pumpAndSettle();
     // 现金 -150005 + 市值 170000 = 净资产 19995。
     expect(find.text('+19,995.00 CNY'), findsOneWidget);
+    // 资产卡片的投资汇总行与投资明细均可追溯：平台现金 + 持仓估值。
+    expect(find.text('Assets:Investments'), findsOneWidget);
+    expect(find.text('19,995.00 CNY'), findsWidgets);
+    expect(find.text('投资明细'), findsOneWidget);
+    expect(find.textContaining('平台现金 -150,005.00 CNY'), findsOneWidget);
+    expect(find.textContaining('持仓市值 170,000.00 CNY'), findsOneWidget);
+    expect(find.text('投资合计'), findsOneWidget);
     await tester.tap(find.byKey(const Key('report_basis_cost')));
     await tester.pumpAndSettle();
     // 现金 -150005 + 成本 150000 = -5。
     expect(find.text('-5.00 CNY'), findsWidgets);
+    expect(find.textContaining('持仓成本 150,000.00 CNY'), findsOneWidget);
     expect(controller.valuationBasis, ValuationBasis.cost);
   });
 
