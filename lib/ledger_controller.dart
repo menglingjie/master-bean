@@ -387,22 +387,28 @@ class LedgerController extends ChangeNotifier {
   }
 
   /// 批量更新净值，只有一次 dirty/自动保存/界面通知。
+  /// [metadataByCommodity] 按 commodity 记录 price 指令来源，缺省为 manual。
   void updatePrices({
     required String date,
     required Map<String, Amount> prices,
+    Map<String, Map<String, String>> metadataByCommodity = const {},
   }) {
     if (prices.isEmpty) return;
     for (final entry in prices.entries) {
+      final metadata = metadataByCommodity[entry.key] ?? const {
+        'source': 'manual',
+      };
       doc.appendPrice(
         date: date,
         commodity: entry.key,
         amount: entry.value,
-        metadata: const {'source': 'manual'},
+        metadata: metadata,
       );
       logger.info('investment.price_update', {
         'date': date,
         'commodity': entry.key,
         'amount': entry.value.toString(),
+        'source': metadata['source'],
       });
     }
     dirty = true;

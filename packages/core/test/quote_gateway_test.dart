@@ -1,0 +1,149 @@
+import 'dart:convert';
+
+import 'package:master_bean_core/master_bean_core.dart';
+import 'package:test/test.dart';
+
+QuoteGatewayConfig config() => const QuoteGatewayConfig(
+  enabled: true,
+  endpoint: 'https://quote.test/',
+  apiKey: 'k1',
+);
+
+Map<String, dynamic> payload({
+  String symbol = 'SH-600519',
+  String price = '1700.00',
+  String date = '2026-12-11',
+}) => {
+  'asOf': date,
+  'quotes': [
+    {
+      'symbol': symbol,
+      'name': '贵州茅台',
+      'price': price,
+      'currency': 'CNY',
+      'date': date,
+      'source': 'tencent',
+      'stale': false,
+      'fetchedAt': '2026-12-13T10:00:00+08:00',
+    },
+  ],
+  'errors': [],
+  'meta': {'latencyMs': 12},
+};
+
+void main() {
+  group('QuoteGatewayConfig', () {
+    test('默认关闭，未配置 endpoint 时不构造请求', () {
+      expect(const QuoteGatewayConfig().isConfigured, isFalse);
+      expect(
+        const QuoteGatewayConfig(enabled: true, endpoint: ' ').isConfigured,
+        isFalse,
+      );
+    });
+
+    test('quotesUri 去掉末尾斜杠并编码 symbols', () {
+      final uri = config().quotesUri(['SH-600519', 'FUND-000001']);
+      expect(uri.path, '/v1/quotes');
+      expect(uri.queryParameters['symbols'], 'SH-600519,FUND-000001');
+      expect(uri.host, 'quote.test');
+    });
+  });
+
+  group('QuoteGatewayClient', () {
+    test('解析 quotes/errors/asOf，并带上 API Key 请求头', () async {
+      Uri? requested;
+      Map<String, String>? headers;
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, h) async {
+          requested = uri;
+          headers = h;
+          return jsonEncode({
+            ...payload(),
+            'errors': [
+              {'symbol': 'FUND-000001', 'reason': 'not_found'},
+            ],
+          });
+        },
+      );
+      final result = await client.fetch(['SH-600519', 'FUND-000001']);
+      expect(requested!.queryParameters['symbols'], 'SH-600519,FUND-000001');
+      expect(headers!['X-Quote-Key'], 'k1');
+      expect(headers!['accept'], 'application/json');
+      expect(result.asOf, '2026-12-11');
+      expect(result.quotes.keys.single, 'SH-600519');
+      final quote = result.quotes['SH-600519']!;
+      expect(quote.price.compareTo(Decimal.parse('1700')), 0);
+      expect(quote.date, '2026-12-11');
+      expect(quote.source, 'tencent');
+      expect(quote.fetchedAt, '2026-12-13T10:00:00+08:00');
+      expect(result.errors, {'FUND-000001': 'not_found'});
+      expect(result.latencyMs, 12);
+    });
+
+    test('单个坏数据只影响该证券，不拖垮整批', () async {
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async => jsonEncode(payload(price: '0')),
+      );
+      final result = await client.fetch(['SH-600519']);
+      expect(result.quotes, isEmpty);
+      expect(result.errors, {'SH-600519': 'parse_error'});
+    });
+
+    test('超过 50 个代码自动分批并合并，asOf 取最大值', () async {
+      final symbols = List.generate(
+        60,
+        (i) => 'FUND-${(100000 + i).toString()}',
+      );
+      final uris = <Uri>[];
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async {
+          uris.add(uri);
+          final batch = uri.queryParameters['symbols']!.split(',');
+          return jsonEncode({
+            'asOf': uris.length == 1 ? '2026-12-10' : '2026-12-11',
+            'quotes': [
+              for (final symbol in batch)
+                {
+                  'symbol': symbol,
+                  'name': symbol,
+                  'price': '1.0000',
+                  'currency': 'CNY',
+                  'date': '2026-12-11',
+                  'source': 'tencent',
+                },
+            ],
+            'errors': [],
+          });
+        },
+      );
+      final result = await client.fetch(symbols);
+      expect(uris, hasLength(2));
+      expect(result.quotes, hasLength(60));
+      expect(result.asOf, '2026-12-11');
+    });
+
+    test('非 2xx 响应向上抛出网关异常', () async {
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async =>
+            throw const QuoteGatewayException('行情网关请求失败', statusCode: 502),
+      );
+      expect(
+        () => client.fetch(['SH-600519']),
+        throwsA(isA<QuoteGatewayException>()),
+      );
+    });
+
+    test('未配置时不发请求', () async {
+      final client = QuoteGatewayClient(config: const QuoteGatewayConfig());
+      expect(
+        () => client.fetch(['SH-600519']),
+        throwsA(isA<QuoteGatewayException>()),
+      );
+      expect(await client.fetch(const []), isA<QuoteFetchResult>());
+    });
+  });
+}

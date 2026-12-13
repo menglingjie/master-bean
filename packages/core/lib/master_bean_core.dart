@@ -17,5 +17,6 @@ export 'src/llm.dart';
 export 'src/llm_amount_mask.dart';
 export 'src/logging.dart';
 export 'src/price.dart';
+export 'src/quote_gateway.dart';
 export 'src/report.dart';
 export 'src/transaction.dart';

@@ -21,8 +21,8 @@ Future<bool?> showSettings(
 
 /// 设置：LLM（OpenAI 兼容 API + 默认扣款账户）与诊断日志开关。
 /// 保存到本地配置文件（~/.master_bean/config.json、logging.json）。
-/// 设置：自动保存、LLM（OpenAI 兼容 API + 默认扣款账户）与诊断日志开关。
-/// 保存到本地配置文件（~/.master_bean/save.json、config.json、logging.json）。
+/// 设置：自动保存、LLM（OpenAI 兼容 API + 默认扣款账户）、行情网关与诊断日志开关。
+/// 保存到本地配置文件（~/.master_bean/save.json、config.json、quotes.json、logging.json）。
 class SettingsPage extends StatefulWidget {
   final List<OpenEntry> accounts;
 
@@ -36,11 +36,14 @@ class _SettingsPageState extends State<SettingsPage> {
   final _baseUrl = TextEditingController();
   final _apiKey = TextEditingController();
   final _model = TextEditingController();
+  final _quoteEndpoint = TextEditingController();
+  final _quoteApiKey = TextEditingController();
   String? _defaultPayment;
   bool _maskAmounts = true;
   bool _loggingEnabled = false;
   String? _logDirectory;
   bool _autoSave = true;
+  bool _quoteEnabled = false;
 
   @override
   void initState() {
@@ -57,6 +60,11 @@ class _SettingsPageState extends State<SettingsPage> {
     _logDirectory = logConfig.directory;
 
     _autoSave = AutoSaveConfig.load().enabled;
+
+    final quoteConfig = QuoteGatewayConfig.load();
+    _quoteEnabled = quoteConfig.enabled;
+    _quoteEndpoint.text = quoteConfig.endpoint;
+    _quoteApiKey.text = quoteConfig.apiKey;
   }
 
   @override
@@ -64,6 +72,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _baseUrl.dispose();
     _apiKey.dispose();
     _model.dispose();
+    _quoteEndpoint.dispose();
+    _quoteApiKey.dispose();
     super.dispose();
   }
 
@@ -87,6 +97,11 @@ class _SettingsPageState extends State<SettingsPage> {
       );
 
       AutoSaveConfig(enabled: _autoSave).save();
+      QuoteGatewayConfig(
+        enabled: _quoteEnabled,
+        endpoint: _quoteEndpoint.text.trim(),
+        apiKey: _quoteApiKey.text.trim(),
+      ).save();
     } on Object catch (e) {
       // 某个配置写盘失败时也不能让页面卡死：提示错误后照常关闭设置页。
       // 图标用 onInverseSurface，深色主题下 SnackBar 背景偏亮也能看清。
@@ -375,6 +390,62 @@ class _SettingsPageState extends State<SettingsPage> {
                             : '${a.name}（${a.account}）'),
                 ],
                 onSelected: (v) => setState(() => _defaultPayment = v),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SectionCard(
+          title: Text('行情网关（批量更新净值）', style: theme.textTheme.titleMedium),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('启用联网获取行情', style: theme.textTheme.titleSmall),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          '未开启或地址为空时，投资页不显示“从网络获取”按钮',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppTheme.colorsOf(context).muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('quote_gateway_enabled'),
+                    value: _quoteEnabled,
+                    onChanged: (v) => setState(() => _quoteEnabled = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                key: const Key('quote_gateway_endpoint'),
+                controller: _quoteEndpoint,
+                decoration: const InputDecoration(
+                  labelText: '网关 API 地址',
+                  hintText: 'https://quote.example.com',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                key: const Key('quote_gateway_api_key'),
+                controller: _quoteApiKey,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'API Key（可空）'),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                '只发送证券代码（如 SH-600519、FUND-000001），不上传账本或金额。'
+                '获取后仅填充批量更新对话框，确认后才写入账本。',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: AppTheme.colorsOf(context).muted),
               ),
             ],
           ),

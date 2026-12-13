@@ -4,21 +4,34 @@ import 'package:master_bean_core/master_bean_core.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 
+/// 批量更新结果。
+/// [online] 是本次从网关获取且未被用户修改的行情，写入时用其数据日期与来源。
+typedef PriceUpdateResult = ({
+  String date,
+  Map<String, Amount> prices,
+  Map<String, GatewayQuote> online,
+});
+
 /// 批量更新持仓证券价格/净值，仅返回发生变化的 commodity。
-Future<({String date, Map<String, Amount> prices})?> showUpdatePricesDialog(
+Future<PriceUpdateResult?> showUpdatePricesDialog(
   BuildContext context, {
   required LedgerController controller,
+  QuoteGatewayClient? gateway,
 }) {
-  return showDialog<({String date, Map<String, Amount> prices})>(
+  return showDialog<PriceUpdateResult>(
     context: context,
-    builder: (_) => UpdatePricesDialog(controller: controller),
+    builder: (_) => UpdatePricesDialog(controller: controller, gateway: gateway),
   );
 }
 
 class UpdatePricesDialog extends StatefulWidget {
   final LedgerController controller;
 
-  const UpdatePricesDialog({super.key, required this.controller});
+  /// 测试可注入；生产环境为 null 时按本机 quotes.json 配置构造。
+  /// 未配置网关（enabled=false 或地址为空）时不显示“从网络获取”按钮。
+  final QuoteGatewayClient? gateway;
+
+  const UpdatePricesDialog({super.key, required this.controller, this.gateway});
 
   @override
   State<UpdatePricesDialog> createState() => _UpdatePricesDialogState();
@@ -28,7 +41,14 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
   final _date = TextEditingController();
   final _inputs = <String, TextEditingController>{};
   final _original = <String, PriceQuote?>{};
+  final _online = <String, GatewayQuote>{};
+  final _onlineErrors = <String, String>{};
+  QuoteGatewayClient? _gateway;
+  bool _fetching = false;
+  String? _fetchSummary;
   String? _error;
+
+  static final _datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
   @override
   void initState() {
@@ -48,6 +68,7 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
         text: latest?.amount.number.toPlainString() ?? '',
       );
     }
+    _gateway = widget.gateway ?? QuoteGatewayClient.fromConfig();
   }
 
   @override
@@ -59,8 +80,46 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
     super.dispose();
   }
 
+  /// 只填充表单，不落盘；用户确认后才写入账本。
+  Future<void> _fetchOnline() async {
+    final gateway = _gateway;
+    if (gateway == null || _fetching) return;
+    setState(() {
+      _fetching = true;
+      _error = null;
+      _fetchSummary = null;
+      _onlineErrors.clear();
+    });
+    try {
+      final result = await gateway.fetch(_inputs.keys);
+      if (!mounted) return;
+      setState(() {
+        _online.clear();
+        for (final entry in result.quotes.entries) {
+          final input = _inputs[entry.key];
+          if (input == null) continue; // 网关返回了持仓之外的代码
+          input.text = entry.value.price.toPlainString();
+          _online[entry.key] = entry.value;
+        }
+        _onlineErrors.addAll(result.errors);
+        if (result.asOf != null) _date.text = result.asOf!;
+        final success = _online.length;
+        final failed = _onlineErrors.length;
+        _fetchSummary = success == 0 && failed > 0
+            ? '未获取到有效行情'
+            : '已获取 $success 项${failed > 0 ? '，$failed 项失败' : ''}';
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '获取行情失败：$e');
+    } finally {
+      if (mounted) setState(() => _fetching = false);
+    }
+  }
+
   void _submit() {
     final changed = <String, Amount>{};
+    final online = <String, GatewayQuote>{};
     try {
       for (final entry in _inputs.entries) {
         final commodity = entry.key;
@@ -85,15 +144,32 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
           continue;
         }
         changed[commodity] = Amount(number, currency);
+        // 用户改动过数值就视为手工价格，不再使用网关来源。
+        final quote = _online[commodity];
+        if (quote != null && quote.price == number && quote.currency == currency) {
+          online[commodity] = quote;
+        }
       }
-      if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(_date.text.trim())) {
+      final needsManualDate = changed.keys.any(
+        (commodity) => !online.containsKey(commodity),
+      );
+      if (needsManualDate && !_datePattern.hasMatch(_date.text.trim())) {
         throw const FormatException('日期应为 YYYY-MM-DD');
       }
     } on FormatException catch (e) {
       setState(() => _error = e.message);
       return;
     }
-    Navigator.pop(context, (date: _date.text.trim(), prices: changed));
+    var date = _date.text.trim();
+    if (!_datePattern.hasMatch(date)) {
+      date = online.values.isEmpty
+          ? LedgerController.today()
+          : online.values.first.date;
+    }
+    Navigator.pop(
+      context,
+      (date: date, prices: changed, online: online),
+    );
   }
 
   @override
@@ -127,6 +203,14 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
                   ],
                 ),
               ),
+              if (_fetchSummary != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Text(
+                    _fetchSummary!,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -136,8 +220,21 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
                   ),
                 ),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  if (_gateway != null)
+                    TextButton.icon(
+                      key: const Key('price_fetch_online'),
+                      onPressed: _fetching ? null : _fetchOnline,
+                      icon: _fetching
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.cloud_download_outlined),
+                      label: Text(_fetching ? '获取中…' : '从网络获取'),
+                    ),
+                  const Spacer(),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text('取消'),
@@ -162,6 +259,8 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
     final colors = AppTheme.colorsOf(context);
     final info = widget.controller.securityByCommodity[commodity];
     final original = _original[commodity];
+    final online = _online[commodity];
+    final onlineError = _onlineErrors[commodity];
     final currency = original?.amount.currency ?? info?.quoteCurrency ?? 'CNY';
     return Row(
       children: [
@@ -177,6 +276,21 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
                           ' $currency（${original.date}）',
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
+              if (online != null)
+                Text(
+                  '网络 ${online.date} · ${online.source}'
+                  '${online.stale ? ' · 数据可能过期' : ''}',
+                  key: Key('price_online_$commodity'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+                ),
+              if (onlineError != null)
+                Text(
+                  '获取失败：$onlineError',
+                  key: Key('price_online_error_$commodity'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
             ],
           ),
         ),

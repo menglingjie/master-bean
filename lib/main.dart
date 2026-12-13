@@ -22,6 +22,7 @@ Future<void> main() async {
     LastLedgerStore.pathOverride = '${dir.path}/last_ledger.json';
     InvestmentConfig.configPathOverride = '${dir.path}/investment.json';
     AutoSaveConfig.configPathOverride = '${dir.path}/save.json';
+    QuoteGatewayConfig.configPathOverride = '${dir.path}/quotes.json';
   }
   AppLogger.instance.configureFromConfig();
   // 自动保存默认开启，开关持久化在 save.json（设置页可改）。
@@ -71,12 +72,16 @@ class MasterBeanApp extends StatelessWidget {
   /// 启动后自动检查更新；测试中传 null 可避免网络请求。
   final AppUpdateChecker? updateChecker;
 
+  /// 行情网关（批量更新净值/价格）；未配置时隐藏“从网络获取”入口。
+  final QuoteGatewayClient? quoteGateway;
+
   const MasterBeanApp({
     super.key,
     required this.controller,
     this.llmParser,
     this.scaffoldMessengerKey,
     this.updateChecker,
+    this.quoteGateway,
   });
 
   @override
@@ -92,6 +97,7 @@ class MasterBeanApp extends StatelessWidget {
         controller: controller,
         llmParser: llmParser,
         updateChecker: updateChecker,
+        quoteGateway: quoteGateway,
       ),
     );
   }

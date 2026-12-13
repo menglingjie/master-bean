@@ -37,11 +37,15 @@ class LedgerHomePage extends StatefulWidget {
   final Future<Transaction> Function(String input)? llmParser;
   final AppUpdateChecker? updateChecker;
 
+  /// 行情网关客户端（设置页配置 quotes.json 后自动生效）；测试可注入。
+  final QuoteGatewayClient? quoteGateway;
+
   const LedgerHomePage({
     super.key,
     required this.controller,
     this.llmParser,
     this.updateChecker,
+    this.quoteGateway,
   });
 
   @override
@@ -288,6 +292,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     final changed = await showUpdatePricesDialog(
       context,
       controller: controller,
+      gateway: widget.quoteGateway,
     );
     if (changed == null || !mounted) return;
     try {
@@ -298,7 +303,27 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         }
         return;
       }
-      controller.updatePrices(date: changed.date, prices: changed.prices);
+      // 网络行情按接口返回的数据日期写入，手工修改用对话框日期。
+      final groups = <String, Map<String, Amount>>{};
+      final metadata = <String, Map<String, Map<String, String>>>{};
+      for (final entry in changed.prices.entries) {
+        final quote = changed.online[entry.key];
+        final date = quote?.date ?? changed.date;
+        (groups[date] ??= {})[entry.key] = entry.value;
+        if (quote != null) {
+          (metadata[date] ??= {})[entry.key] = {
+            'source': quote.source,
+            if (quote.fetchedAt != null) 'fetched_at': quote.fetchedAt!,
+          };
+        }
+      }
+      for (final group in groups.entries) {
+        controller.updatePrices(
+          date: group.key,
+          prices: group.value,
+          metadataByCommodity: metadata[group.key] ?? const {},
+        );
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('已更新 ${changed.prices.length} 项净值/价格')),
