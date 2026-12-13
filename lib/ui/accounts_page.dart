@@ -13,6 +13,7 @@ class AccountsPage extends StatelessWidget {
   final LedgerController controller;
   final VoidCallback onAdd;
   final void Function(OpenEntry) onEdit;
+  final void Function(OpenEntry) onAdjustBalance;
   final void Function(OpenEntry) onClose;
   final void Function(OpenEntry) onReopen;
   final void Function(String broker) onOpenInvestments;
@@ -22,6 +23,7 @@ class AccountsPage extends StatelessWidget {
     required this.controller,
     required this.onAdd,
     required this.onEdit,
+    required this.onAdjustBalance,
     required this.onClose,
     required this.onReopen,
     required this.onOpenInvestments,
@@ -136,6 +138,8 @@ class AccountsPage extends StatelessWidget {
           amounts: balances[a.account],
           negated: negated,
           closed: item.closed,
+          hasActivity: balances.containsKey(a.account),
+          onAdjustBalance: () => onAdjustBalance(a),
           onEdit: () => onEdit(a),
           onClose: () => onClose(a),
           onReopen: () => onReopen(a),
@@ -149,6 +153,10 @@ String _rootOf(String account) {
   final i = account.indexOf(':');
   return i < 0 ? account : account.substring(0, i);
 }
+
+/// 负债/收入账户在界面按正数展示（与报表页一致）。
+bool isNegatedAccount(String account) =>
+    const {'Liabilities', 'Income'}.contains(_rootOf(account));
 
 class _AccountItem {
   final String? header;
@@ -173,12 +181,14 @@ class _AccountItem {
   bool get isHeader => entry == null && brokerEntry == null;
 }
 
-/// 单行账户：别名/账户路径 + 余额 + 编辑/关闭。
+/// 单行账户：别名/账户路径 + 余额 + 对账/编辑/关闭。
 class _AccountRow extends StatelessWidget {
   final OpenEntry entry;
   final Map<String, Decimal>? amounts;
   final bool negated;
   final bool closed;
+  final bool hasActivity;
+  final VoidCallback onAdjustBalance;
   final VoidCallback onEdit;
   final VoidCallback onClose;
   final VoidCallback onReopen;
@@ -188,6 +198,8 @@ class _AccountRow extends StatelessWidget {
     required this.amounts,
     required this.negated,
     required this.closed,
+    required this.hasActivity,
+    required this.onAdjustBalance,
     required this.onEdit,
     required this.onClose,
     required this.onReopen,
@@ -260,6 +272,13 @@ class _AccountRow extends StatelessWidget {
             values,
             style: AppText.amountSm(theme.colorScheme.onSurface),
           ),
+          if (!closed)
+            IconButton(
+              key: Key('adjust_balance_${entry.account}'),
+              icon: const Icon(Icons.balance_outlined, size: 18),
+              tooltip: hasActivity ? '余额调整（对账）' : '设置初始金额',
+              onPressed: onAdjustBalance,
+            ),
           IconButton(
             key: Key('edit_account_${entry.account}'),
             icon: const Icon(Icons.edit_outlined, size: 18),

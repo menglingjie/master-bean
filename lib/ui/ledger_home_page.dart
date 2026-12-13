@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../android_ledger_file.dart';
 import '../app_update.dart';
 import '../ledger_controller.dart';
+import 'balance_adjustment_dialog.dart';
 import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
 import 'dividend_editor_page.dart';
@@ -470,6 +471,29 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  /// 期初金额 / 对账：填写实际余额，差额由 core 生成显式调整交易。
+  Future<void> _adjustBalance(OpenEntry entry) async {
+    final result = await showDialog<(String, Map<String, Decimal>)>(
+      context: context,
+      builder: (_) => BalanceAdjustmentDialog(
+        entry: entry,
+        doc: controller.doc,
+        negated: isNegatedAccount(entry.account),
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      controller.adjustBalance(
+        account: entry.account,
+        date: result.$1,
+        actualAmounts: result.$2,
+        negated: isNegatedAccount(entry.account),
+      );
+    } on Object catch (e) {
+      _showError('余额调整失败', e);
+    }
+  }
+
   Future<void> _open() async {
     try {
       // Android 必须保留 SAF 的 content:// 目标；file_picker 返回的是缓存副本，
@@ -869,6 +893,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         controller: controller,
         onAdd: _addAccount,
         onEdit: _editAccount,
+        onAdjustBalance: _adjustBalance,
         onClose: _closeAccount,
         onReopen: _reopenAccount,
         onOpenInvestments: (broker) => setState(() => _tab = 2),

@@ -261,6 +261,65 @@ class LedgerController extends ChangeNotifier {
     _notifyChanged();
   }
 
+  /// 对账差额的对方权益账户：来路不明的差额走权益，不污染收支统计。
+  static const balanceAdjustmentsAccount = 'Equity:Balance-Adjustments';
+
+  /// 确保对账差额账户存在；首次对账时自动补建 open 指令。
+  void ensureBalanceAdjustmentsAccount({String? date}) {
+    if (doc.openDirectives.any((a) => a.account == balanceAdjustmentsAccount)) {
+      return;
+    }
+    doc.appendOpen(
+      date: date ?? today(),
+      account: balanceAdjustmentsAccount,
+      name: '余额调整',
+    );
+    dirty = true;
+    _notifyChanged();
+  }
+
+  /// 补记余额调整交易：期初（账户无余额）走期初权益，日常对账差额走余额调整权益。
+  /// 差额由 core 按 [date] 之前的流水计算；账面与实际一致时账本不动。
+  void adjustBalance({
+    required String account,
+    required String date,
+    required Map<String, Decimal> actualAmounts,
+    bool negated = false,
+    String? narration,
+  }) {
+    final plan = planBalanceAdjustment(
+      doc: doc,
+      account: account,
+      date: date,
+      actualAmounts: actualAmounts,
+      negated: negated,
+    );
+    final txn = plan.buildTransaction(
+      equityAccount: plan.isOpening
+          ? openingEquityAccount
+          : balanceAdjustmentsAccount,
+      narration: narration,
+    );
+    if (txn == null) return;
+    if (plan.isOpening) {
+      ensureOpeningBalancesAccount(date: date);
+    } else {
+      ensureBalanceAdjustmentsAccount(date: date);
+    }
+    doc.appendTransaction(txn);
+    logger.info('ledger.balance_adjust', {
+      'account': account,
+      'date': date,
+      'opening': plan.isOpening,
+      'differences': {
+        for (final e in plan.differences.entries)
+          e.key: e.value.toPlainString(),
+      },
+    });
+    dirty = true;
+    _notifyChanged();
+  }
+
   /// 新建证券主数据与指定投资平台下的证券账户；commodity 已存在时复用。
   void addSecurity({
     required String date,

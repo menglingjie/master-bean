@@ -1,0 +1,214 @@
+import 'package:master_bean_core/master_bean_core.dart';
+import 'package:test/test.dart';
+
+const book = '''
+2026-01-01 open Assets:Bank
+2026-01-01 open Assets:Cash
+2026-01-01 open Liabilities:CreditCard
+2026-01-01 open Equity:Opening-Balances
+
+2026-01-05 * "工资"
+  Assets:Bank  20000 CNY
+  Income:Salary  -20000 CNY
+
+2026-01-10 * "午餐"
+  Expenses:Food  35 CNY
+  Assets:Cash  -35 CNY
+''';
+
+void main() {
+  group('planBalanceAdjustment 期初', () {
+    test('空账户按实际余额入账，对方为期初权益', () {
+      final plan = planBalanceAdjustment(
+        doc: LedgerDocument.parse(book),
+        account: 'Assets:Bank',
+        date: '2026-01-01',
+        actualAmounts: {'CNY': Decimal.fromInt(1000)},
+      );
+      expect(plan.isOpening, isTrue);
+      expect(plan.hasAdjustment, isTrue);
+      expect(plan.transaction, isNotNull);
+      expect(
+        formatTransaction(plan.transaction!).join('\n'),
+        '2026-01-01 * "" "期初余额"\n'
+        '  Assets:Bank  1000.00 CNY\n'
+        '  Equity:Opening-Balances  -1000.00 CNY',
+      );
+    });
+
+    test('差额为零时不生成交易', () {
+      final plan = planBalanceAdjustment(
+        doc: LedgerDocument.parse(book),
+        account: 'Assets:Cash',
+        date: '2026-02-01',
+        actualAmounts: {'CNY': Decimal.parse('-35')},
+      );
+      expect(plan.isOpening, isFalse);
+      expect(plan.hasAdjustment, isFalse);
+      expect(plan.transaction, isNull);
+      expect(
+        () => buildBalanceAdjustment(
+          doc: LedgerDocument.parse(book),
+          account: 'Assets:Cash',
+          date: '2026-02-01',
+          actualAmounts: {'CNY': Decimal.parse('-35')},
+        ),
+        throwsStateError,
+      );
+    });
+  });
+
+  group('planBalanceAdjustment 对账', () {
+    test('补记差额并落到 Balance-Adjustments', () {
+      final plan = planBalanceAdjustment(
+        doc: LedgerDocument.parse(book),
+        account: 'Assets:Bank',
+        date: '2026-02-01',
+        actualAmounts: {'CNY': Decimal.fromInt(20020)},
+      );
+      expect(plan.isOpening, isFalse);
+      expect(
+        formatTransaction(plan.transaction!).join('\n'),
+        '2026-02-01 * "" "余额调整"\n'
+        '  Assets:Bank  20.00 CNY\n'
+        '  Equity:Balance-Adjustments  -20.00 CNY',
+      );
+    });
+
+    test('多币种按货币分别计算', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Alipay\n'
+        '2026-02-01 * "消费"\n'
+        '  Expenses:Food  10 CNY\n'
+        '  Assets:Alipay  -10 CNY\n'
+        '2026-02-02 * "买美股"\n'
+        '  Assets:Alipay  5.00 USD\n'
+        '  Expenses:Travel  -5.00 USD\n',
+      );
+      final plan = planBalanceAdjustment(
+        doc: doc,
+        account: 'Assets:Alipay',
+        date: '2026-03-01',
+        actualAmounts: {'CNY': Decimal.parse('90'), 'USD': Decimal.parse('6')},
+      );
+      expect(
+        formatTransaction(plan.transaction!).join('\n'),
+        '2026-03-01 * "" "余额调整"\n'
+        '  Assets:Alipay  100.00 CNY\n'
+        '  Assets:Alipay  1.00 USD\n'
+        '  Equity:Balance-Adjustments  -100.00 CNY\n'
+        '  Equity:Balance-Adjustments  -1.00 USD',
+      );
+    });
+
+    test('指定日期只统计该日期之前的流水', () {
+      final plan = planBalanceAdjustment(
+        doc: LedgerDocument.parse(book),
+        account: 'Assets:Bank',
+        date: '2026-01-02', // 工资还没发
+        actualAmounts: {'CNY': Decimal.fromInt(500)},
+      );
+      expect(plan.bookBalances['CNY'], isNull);
+      expect(plan.isOpening, isTrue);
+    });
+  });
+
+  group('planBalanceAdjustment 符号口径', () {
+    test('负债账户界面正数、写回为负', () {
+      final plan = planBalanceAdjustment(
+        doc: LedgerDocument.parse(book),
+        account: 'Liabilities:CreditCard',
+        date: '2026-02-01',
+        actualAmounts: {'CNY': Decimal.fromInt(100)},
+        negated: true,
+      );
+      // 账面 -0（无流水），实际显示 100，差额显示 100，写回 -100。
+      expect(plan.displayDifferences['CNY']!.toPlainString(), '100');
+      expect(
+        formatTransaction(plan.transaction!).join('\n'),
+        '2026-02-01 * "" "期初余额"\n'
+        '  Liabilities:CreditCard  -100.00 CNY\n'
+        '  Equity:Opening-Balances  100.00 CNY',
+      );
+    });
+  });
+
+  group('planBalanceAdjustment 校验', () {
+    test('账户未 open 抛异常', () {
+      expect(
+        () => planBalanceAdjustment(
+          doc: LedgerDocument.parse(book),
+          account: 'Assets:Unknown',
+          date: '2026-02-01',
+          actualAmounts: const {},
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('持有成本批次的账户拒绝走现金对账', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Fund\n'
+        '2026-01-05 * "买入"\n'
+        '  Assets:Fund  10 AAPL {150 USD}\n'
+        '  Assets:Cash  -1500 CNY\n',
+      );
+      expect(
+        () => planBalanceAdjustment(
+          doc: doc,
+          account: 'Assets:Fund',
+          date: '2026-02-01',
+          actualAmounts: {'USD': Decimal.fromInt(1500)},
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('非法日期与货币被拒绝', () {
+      expect(
+        () => planBalanceAdjustment(
+          doc: LedgerDocument.parse(book),
+          account: 'Assets:Bank',
+          date: '2026/02/01',
+          actualAmounts: const {},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planBalanceAdjustment(
+          doc: LedgerDocument.parse(book),
+          account: 'Assets:Bank',
+          date: '2026-02-01',
+          actualAmounts: {'cny': Decimal.fromInt(1)},
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  test('生成的交易可直接入账且试算平衡', () {
+    final doc = LedgerDocument.parse(book);
+    doc.appendOpen(
+      date: '2026-02-01',
+      account: adjustmentEquityAccount,
+      name: '余额调整',
+    );
+    doc.appendTransaction(
+      buildBalanceAdjustment(
+        doc: doc,
+        account: 'Assets:Bank',
+        date: '2026-02-01',
+        actualAmounts: {'CNY': Decimal.fromInt(20020)},
+      ),
+    );
+    final report = LedgerReport.build(doc);
+    expect(report.trialResiduals['CNY']!.toPlainString(), '0');
+    expect(
+      report.lines
+          .firstWhere((l) => l.account == 'Assets:Bank')
+          .amounts['CNY']!
+          .toPlainString(),
+      '20020',
+    );
+  });
+}
