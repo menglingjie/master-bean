@@ -40,6 +40,34 @@ Map<String, Decimal> absAmounts(Map<String, Decimal> values) => {
   for (final e in values.entries) e.key: e.value.abs,
 };
 
+/// 多币种同时含正数和负数，不能共用一个语义符号/颜色。
+bool hasMixedSigns(Iterable<Decimal> values) {
+  var positive = false;
+  var negative = false;
+  for (final value in values) {
+    positive |= value.compareTo(Decimal.fromInt(0)) > 0;
+    negative |= value.isNegative;
+    if (positive && negative) return true;
+  }
+  return false;
+}
+
+/// 按金额整体方向选择语义色；混合币种正负时使用中性色并保留原始符号。
+AmountTone toneForSignedAmounts(
+  Iterable<Decimal> values,
+  AmountTone positiveTone,
+) {
+  final items = values.toList();
+  if (hasMixedSigns(items)) return AmountTone.neutral;
+  final negative = items.any((v) => v.isNegative);
+  if (!negative) return positiveTone;
+  return switch (positiveTone) {
+    AmountTone.income => AmountTone.expense,
+    AmountTone.expense => AmountTone.income,
+    AmountTone.neutral => AmountTone.neutral,
+  };
+}
+
 /// 多货币汇总的展示文本（如 `1,280.00 CNY · 12.00 USD`）。
 String formatAmountsMap(Map<String, Decimal> amounts, {int scale = 2}) {
   if (amounts.isEmpty) return '0.00';

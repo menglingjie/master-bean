@@ -215,6 +215,34 @@ void main() {
   });
 
   group('现金分红与红利再投', () {
+    test('手续费退款冲减投资费用', () {
+      final doc = LedgerDocument.parse(
+        '2026-03-01 * "买入手续费"\n'
+        '  Expenses:Investments:Fees  15 CNY\n'
+        '  Assets:Investments:HTZQ:Cash  -15 CNY\n'
+        '2026-03-02 * "手续费退回"\n'
+        '  Expenses:Investments:Fees  -5 CNY\n'
+        '  Assets:Investments:HTZQ:Cash  5 CNY\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.fees['CNY']!.toPlainString(), '10');
+    });
+
+    test('分红红冲冲减分红收入', () {
+      final doc = LedgerDocument.parse(
+        '2026-03-03 * "现金分红"\n'
+        '  Income:Investments:Dividends  -500 CNY\n'
+        '  Assets:Investments:HTZQ:Cash  500 CNY\n'
+        '2026-03-04 * "分红红冲"\n'
+        '  Income:Investments:Dividends  200 CNY\n'
+        '  Assets:Investments:HTZQ:Cash  -200 CNY\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.dividends['CNY']!.toPlainString(), '300');
+    });
+
     test('现金分红增加现金并确认股息收入', () {
       final doc = buildTwoBuys();
       final plan = planCashDividend(

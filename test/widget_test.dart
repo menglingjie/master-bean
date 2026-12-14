@@ -507,6 +507,119 @@ void main() {
     expect(overview('+11,965.00 CNY'), findsOneWidget);
   });
 
+  testWidgets('多币种正负混合时各币种保留自己的金额方向', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-02 * "人民币支出"\n'
+        '  Expenses:Food  100 CNY\n'
+        '  Assets:Bank  -100 CNY\n'
+        '2026-01-03 * "美元支出"\n'
+        '  Expenses:Food  50 USD\n'
+        '  Assets:Cash  -50 USD\n'
+        '2026-01-04 * "美元净退款"\n'
+        '  Expenses:Food  -100 USD\n'
+        '  Assets:Cash  100 USD\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_all')));
+    await tester.pumpAndSettle();
+    await openTxnPanel(tester, 'txn_toggle_overview');
+
+    // 支出：CNY +100、USD -50；结余/净资产：CNY -100、USD +50。
+    expect(find.text('100.00 CNY · -50.00 USD'), findsOneWidget);
+    expect(find.text('-100.00 CNY · 50.00 USD'), findsOneWidget);
+    expect(find.textContaining('--'), findsNothing);
+
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(SectionCard).first,
+        matching: find.text('-100.00 CNY · 50.00 USD'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('收支'));
+    await tester.pumpAndSettle();
+    // 同一账户的明细与支出合计均保留各币种原始方向。
+    expect(find.text('100.00 CNY · -50.00 USD'), findsNWidgets(2));
+    expect(find.textContaining('--'), findsNothing);
+    expect(find.textContaining('+-'), findsNothing);
+  });
+
+  testWidgets('退款与收入红冲在列表和报表中显示正确资金方向', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Income:Salary\n'
+        '2026-01-01 open Assets:Bank\n'
+        '2026-01-02 * "消费"\n'
+        '  Expenses:Food  10.00 CNY\n'
+        '  Assets:Bank  -10.00 CNY\n'
+        '2026-01-03 * "退款"\n'
+        // 资产行故意放在最前，确保列表不是照抄第一行金额。
+        '  Assets:Bank  20.00 CNY\n'
+        '  Expenses:Food  -20.00 CNY\n'
+        '2026-01-04 * "工资"\n'
+        '  Income:Salary  -1000.00 CNY\n'
+        '  Assets:Bank  1000.00 CNY\n'
+        '2026-01-05 * "工资红冲"\n'
+        '  Income:Salary  200.00 CNY\n'
+        '  Assets:Bank  -200.00 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await openTxnPanel(tester, 'txn_toggle_month');
+    await tester.tap(find.byKey(const Key('txn_month_all')));
+    await tester.pumpAndSettle();
+
+    Finder txnRow(String text) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(text));
+    expect(txnRow('+20.00 CNY'), findsOneWidget);
+    expect(txnRow('+1,000.00 CNY'), findsOneWidget);
+    expect(txnRow('-200.00 CNY'), findsOneWidget);
+    // 最早一笔可能被 ListView 懒加载移出屏幕，滚动后再验证普通支出。
+    await tester.fling(find.byType(ListView), const Offset(0, -600), 1000);
+    await tester.pumpAndSettle();
+    expect(txnRow('-10.00 CNY'), findsOneWidget);
+
+    await openTxnPanel(tester, 'txn_toggle_overview');
+    Finder overview(String text) => find.descendant(
+        of: find.byType(SectionCard).first, matching: find.text(text));
+    // 支出 10 - 退款 20 = 净退款 10；收入 1000 - 红冲 200 = 800。
+    expect(overview('+10.00 CNY'), findsOneWidget);
+    expect(overview('+800.00 CNY'), findsOneWidget);
+    expect(overview('+810.00 CNY'), findsOneWidget);
+    expect(find.textContaining('--'), findsNothing);
+
+    // 报表页「收支」合计也使用相同口径，净退款不能出现双负号。
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收支'));
+    await tester.pumpAndSettle();
+    final reportCards = find.byType(SectionCard);
+    expect(
+      find.descendant(
+        of: reportCards.first,
+        matching: find.text('+10.00 CNY'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: reportCards.at(1),
+        matching: find.text('+800.00 CNY'),
+      ),
+      findsOneWidget, // 只有合计带符号，明细为 800.00 CNY
+    );
+    expect(find.textContaining('--'), findsNothing);
+    expect(find.textContaining('+-'), findsNothing);
+  });
+
   testWidgets('负结余不叠符号：概览卡与净资产显示单个负号', (tester) async {
     final controller = LedgerController(
       document: LedgerDocument.parse(

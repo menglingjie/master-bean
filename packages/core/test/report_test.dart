@@ -154,4 +154,80 @@ void main() {
       expect(open.complexCount, all.complexCount);
     });
   });
+
+  group('LedgerReport 收支基本统计', () {
+    test('费用退款与收入红冲保留代数和', () {
+      final report = LedgerReport.build(
+        LedgerDocument.parse(
+          '2026-01-02 * "消费"\n'
+          '  Expenses:Food  100 CNY\n'
+          '  Assets:Cash  -100 CNY\n'
+          '2026-01-03 * "退款"\n'
+          '  Expenses:Food  -30 CNY\n'
+          '  Assets:Cash  30 CNY\n'
+          '2026-01-04 * "工资"\n'
+          '  Income:Salary  -1000 CNY\n'
+          '  Assets:Cash  1000 CNY\n'
+          '2026-01-05 * "工资红冲"\n'
+          '  Income:Salary  200 CNY\n'
+          '  Assets:Cash  -200 CNY\n',
+        ),
+      );
+
+      expect(report.totalUnder('Expenses')['CNY']!.toPlainString(), '70');
+      expect(report.totalUnder('Income')['CNY']!.toPlainString(), '-800');
+    });
+
+    test('资产与负债之间的转账不产生收支记录', () {
+      final report = LedgerReport.build(
+        LedgerDocument.parse(
+          '2026-01-01 * "期初"\n'
+          '  Assets:Bank  1000 CNY\n'
+          '  Liabilities:CreditCard  -200 CNY\n'
+          '  Equity:Opening-Balances  -800 CNY\n'
+          '2026-01-02 * "银行取现"\n'
+          '  Assets:Cash  100 CNY\n'
+          '  Assets:Bank  -100 CNY\n'
+          '2026-01-03 * "偿还信用卡"\n'
+          '  Liabilities:CreditCard  50 CNY\n'
+          '  Assets:Bank  -50 CNY\n',
+        ),
+      );
+
+      expect(report.linesUnder('Expenses'), isEmpty);
+      expect(report.linesUnder('Income'), isEmpty);
+      expect(
+        report.totalUnder('Assets')['CNY']!.toPlainString(),
+        '950',
+      );
+      expect(
+        report.totalUnder('Liabilities')['CNY']!.toPlainString(),
+        '-150',
+      );
+    });
+
+    test('多币种余额与收支按币种分别累计', () {
+      final report = LedgerReport.build(
+        LedgerDocument.parse(
+          '2026-01-02 * "多币种消费"\n'
+          '  Expenses:Food  100 CNY\n'
+          '  Expenses:Transport  10 USD\n'
+          '  Assets:Cash  -100 CNY\n'
+          '  Assets:Cash  -10 USD\n'
+          '2026-01-03 * "收入"\n'
+          '  Income:Salary  -1000 CNY\n'
+          '  Income:Salary  -100 USD\n'
+          '  Assets:Cash  1000 CNY\n'
+          '  Assets:Cash  100 USD\n',
+        ),
+      );
+
+      final expenses = report.totalUnder('Expenses');
+      expect(expenses['CNY']!.toPlainString(), '100');
+      expect(expenses['USD']!.toPlainString(), '10');
+      final income = report.totalUnder('Income');
+      expect(income['CNY']!.toPlainString(), '-1000');
+      expect(income['USD']!.toPlainString(), '-100');
+    });
+  });
 }

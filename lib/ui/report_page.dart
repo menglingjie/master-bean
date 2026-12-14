@@ -135,9 +135,8 @@ class _BalanceSheet extends StatelessWidget {
     final assets = _sumReportLines(assetLines);
     final liabilities = report.totalUnder('Liabilities');
     final net = _netWith(basis);
-    final netNegative = net.values.any(
-      (v) => v.compareTo(Decimal.fromInt(0)) < 0,
-    );
+    final netMixed = hasMixedSigns(net.values);
+    final netTone = toneForSignedAmounts(net.values, AmountTone.income);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -182,13 +181,16 @@ class _BalanceSheet extends StatelessWidget {
               Align(
                 alignment: Alignment.centerRight,
                 child: AmountText.multi(
-                  absAmounts(net),
-                  tone: netNegative ? AmountTone.expense : AmountTone.income,
-                  showSign: true,
+                  netMixed ? net : absAmounts(net),
+                  tone: netTone,
+                  showSign: !netMixed,
                   style: AppText.amountLg(
-                    netNegative
-                        ? AppTheme.colorsOf(context).expense
-                        : AppTheme.colorsOf(context).income,
+                    switch (netTone) {
+                      AmountTone.income => AppTheme.colorsOf(context).income,
+                      AmountTone.expense => AppTheme.colorsOf(context).expense,
+                      AmountTone.neutral =>
+                        Theme.of(context).colorScheme.onSurface,
+                    },
                   ),
                 ),
               ),
@@ -336,7 +338,10 @@ Widget _reportTotalRow(
   Map<String, Decimal> values, {
   bool colored = false,
 }) {
-  final negative = values.values.any((v) => v.isNegative);
+  final mixed = hasMixedSigns(values.values);
+  final tone = colored
+      ? toneForSignedAmounts(values.values, AmountTone.income)
+      : AmountTone.neutral;
   final colors = AppTheme.colorsOf(context);
   return Padding(
     padding: const EdgeInsets.only(top: AppSpacing.xs),
@@ -345,14 +350,17 @@ Widget _reportTotalRow(
         Text(label, style: Theme.of(context).textTheme.bodySmall),
         const Spacer(),
         AmountText.multi(
-          colored ? absAmounts(values) : values,
-          tone: colored
-              ? (negative ? AmountTone.expense : AmountTone.income)
-              : AmountTone.neutral,
-          showSign: colored,
+          colored && !mixed ? absAmounts(values) : values,
+          tone: tone,
+          showSign: colored && !mixed,
           style: AppText.amountSm(
             colored
-                ? (negative ? colors.expense : colors.income)
+                ? switch (tone) {
+                    AmountTone.income => colors.income,
+                    AmountTone.expense => colors.expense,
+                    AmountTone.neutral =>
+                      Theme.of(context).colorScheme.onSurface,
+                  }
                 : Theme.of(context).colorScheme.onSurface,
           ),
         ),
@@ -764,6 +772,10 @@ class _Section extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
     final shown = negated ? LedgerReport.negate(total) : total;
+    // 收支合计按资金方向加符号；净退款/收入红冲时反转语义色。
+    // 多币种正负混合时保留原始符号，避免给所有币种统一加错方向。
+    final totalMixed = hasMixedSigns(shown.values);
+    final totalTone = toneForSignedAmounts(shown.values, barTone);
     // 占比条基准：各货币内取最大绝对值。
     final maxAbs = <String, Decimal>{};
     for (final l in lines) {
@@ -805,14 +817,16 @@ class _Section extends StatelessWidget {
               ),
               const Spacer(),
               AmountText.multi(
-                shown,
-                tone: bars ? barTone : AmountTone.neutral,
-                showSign: bars,
+                bars && !totalMixed ? absAmounts(shown) : shown,
+                tone: bars ? totalTone : AmountTone.neutral,
+                showSign: bars && !totalMixed,
                 style: AppText.amountMd(
                   bars
-                      ? (barTone == AmountTone.income
-                            ? colors.income
-                            : colors.expense)
+                      ? switch (totalTone) {
+                          AmountTone.income => colors.income,
+                          AmountTone.expense => colors.expense,
+                          AmountTone.neutral => theme.colorScheme.onSurface,
+                        }
                       : theme.colorScheme.onSurface,
                 ),
               ),

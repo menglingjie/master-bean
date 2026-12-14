@@ -555,8 +555,10 @@ class LedgerController extends ChangeNotifier {
   }
 
   /// 收支汇总（展示层聚合，纯读取不改状态）：
-  /// 支出 = Expenses:* 各 posting 绝对值之和；收入 = Income:* 绝对值之和；
+  /// 支出 = Expenses:* 各 posting 的代数和（负数退款冲减支出）；
+  /// 收入 = Income:* 各 posting 取负后的代数和（正数红冲冲减收入）；
   /// 结余 = 收入 - 支出。均按货币分列，[month] 为 YYYY-MM（null=全部）。
+  /// complex 交易与 core 报表、投资统计保持一致，整笔跳过。
   ({
     Map<String, Decimal> expense,
     Map<String, Decimal> income,
@@ -566,23 +568,23 @@ class LedgerController extends ChangeNotifier {
     final expense = <String, Decimal>{};
     final income = <String, Decimal>{};
 
-    void add(Map<String, Decimal> map, Posting p) {
+    void add(Map<String, Decimal> map, Posting p, {bool negate = false}) {
       final a = p.amount;
       if (a == null) return;
-      final raw = a.number;
-      final value = raw.compareTo(Decimal.fromInt(0)) < 0 ? -raw : raw;
+      final value = negate ? -a.number : a.number;
       map.update(a.currency, (v) => v + value, ifAbsent: () => value);
     }
 
     for (final e in doc.transactions) {
       final txn = e.txn;
+      if (e.hasComplexPostings) continue;
       if (month != null && !txn.date.startsWith(month)) continue;
       for (final p in txn.postings) {
         if (p.account.startsWith('Expenses:')) {
           add(expense, p);
         } else if (p.account.startsWith('Income:') &&
             !p.account.startsWith('Income:Investments:')) {
-          add(income, p);
+          add(income, p, negate: true);
         }
       }
     }

@@ -139,7 +139,11 @@ class _SummaryCard extends StatelessWidget {
     final colors = AppTheme.colorsOf(context);
     final primary = InvestmentReport.totalsFor(report.holdings, basis: basis);
     final unrealized = report.totalUnrealizedGain;
-    final unrealizedNegative = unrealized.values.any((v) => v.isNegative);
+    final unrealizedMixed = hasMixedSigns(unrealized.values);
+    final unrealizedTone = toneForSignedAmounts(
+      unrealized.values,
+      AmountTone.income,
+    );
     return SectionCard(
       title: Text('投资组合', style: theme.textTheme.titleMedium),
       trailing: Wrap(
@@ -180,9 +184,9 @@ class _SummaryCard extends StatelessWidget {
           _summaryRow(
             context,
             '浮动盈亏',
-            absAmounts(unrealized),
-            tone: unrealizedNegative ? AmountTone.expense : AmountTone.income,
-            showSign: true,
+            unrealizedMixed ? unrealized : absAmounts(unrealized),
+            tone: unrealizedTone,
+            showSign: !unrealizedMixed,
           ),
           _summaryRow(context, '已实现盈亏', report.realizedGain),
           _summaryRow(context, '分红收入', report.dividends),

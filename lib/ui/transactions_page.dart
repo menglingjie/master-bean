@@ -401,8 +401,6 @@ class _OverviewCard extends StatelessWidget {
     final colors = AppTheme.colorsOf(context);
     final theme = Theme.of(context);
     final m = month;
-    final netNegative = summary.net.values.any((v) => v.isNegative);
-    final netTone = netNegative ? AmountTone.expense : AmountTone.income;
 
     // 窄屏大数字降档：等宽数字在部分中文字体下宽度接近全角。
     return LayoutBuilder(
@@ -427,8 +425,8 @@ class _OverviewCard extends StatelessWidget {
               _statRow(
                 context,
                 '结余',
-                absAmounts(summary.net),
-                netTone,
+                summary.net,
+                AmountTone.income,
                 size: big,
                 emphasize: true,
               ),
@@ -439,18 +437,27 @@ class _OverviewCard extends StatelessWidget {
     );
   }
 
-  /// 「标签 + 右对齐金额」行；窄屏不溢出（超长数字省略而非撑破）。
+  /// 「标签 + 右对齐金额」行；[positiveTone] 表示金额为正时的资金方向。
+  /// 净退款/收入红冲会反转方向；同向金额取绝对值，避免重复负号。
+  /// 多币种正负混合时保留原始符号并使用中性色。
+  /// 窄屏不溢出（超长数字省略而非撑破）。
   Widget _statRow(
     BuildContext context,
     String label,
     Map<String, Decimal> value,
-    AmountTone tone, {
+    AmountTone positiveTone, {
     double size = 15,
     bool emphasize = false,
   }) {
     final colors = AppTheme.colorsOf(context);
     final theme = Theme.of(context);
-    final color = tone == AmountTone.income ? colors.income : colors.expense;
+    final mixed = hasMixedSigns(value.values);
+    final tone = toneForSignedAmounts(value.values, positiveTone);
+    final color = switch (tone) {
+      AmountTone.income => colors.income,
+      AmountTone.expense => colors.expense,
+      AmountTone.neutral => theme.colorScheme.onSurface,
+    };
     return Row(
       children: [
         Text(
@@ -462,9 +469,9 @@ class _OverviewCard extends StatelessWidget {
         const Spacer(),
         Flexible(
           child: AmountText.multi(
-            value,
+            mixed ? value : absAmounts(value),
             tone: tone,
-            showSign: true,
+            showSign: !mixed,
             style: AppText.amountLg(color, size: size),
           ),
         ),
@@ -788,7 +795,8 @@ class _TxnCard extends StatelessWidget {
         .map((p) => names[p.account] ?? p.account)
         .join(' · ');
 
-    // 主 posting 展示金额：支出/收入按语义色，其余中性。
+    // 主 posting 展示金额：按实际收支方向着色，其余中性。
+    // Expenses 正数/Income 负数是通常的支出/收入；反号则是退款/红冲。
     Posting? primary = _primaryPosting(t);
     Decimal? shown;
     AmountTone tone = AmountTone.neutral;
@@ -854,12 +862,17 @@ class _TxnCard extends StatelessWidget {
     if (!entry.hasComplexPostings && primary?.amount != null) {
       final a = primary!.amount!;
       currency = a.currency;
-      if (primary.account.startsWith('Expenses:')) {
-        shown = a.number.abs;
-        tone = AmountTone.expense;
-      } else if (primary.account.startsWith('Income:')) {
-        shown = a.number.abs;
-        tone = AmountTone.income;
+      if (primary.account.startsWith('Expenses:') ||
+          primary.account.startsWith('Income:')) {
+        // beancount 约定：Expenses 为正、Income 为负；取反后统一成「现金流」。
+        // 因此负数退款会显示 +，正数收入红冲会显示 -。
+        final flow = -a.number;
+        shown = flow.abs;
+        tone =
+            flow.isNegative ||
+                (flow.isZero && primary.account.startsWith('Expenses:'))
+            ? AmountTone.expense
+            : AmountTone.income;
       } else {
         shown = a.number;
         tone = AmountTone.neutral;

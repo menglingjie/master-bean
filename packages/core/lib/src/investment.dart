@@ -262,14 +262,13 @@ final class _Inventory {
       if (entry.hasComplexPostings) continue;
       for (final posting in txn.postings) {
         final amount = posting.amount;
+        // 费用、分红收入均归一化为正数展示；退款/红冲保留方向并冲减统计。
         if (amount != null && posting.cost == null) {
-          var value = amount.number;
-          if (value.compareTo(Decimal.fromInt(0)) < 0) value = -value;
           if (posting.account.startsWith('Expenses:Investments:')) {
-            accumulate(fees, amount.currency, value);
+            accumulate(fees, amount.currency, amount.number);
           } else if (posting.account == 'Income:Investments:Dividends' ||
               posting.account.startsWith('Income:Investments:Dividends:')) {
-            accumulate(dividends, amount.currency, value);
+            accumulate(dividends, amount.currency, -amount.number);
           }
         }
         if (amount == null || posting.cost == null) continue;
