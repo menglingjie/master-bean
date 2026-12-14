@@ -525,6 +525,51 @@ void main() {
       expect(report.totalMarketValue['USD']!.toPlainString(), '1600');
     });
 
+    test('成本币种不匹配时不跨币种扣减批次或计算收益', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "美元买入"\n'
+        '  Assets:Investments:IB:AAPL  10 AAPL {100 USD}\n'
+        '  Assets:Cash                -1000 USD\n'
+        '2026-02-01 * "错误币种卖出"\n'
+        '  Assets:Investments:IB:AAPL  -5 AAPL {100 CNY} @ 120 CNY\n'
+        '  Assets:Cash                  600 CNY\n'
+        '  Income:Investments:Gains    -100 CNY\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+
+      expect(report.holdings, hasLength(1));
+      final holding = report.holdings.single;
+      expect(holding.units.toPlainString(), '10');
+      expect(holding.costBasis.toPlainString(), '1000');
+      expect(holding.costCurrency, 'USD');
+      expect(report.realizedGain, isEmpty);
+      expect(report.warnings, hasLength(1));
+      expect(report.warnings.single, contains('成本币种'));
+    });
+
+    test('成交价币种与成本币种不同则不计算已实现收益', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "人民币买入"\n'
+        '  Assets:Investments:IB:AAPL  10 AAPL {100 CNY}\n'
+        '  Assets:Cash                -1000 CNY\n'
+        '2026-02-01 * "美元报价卖出"\n'
+        '  Assets:Investments:IB:AAPL  -5 AAPL {100 CNY} @ 120 USD\n'
+        '  Assets:Cash                  600 USD\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+
+      expect(report.holdings, hasLength(1));
+      final holding = report.holdings.single;
+      expect(holding.units.toPlainString(), '5');
+      expect(holding.costBasis.toPlainString(), '500');
+      expect(holding.costCurrency, 'CNY');
+      expect(report.realizedGain, isEmpty);
+      expect(report.warnings, hasLength(1));
+      expect(report.warnings.single, contains('成交价币种'));
+    });
+
     test('同日 price 最后一条覆盖，且早于价格日期可取历史价', () {
       final doc = buildTwoBuys();
       doc.appendPrice(

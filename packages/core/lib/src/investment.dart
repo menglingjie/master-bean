@@ -306,6 +306,23 @@ final class _Inventory {
           continue;
         }
 
+        final hasPositiveLot = accountLots.any(
+          (lot) => lot.units.compareTo(Decimal.fromInt(0)) > 0,
+        );
+        final hasCostCurrencyLot = accountLots.any(
+          (lot) =>
+              lot.units.compareTo(Decimal.fromInt(0)) > 0 &&
+              lot.currency == cost.currency,
+        );
+        if (hasPositiveLot && !hasCostCurrencyLot) {
+          warnings.add(
+            '${txn.date} ${posting.account} 卖出/转出成本币种 '
+            '${cost.currency} 与现有持仓批次币种不一致，'
+            '未扣减持仓或计算已实现收益',
+          );
+          continue;
+        }
+
         var remaining = -units;
         var removedCost = Decimal.fromInt(0);
         var removedUnits = Decimal.fromInt(0);
@@ -314,6 +331,7 @@ final class _Inventory {
           final lot = accountLots[i];
           if (lot.units.compareTo(Decimal.fromInt(0)) <= 0 ||
               lot.costPerUnit != cost.number ||
+              lot.currency != cost.currency ||
               (cost.date != null && lot.acquiredDate != cost.date)) {
             continue;
           }
@@ -351,8 +369,15 @@ final class _Inventory {
         }
         final price = posting.price;
         if (price != null && !removedUnits.isZero) {
-          final gain = removedUnits * price.number - removedCost;
-          accumulate(realized, price.currency, gain);
+          if (price.currency != cost.currency) {
+            warnings.add(
+              '${txn.date} ${posting.account} 成交价币种 ${price.currency} '
+              '与结转成本币种 ${cost.currency} 不一致，未计算已实现收益',
+            );
+          } else {
+            final gain = removedUnits * price.number - removedCost;
+            accumulate(realized, price.currency, gain);
+          }
         }
       }
     }
