@@ -463,6 +463,34 @@ void main() {
       }
     });
 
+    test('仅有 @ 价格的买入和卖出按 FIFO 结转', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "买入"\n'
+        '  Assets:Investments:IB:AAPL   2 AAPL @ 50 USD\n'
+        '  Assets:Cash                -100 USD\n'
+        '2026-01-02 * "卖出"\n'
+        '  Assets:Investments:IB:AAPL  -1 AAPL @ 60 USD\n'
+        '  Assets:Cash                  60 USD\n',
+      );
+
+      for (final entry in doc.transactions) {
+        expect(entry.hasComplexPostings, isFalse);
+        expect(checkBalance(entry.txn).balanced, isTrue);
+      }
+      final report = InvestmentReport.build(doc);
+      expect(report.warnings, isEmpty);
+      expect(report.realizedGain['USD']!.toPlainString(), '10');
+      expect(report.holdings, hasLength(1));
+      final holding = report.holdings.single;
+      expect(holding.units.toPlainString(), '1');
+      expect(holding.costBasis.toPlainString(), '50');
+      expect(holding.marketValue.toPlainString(), '60');
+
+      final cashReport = LedgerReport.build(doc);
+      expect(cashReport.totalUnder('Assets')['USD']!.toPlainString(), '-40');
+      expect(cashReport.totalUnder('Assets')['AAPL'], isNull);
+    });
+
     test('无净值时回退成本估值', () {
       final doc = buildTwoBuys();
       final report = InvestmentReport.build(doc);

@@ -8,7 +8,10 @@ import 'transaction.dart';
 /// 投资统计口径。
 enum ValuationBasis { cost, market }
 
-/// 账本中的证券 commodity：显式声明类型，或出现在带成本的 posting 中。
+/// 账本中的证券 commodity：显式声明类型，或出现在带成本/成交价格的 posting 中。
+///
+/// 独立 `price` 指令不参与证券识别：它既可能记录净值，也可能只是汇率
+/// （如 `price USD 7.2 CNY`），不能据此把 commodity 从货币资产中排除。
 Set<String> securityCommodities(LedgerDocument doc) {
   final result = <String>{
     for (final commodity in doc.commodities)
@@ -16,8 +19,9 @@ Set<String> securityCommodities(LedgerDocument doc) {
   };
   for (final entry in doc.transactions) {
     for (final posting in entry.txn.postings) {
-      if (posting.cost != null && posting.amount != null) {
-        result.add(posting.amount!.currency);
+      final amount = posting.amount;
+      if (amount != null && (posting.cost != null || posting.price != null)) {
+        result.add(amount.currency);
       }
     }
   }
@@ -298,10 +302,15 @@ final class _Inventory {
             accumulate(dividends, amount.currency, -amount.number);
           }
         }
-        if (amount == null || posting.cost == null) continue;
+        final explicitCost = posting.cost;
+        final price = posting.price;
+        if (amount == null || (explicitCost == null && price == null)) continue;
         final units = amount.number;
         if (units.isZero) continue;
-        final cost = posting.cost!;
+        // 只有 @ 的买入以成交价作为成本、交易日作为取得日期，使这类账本
+        // 也能形成持仓并参与后续 FIFO 结转；显式成本批次语义保持不变。
+        final cost =
+            explicitCost ?? Cost(price!.number, price.currency, date: txn.date);
         final key = _LotKey.of(posting.account, amount.currency);
         final accountLots = lots.putIfAbsent(key, () => []);
         if (units.compareTo(Decimal.fromInt(0)) > 0) {
@@ -357,9 +366,10 @@ final class _Inventory {
         for (var i = 0; i < accountLots.length && !remaining.isZero; i++) {
           final lot = accountLots[i];
           if (lot.units.compareTo(Decimal.fromInt(0)) <= 0 ||
-              lot.costPerUnit != cost.number ||
               lot.currency != cost.currency ||
-              (cost.date != null && lot.acquiredDate != cost.date)) {
+              (explicitCost != null &&
+                  (lot.costPerUnit != cost.number ||
+                      (cost.date != null && lot.acquiredDate != cost.date)))) {
             continue;
           }
           final take = lot.units.compareTo(remaining) <= 0
@@ -394,7 +404,6 @@ final class _Inventory {
           removedCost += remaining * cost.number;
           removedUnits += remaining;
         }
-        final price = posting.price;
         if (price != null && !removedUnits.isZero) {
           if (price.currency != cost.currency) {
             warnings.add(

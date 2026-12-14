@@ -72,6 +72,49 @@ void main() {
       expect(report.totalUnder('Assets')['USD'], isNull);
     });
 
+    test('仅有 @ 价格的证券不计入货币余额并形成投资持仓', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "带价格的股票"\n'
+        '  Assets:Stock   2 AAPL @ 50 USD\n'
+        '  Assets:Cash  -100 USD\n',
+      );
+
+      expect(doc.transactions.single.hasComplexPostings, isFalse);
+      expect(checkBalance(doc.transactions.single.txn).balanced, isTrue);
+      expect(securityCommodities(doc), contains('AAPL'));
+      expect(securityCommodities(doc), isNot(contains('USD')));
+
+      final cashReport = LedgerReport.build(doc);
+      expect(cashReport.trialResiduals['USD']!.isZero, isTrue);
+      expect(cashReport.linesUnder('Assets'), hasLength(1));
+      expect(cashReport.linesUnder('Assets').single.account, 'Assets:Cash');
+      expect(cashReport.totalUnder('Assets')['USD']!.toPlainString(), '-100');
+      expect(cashReport.totalUnder('Assets')['AAPL'], isNull);
+
+      final holding = InvestmentReport.build(doc).holdings.single;
+      expect(holding.commodity, 'AAPL');
+      expect(holding.units.toPlainString(), '2');
+      expect(holding.costBasis.toPlainString(), '100');
+      expect(holding.costCurrency, 'USD');
+      expect(holding.marketValue.toPlainString(), '100');
+    });
+
+    test('普通外汇 price 指令不会把货币误判为证券', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "持有美元"\n'
+        '  Assets:Cash             100 USD\n'
+        '  Equity:Opening-Balances -100 USD\n'
+        '2026-01-02 price USD 7.2 CNY\n',
+      );
+
+      expect(securityCommodities(doc), isEmpty);
+      expect(InvestmentReport.build(doc).holdings, isEmpty);
+      expect(
+        LedgerReport.build(doc).totalUnder('Assets')['USD']!.toPlainString(),
+        '100',
+      );
+    });
+
     test('取负用于负债/收入展示', () {
       final neg = LedgerReport.negate(report.totalUnder('Income'));
       expect(neg['CNY']!.toPlainString(), '20000');
