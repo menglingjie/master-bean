@@ -54,6 +54,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
 
   late DividendEditorAction _action;
   String? _securityAccount;
+  String? _holdingCostCurrency;
   String? _cashAccount;
   String? _error;
 
@@ -66,7 +67,25 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
   Holding? get _selectedHolding {
     final account = _securityAccount;
     if (account == null) return null;
-    return _holdings.where((h) => h.account == account).firstOrNull;
+    final costCurrency = _holdingCostCurrency;
+    return _holdings
+        .where(
+          (h) =>
+              h.account == account &&
+              (costCurrency == null || h.costCurrency == costCurrency),
+        )
+        .firstOrNull;
+  }
+
+  String _holdingSelectionValue(Holding holding) =>
+      '${holding.account}\u0000${holding.costCurrency}';
+
+  void _selectHoldingValue(String value) {
+    final separator = value.indexOf('\u0000');
+    _securityAccount = separator < 0 ? value : value.substring(0, separator);
+    _holdingCostCurrency = separator < 0
+        ? null
+        : value.substring(separator + 1);
   }
 
   String get _selectedCommodity => _selectedHolding?.commodity ?? '';
@@ -92,9 +111,16 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
     final holdings = _holdings;
     final selected = initial == null
         ? holdings.firstOrNull
-        : holdings.where((h) => h.account == initial.account).firstOrNull ??
+        : holdings
+                  .where(
+                    (h) =>
+                        h.account == initial.account &&
+                        h.costCurrency == initial.costCurrency,
+                  )
+                  .firstOrNull ??
               holdings.firstOrNull;
     _securityAccount = selected?.account;
+    _holdingCostCurrency = selected?.costCurrency;
     _price.text = selected?.price?.amount.number.toPlainString() ?? '';
     _cashAccount = _defaultCashAccount();
   }
@@ -338,20 +364,22 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
           key: const Key('dividend_holding'),
           expandedInsets: EdgeInsets.zero,
           label: const Text('持仓'),
-          initialSelection: _securityAccount,
+          initialSelection: _selectedHolding == null
+              ? null
+              : _holdingSelectionValue(_selectedHolding!),
           dropdownMenuEntries: [
             for (final holding in holdings)
               DropdownMenuEntry(
-                value: holding.account,
+                value: _holdingSelectionValue(holding),
                 label:
                     '${widget.controller.securityByCommodity[holding.commodity]?.name ?? holding.commodity}'
-                    '（${holding.units.toPlainString()}）',
+                    '（${holding.units.toPlainString()} · ${holding.costCurrency}）',
               ),
           ],
           onSelected: (value) {
             if (value == null) return;
             setState(() {
-              _securityAccount = value;
+              _selectHoldingValue(value);
               final holding = _selectedHolding;
               _price.text =
                   (holding?.price ??

@@ -37,7 +37,11 @@ class InvestmentDetailPage extends StatelessWidget {
         final report = controller.investmentReport;
         final holding =
             report.holdings
-                .where((h) => h.account == initialHolding.account)
+                .where(
+                  (h) =>
+                      h.account == initialHolding.account &&
+                      h.costCurrency == initialHolding.costCurrency,
+                )
                 .firstOrNull ??
             initialHolding;
         final info = controller.securityByCommodity[holding.commodity];

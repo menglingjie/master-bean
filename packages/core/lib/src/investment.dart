@@ -84,7 +84,10 @@ final class Holding {
 
   bool get hasMarketPrice => price != null;
 
-  Decimal get unrealizedGain => marketValue - costBasis;
+  /// 报价与成本同币种时才可计算浮动盈亏；异币种报价需要汇率转换。
+  Decimal get unrealizedGain => marketCurrency == costCurrency
+      ? marketValue - costBasis
+      : Decimal.fromInt(0);
 }
 
 /// 投资报表：当前持仓、已实现盈亏、分红、费用与价格库。
@@ -110,30 +113,41 @@ final class InvestmentReport {
     final prices = PriceBook.fromDocument(doc);
     final holdings = <Holding>[];
     for (final entry in inventory.lots.entries) {
-      final lots = entry.value.where((lot) => !lot.units.isZero).toList();
-      if (lots.isEmpty) continue;
-      final first = lots.first;
       final key = _LotKey.parse(entry.key);
-      var units = Decimal.fromInt(0);
-      var cost = Decimal.fromInt(0);
-      for (final lot in lots) {
-        units += lot.units;
-        cost += lot.costBasis;
+      final price = prices.latest(key.commodity, onOrBefore: onOrBefore);
+      final lotsByCurrency = <String, List<Lot>>{};
+      for (final lot in entry.value) {
+        if (lot.units.isZero) continue;
+        lotsByCurrency.putIfAbsent(lot.currency, () => []).add(lot);
       }
-      if (units.isZero) continue;
-      holdings.add(
-        Holding(
-          account: key.account,
-          broker: _brokerOf(key.account),
-          commodity: key.commodity,
-          units: units,
-          costBasis: cost,
-          costCurrency: first.currency,
-          price: prices.latest(key.commodity, onOrBefore: onOrBefore),
-        ),
-      );
+      for (final currencyLots in lotsByCurrency.entries) {
+        var units = Decimal.fromInt(0);
+        var cost = Decimal.fromInt(0);
+        for (final lot in currencyLots.value) {
+          units += lot.units;
+          cost += lot.costBasis;
+        }
+        if (units.isZero) continue;
+        holdings.add(
+          Holding(
+            account: key.account,
+            broker: _brokerOf(key.account),
+            commodity: key.commodity,
+            units: units,
+            costBasis: cost,
+            costCurrency: currencyLots.key,
+            price: price,
+          ),
+        );
+      }
     }
-    holdings.sort((a, b) => a.account.compareTo(b.account));
+    holdings.sort((a, b) {
+      final byAccount = a.account.compareTo(b.account);
+      if (byAccount != 0) return byAccount;
+      final byCommodity = a.commodity.compareTo(b.commodity);
+      if (byCommodity != 0) return byCommodity;
+      return a.costCurrency.compareTo(b.costCurrency);
+    });
     return InvestmentReport(
       holdings: holdings,
       prices: prices,
@@ -655,7 +669,7 @@ SellPlan planSell(
     for (final lot
         in inventory.lots[_LotKey.of(securityAccount, commodity)] ??
             const <Lot>[])
-      if (lot.units.compareTo(zero) > 0) lot,
+      if (lot.units.compareTo(zero) > 0 && lot.currency == currency) lot,
   ]..sort((a, b) => a.acquiredDate.compareTo(b.acquiredDate));
   final available = availableLots.fold<Decimal>(
     zero,
@@ -667,10 +681,6 @@ SellPlan planSell(
       '尝试卖出 ${units.toPlainString()}',
     );
   }
-  if (availableLots.any((lot) => lot.currency != currency)) {
-    throw StateError('持仓成本币种与成交价币种不一致，暂不支持');
-  }
-
   var remaining = units;
   final sellLots = <SellLot>[];
   var costBasis = zero;

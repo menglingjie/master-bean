@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean/ledger_controller.dart';
 import 'package:master_bean/main.dart';
+import 'package:master_bean/ui/investment_editor_page.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 const securityAccount = 'Assets:Investments:HTZQ:SH-600519';
@@ -352,6 +353,92 @@ void main() {
     expect(report.holdings.single.costBasis.toPlainString(), '80000');
     expect(report.realizedGain['CNY']!.toPlainString(), '22000');
     expect(report.fees['CNY']!.toPlainString(), '15');
+  });
+
+  testWidgets('混合成本币种持仓按所选币种卖出', (tester) async {
+    const account = 'Assets:Investments:IB:AAPL';
+    const cash = 'Assets:Investments:IB:Cash';
+    final controller = LedgerController();
+    controller.addBroker(date: '2026-01-01', code: 'IB', name: '盈透证券');
+    controller.addSecurity(
+      date: '2026-01-01',
+      brokerAccount: 'Assets:Investments:IB',
+      commodity: 'AAPL',
+      name: '苹果',
+      code: 'AAPL',
+      market: 'US',
+      type: 'stock',
+      quoteCurrency: 'USD',
+    );
+    for (final (date, price, currency) in [
+      ('2026-01-01', '100', 'USD'),
+      ('2026-01-02', '700', 'CNY'),
+    ]) {
+      controller.addTransaction(
+        buildBuy(
+          date: date,
+          securityAccount: account,
+          cashAccount: cash,
+          feeAccount: feeAccount,
+          commodity: 'AAPL',
+          units: d('1'),
+          price: d(price),
+          currency: currency,
+        ),
+      );
+    }
+    final initial = controller.investmentReport.holdings.singleWhere(
+      (holding) => holding.costCurrency == 'USD',
+    );
+    InvestmentEditorResult? result;
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: FilledButton(
+              onPressed: () async {
+                result = await showInvestmentEditor(
+                  context,
+                  controller: controller,
+                  action: InvestmentEditorAction.sell,
+                  initialHolding: initial,
+                );
+              },
+              child: const Text('打开卖出'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开卖出'));
+    await tester.pumpAndSettle();
+
+    final holdingMenu = tester.widget<DropdownMenu<String>>(
+      find.byKey(const Key('investment_holding')),
+    );
+    expect(holdingMenu.initialSelection, '$account\u0000USD');
+
+    await visible(tester, find.byKey(const Key('investment_units')));
+    await tester.enterText(find.byKey(const Key('investment_units')), '1');
+    await visible(tester, find.byKey(const Key('investment_price')));
+    await tester.enterText(find.byKey(const Key('investment_price')), '110');
+    await visible(tester, find.byKey(const Key('investment_fee')));
+    await tester.enterText(find.byKey(const Key('investment_fee')), '0');
+    await tester.fling(find.byType(ListView).last, const Offset(0, -700), 2000);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('investment_editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(result, isNotNull);
+    final salePostings = result!.transaction.postings
+        .where((posting) => posting.cost != null)
+        .toList();
+    expect(salePostings, hasLength(1));
+    expect(salePostings.single.cost!.currency, 'USD');
+    expect(salePostings.single.cost!.number.toPlainString(), '100');
+    expect(result!.transaction.postings[1].amount.toString(), '110.00 USD');
   });
 
   testWidgets('现金分红：自动创建分红账户，现金与分红收入同步增加', (tester) async {

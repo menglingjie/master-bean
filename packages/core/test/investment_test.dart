@@ -525,6 +525,90 @@ void main() {
       expect(report.totalMarketValue['USD']!.toPlainString(), '1600');
     });
 
+    test('同一证券按成本币种拆分持仓，浮动盈亏不跨币种计算', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "美元批次"\n'
+        '  Assets:Investments:IB:AAPL  1 AAPL {100 USD}\n'
+        '  Assets:Cash                -100 USD\n'
+        '2026-01-02 * "人民币批次"\n'
+        '  Assets:Investments:IB:AAPL  1 AAPL {700 CNY}\n'
+        '  Assets:Cash                -700 CNY\n',
+      );
+      doc.appendPrice(
+        date: '2026-01-03',
+        commodity: 'AAPL',
+        amount: Amount(d('110'), 'USD'),
+      );
+
+      final report = InvestmentReport.build(doc);
+
+      expect(report.holdings, hasLength(2));
+      final usd = report.holdings.singleWhere(
+        (holding) => holding.costCurrency == 'USD',
+      );
+      expect(usd.units.toPlainString(), '1');
+      expect(usd.costBasis.toPlainString(), '100');
+      expect(usd.averageCost.toPlainString(), '100.000000');
+      expect(usd.marketValue.toPlainString(), '110');
+      expect(usd.unrealizedGain.toPlainString(), '10');
+
+      final cny = report.holdings.singleWhere(
+        (holding) => holding.costCurrency == 'CNY',
+      );
+      expect(cny.units.toPlainString(), '1');
+      expect(cny.costBasis.toPlainString(), '700');
+      expect(cny.averageCost.toPlainString(), '700.000000');
+      expect(cny.marketValue.toPlainString(), '110');
+      expect(cny.marketCurrency, 'USD');
+      expect(cny.unrealizedGain.isZero, isTrue);
+
+      expect(report.totalCost['USD']!.toPlainString(), '100');
+      expect(report.totalCost['CNY']!.toPlainString(), '700');
+      expect(report.totalMarketValue['USD']!.toPlainString(), '220');
+      expect(report.totalUnrealizedGain, hasLength(1));
+      expect(report.totalUnrealizedGain['USD']!.toPlainString(), '10');
+    });
+
+    test('混合成本币种卖出只结转匹配币种批次', () {
+      final account = 'Assets:Investments:IB:AAPL';
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "美元批次"\n'
+        '  $account  1 AAPL {100 USD}\n'
+        '  Assets:Cash  -100 USD\n'
+        '2026-01-02 * "人民币批次"\n'
+        '  $account  1 AAPL {700 CNY}\n'
+        '  Assets:Cash  -700 CNY\n',
+      );
+
+      final sale = planSell(
+        doc,
+        date: '2026-01-03',
+        securityAccount: account,
+        commodity: 'AAPL',
+        cashAccount: 'Assets:Cash',
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d('1'),
+        price: d('110'),
+        currency: 'USD',
+      );
+
+      expect(sale.lots, hasLength(1));
+      expect(sale.lots.single.lot.currency, 'USD');
+      expect(sale.costBasis.toPlainString(), '100');
+      expect(sale.gain.toPlainString(), '10');
+      expect(checkBalance(sale.transaction).balanced, isTrue);
+
+      doc.appendTransaction(sale.transaction);
+      final report = InvestmentReport.build(doc);
+      expect(report.holdings, hasLength(1));
+      expect(report.holdings.single.costCurrency, 'CNY');
+      expect(report.holdings.single.units.toPlainString(), '1');
+      expect(report.holdings.single.costBasis.toPlainString(), '700');
+      expect(report.realizedGain['USD']!.toPlainString(), '10');
+      expect(report.warnings, isEmpty);
+    });
+
     test('成本币种不匹配时不跨币种扣减批次或计算收益', () {
       final doc = LedgerDocument.parse(
         '2026-01-01 * "美元买入"\n'

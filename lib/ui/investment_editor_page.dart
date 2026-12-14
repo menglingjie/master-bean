@@ -113,6 +113,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
 
   String? _brokerAccount;
   String? _securityAccount;
+  String? _holdingCostCurrency;
   String? _cashAccount;
   String _market = 'A';
   String _type = 'stock';
@@ -135,11 +136,13 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           ? null
           : 'Assets:Investments:${initial.broker}';
       _securityAccount = initial.account;
+      _holdingCostCurrency = initial.costCurrency;
       _price.text = initial.price?.amount.number.toPlainString() ?? '';
     } else if (_isSell && _report.holdings.isNotEmpty) {
       final holding = _report.holdings.first;
       _brokerAccount = 'Assets:Investments:${holding.broker}';
       _securityAccount = holding.account;
+      _holdingCostCurrency = holding.costCurrency;
       _price.text = holding.price?.amount.number.toPlainString() ?? '';
     } else if (_canCreateTarget &&
         widget.controller.brokerAccounts.isNotEmpty) {
@@ -154,8 +157,9 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
           .toList();
       if (!positive.any((h) => h.account == _securityAccount)) {
-        _securityAccount = positive.isEmpty ? null : positive.first.account;
-        final holding = positive.isEmpty ? null : positive.first;
+        final holding = positive.firstOrNull;
+        _securityAccount = holding?.account;
+        _holdingCostCurrency = holding?.costCurrency;
         if (holding != null) {
           _brokerAccount = 'Assets:Investments:${holding.broker}';
           _price.text = holding.price?.amount.number.toPlainString() ?? '';
@@ -220,7 +224,25 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   Holding? get _selectedHolding {
     final account = _securityAccount;
     if (account == null) return null;
-    return _report.holdings.where((h) => h.account == account).firstOrNull;
+    final costCurrency = _holdingCostCurrency;
+    return _report.holdings
+        .where(
+          (h) =>
+              h.account == account &&
+              (costCurrency == null || h.costCurrency == costCurrency),
+        )
+        .firstOrNull;
+  }
+
+  String _holdingSelectionValue(Holding holding) =>
+      '${holding.account}\u0000${holding.costCurrency}';
+
+  void _selectHoldingValue(String value) {
+    final separator = value.indexOf('\u0000');
+    _securityAccount = separator < 0 ? value : value.substring(0, separator);
+    _holdingCostCurrency = separator < 0
+        ? null
+        : value.substring(separator + 1);
   }
 
   String get _selectedCommodity {
@@ -245,8 +267,8 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     if (_securityAccount == _newOption && _canCreateTarget) {
       return _quoteCurrency.text.trim().toUpperCase();
     }
-    return _selectedSecurityInfo?.quoteCurrency ??
-        _selectedHolding?.costCurrency ??
+    return _selectedHolding?.costCurrency ??
+        _selectedSecurityInfo?.quoteCurrency ??
         'CNY';
   }
 
@@ -742,6 +764,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               _securityAccount = accounts.isEmpty
                   ? _newOption
                   : accounts.first.account;
+              _holdingCostCurrency = null;
               _cashAccount = _defaultCashAccount();
               _error = null;
             });
@@ -786,6 +809,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             if (value == null) return;
             setState(() {
               _securityAccount = value;
+              _holdingCostCurrency = null;
               final holding = _selectedHolding;
               final type = _selectedSecurityInfo?.type;
               if (type != null) {
@@ -940,20 +964,22 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           key: const Key('investment_holding'),
           expandedInsets: EdgeInsets.zero,
           label: const Text('持仓'),
-          initialSelection: _securityAccount,
+          initialSelection: _selectedHolding == null
+              ? null
+              : _holdingSelectionValue(_selectedHolding!),
           dropdownMenuEntries: [
             for (final holding in holdings)
               DropdownMenuEntry(
-                value: holding.account,
+                value: _holdingSelectionValue(holding),
                 label:
                     '${widget.controller.securityByCommodity[holding.commodity]?.name ?? holding.commodity}'
-                    '（${holding.units.toPlainString()}）',
+                    '（${holding.units.toPlainString()} · ${holding.costCurrency}）',
               ),
           ],
           onSelected: (value) {
             if (value == null) return;
             setState(() {
-              _securityAccount = value;
+              _selectHoldingValue(value);
               final holding = _selectedHolding;
               if (holding != null && holding.broker.isNotEmpty) {
                 _brokerAccount = 'Assets:Investments:${holding.broker}';
