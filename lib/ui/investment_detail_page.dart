@@ -97,13 +97,24 @@ class InvestmentDetailPage extends StatelessWidget {
                       holding.marketValue,
                       holding.marketCurrency,
                     ),
-                    _amountRow(
-                      context,
-                      '浮动盈亏',
-                      holding.unrealizedGain,
-                      holding.costCurrency,
-                      colored: true,
-                    ),
+                    if (holding.hasCurrencyMismatch)
+                      _amountRow(
+                        context,
+                        '浮动盈亏',
+                        null,
+                        holding.costCurrency,
+                        unconvertedLabel:
+                            '成本 ${holding.costCurrency} 与报价 '
+                            '${holding.marketCurrency} 币种不同，未折算',
+                      )
+                    else
+                      _amountRow(
+                        context,
+                        '浮动盈亏',
+                        holding.unrealizedGain,
+                        holding.costCurrency,
+                        colored: true,
+                      ),
                     if (holding.price == null)
                       Text(
                         '净值未更新，当前按成本估值',
@@ -235,11 +246,29 @@ class InvestmentDetailPage extends StatelessWidget {
   Widget _amountRow(
     BuildContext context,
     String label,
-    Decimal value,
+    Decimal? value,
     String currency, {
     bool colored = false,
+    String? unconvertedLabel,
   }) {
     final colors = AppTheme.colorsOf(context);
+    if (value == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.xs),
+        child: Row(
+          children: [
+            Text(label),
+            const Spacer(),
+            Text(
+              unconvertedLabel ?? '未折算',
+              key: const Key('detail_unrealized_gain_unconverted'),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.muted),
+            ),
+          ],
+        ),
+      );
+    }
     final negative = value.isNegative;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs),

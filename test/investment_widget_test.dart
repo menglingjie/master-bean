@@ -441,6 +441,77 @@ void main() {
     expect(result!.transaction.postings[1].amount.toString(), '110.00 USD');
   });
 
+  testWidgets('成本与报价币种不同的持仓显示未折算，不显示跨币种浮盈', (tester) async {
+    const account = 'Assets:Investments:IB:AAPL';
+    const cash = 'Assets:Investments:IB:Cash';
+    final controller = LedgerController();
+    controller.addBroker(date: '2026-01-01', code: 'IB', name: '盈透证券');
+    controller.addSecurity(
+      date: '2026-01-01',
+      brokerAccount: 'Assets:Investments:IB',
+      commodity: 'AAPL',
+      name: '苹果',
+      code: 'AAPL',
+      market: 'US',
+      type: 'stock',
+      quoteCurrency: 'USD',
+    );
+    controller.addTransaction(
+      buildBuy(
+        date: '2026-01-02',
+        securityAccount: account,
+        cashAccount: cash,
+        feeAccount: feeAccount,
+        commodity: 'AAPL',
+        units: d('1'),
+        price: d('100'),
+        currency: 'CNY',
+      ),
+    );
+    controller.updatePrice(
+      date: '2026-01-03',
+      commodity: 'AAPL',
+      amount: Amount(d('120'), 'USD'),
+    );
+
+    final report = controller.investmentReport;
+    expect(report.holdings.single.costCurrency, 'CNY');
+    expect(report.holdings.single.marketCurrency, 'USD');
+    expect(report.unconvertedHoldings, hasLength(1));
+    expect(report.totalUnrealizedGain, isEmpty);
+
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+
+    // 列表行不显示 120 USD - 100 CNY 的伪盈亏，也不伪装成 +0.00 CNY。
+    expect(find.text('+20.00 CNY'), findsNothing);
+    expect(find.text('+0.00 CNY'), findsNothing);
+    expect(find.text('成本 CNY / 报价 USD，未折算'), findsOneWidget);
+    expect(find.text('未折算 1 只持仓'), findsOneWidget);
+    expect(find.text('成本币种与报价币种不同，未折算浮动盈亏'), findsOneWidget);
+
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    final reportNote = find.byKey(
+      const Key('report_unrealized_gain_unconverted'),
+    );
+    await visible(tester, reportNote);
+    expect(reportNote, findsOneWidget);
+    expect(find.text('未折算 1 只持仓'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.candlestick_chart_outlined).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('holding_$account')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('成本 CNY 与报价 USD 币种不同，未折算'), findsOneWidget);
+    expect(find.text('+20.00 CNY'), findsNothing);
+    expect(find.text('+0.00 CNY'), findsNothing);
+  });
+
   testWidgets('现金分红：自动创建分红账户，现金与分红收入同步增加', (tester) async {
     final controller = investmentController();
     // 模拟功能上线前的旧账本：没有分红账户，首次入账时应自动补建。

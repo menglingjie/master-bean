@@ -322,7 +322,19 @@ class _InvestmentBalanceSection extends StatelessWidget {
             '浮动盈亏',
             investment.totalUnrealizedGain,
             colored: true,
+            emptyLabel: investment.unconvertedHoldings.isEmpty
+                ? null
+                : '未折算 ${investment.unconvertedHoldings.length} 只持仓',
           ),
+          if (investment.unconvertedHoldings.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                '成本币种与报价币种不同，未折算浮动盈亏',
+                key: const Key('report_unrealized_gain_unconverted'),
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+              ),
+            ),
           _reportTotalRow(context, '已实现盈亏', investment.realizedGain),
           _reportTotalRow(context, '分红收入', investment.dividends),
           _reportTotalRow(context, '投资费用', investment.fees),
@@ -337,6 +349,7 @@ Widget _reportTotalRow(
   String label,
   Map<String, Decimal> values, {
   bool colored = false,
+  String? emptyLabel,
 }) {
   final mixed = hasMixedSigns(values.values);
   final tone = colored
@@ -349,21 +362,25 @@ Widget _reportTotalRow(
       children: [
         Text(label, style: Theme.of(context).textTheme.bodySmall),
         const Spacer(),
-        AmountText.multi(
-          colored && !mixed ? absAmounts(values) : values,
-          tone: tone,
-          showSign: colored && !mixed,
-          style: AppText.amountSm(
-            colored
-                ? switch (tone) {
-                    AmountTone.income => colors.income,
-                    AmountTone.expense => colors.expense,
-                    AmountTone.neutral =>
-                      Theme.of(context).colorScheme.onSurface,
-                  }
-                : Theme.of(context).colorScheme.onSurface,
+        if (values.isEmpty && emptyLabel != null)
+          Text(emptyLabel, style: Theme.of(context).textTheme.bodySmall)
+        else
+          AmountText.multi(
+            colored && !mixed ? absAmounts(values) : values,
+            tone: tone,
+            showSign: colored && !mixed,
+            style: AppText.amountSm(
+              colored
+                  ? switch (tone) {
+                      AmountTone.income => colors.income,
+                      AmountTone.expense => colors.expense,
+                      AmountTone.neutral => Theme.of(
+                        context,
+                      ).colorScheme.onSurface,
+                    }
+                  : Theme.of(context).colorScheme.onSurface,
+            ),
           ),
-        ),
       ],
     ),
   );

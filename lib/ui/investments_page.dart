@@ -139,6 +139,7 @@ class _SummaryCard extends StatelessWidget {
     final colors = AppTheme.colorsOf(context);
     final primary = InvestmentReport.totalsFor(report.holdings, basis: basis);
     final unrealized = report.totalUnrealizedGain;
+    final unconverted = report.unconvertedHoldings;
     final unrealizedMixed = hasMixedSigns(unrealized.values);
     final unrealizedTone = toneForSignedAmounts(
       unrealized.values,
@@ -187,7 +188,19 @@ class _SummaryCard extends StatelessWidget {
             unrealizedMixed ? unrealized : absAmounts(unrealized),
             tone: unrealizedTone,
             showSign: !unrealizedMixed,
+            emptyLabel: unconverted.isEmpty
+                ? null
+                : '未折算 ${unconverted.length} 只持仓',
           ),
+          if (unconverted.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                '成本币种与报价币种不同，未折算浮动盈亏',
+                key: const Key('investment_unrealized_gain_unconverted'),
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+              ),
+            ),
           _summaryRow(context, '已实现盈亏', report.realizedGain),
           _summaryRow(context, '分红收入', report.dividends),
           _summaryRow(context, '投资费用', report.fees),
@@ -202,6 +215,7 @@ class _SummaryCard extends StatelessWidget {
     Map<String, Decimal> values, {
     AmountTone tone = AmountTone.neutral,
     bool showSign = false,
+    String? emptyLabel,
   }) {
     final colors = AppTheme.colorsOf(context);
     final color = switch (tone) {
@@ -209,6 +223,27 @@ class _SummaryCard extends StatelessWidget {
       AmountTone.expense => colors.expense,
       AmountTone.neutral => Theme.of(context).colorScheme.onSurface,
     };
+    if (values.isEmpty && emptyLabel != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.xs),
+        child: Row(
+          children: [
+            Text(label, style: const TextStyle(fontSize: 13)),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  emptyLabel,
+                  key: Key('investment_summary_amount_$label'),
+                  style: AppText.amountSm(color),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs),
       child: Row(
@@ -354,7 +389,8 @@ class _HoldingRow extends StatelessWidget {
     final currency = basis == ValuationBasis.market
         ? holding.marketCurrency
         : holding.costCurrency;
-    final gainNegative = holding.unrealizedGain.isNegative;
+    final gain = holding.unrealizedGain;
+    final gainNegative = gain.isNegative;
     return InkWell(
       key: Key('holding_${holding.account}'),
       onTap: onOpenDetail,
@@ -391,12 +427,24 @@ class _HoldingRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               AmountText(value, currency: currency),
-              Text(
-                '${gainNegative ? '' : '+'}${formatCurrencyValue(holding.unrealizedGain)} ${holding.costCurrency}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: gainNegative ? colors.expense : colors.income,
+              if (holding.hasCurrencyMismatch)
+                Text(
+                  '成本 ${holding.costCurrency} / 报价 ${holding.marketCurrency}，未折算',
+                  key: Key(
+                    'holding_unconverted_${holding.account}'
+                    '_${holding.costCurrency}',
+                  ),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.muted,
+                  ),
+                )
+              else
+                Text(
+                  '${gainNegative ? '' : '+'}${formatCurrencyValue(gain)} ${holding.costCurrency}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: gainNegative ? colors.expense : colors.income,
+                  ),
                 ),
-              ),
             ],
           ),
           PopupMenuButton<String>(

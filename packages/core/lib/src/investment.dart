@@ -84,10 +84,19 @@ final class Holding {
 
   bool get hasMarketPrice => price != null;
 
+  /// 报价币种与成本币种一致时才能直接相减；否则必须先按汇率折算。
+  bool get hasComparableCurrency => marketCurrency == costCurrency;
+
+  /// 成本币种与报价币种不同，当前没有汇率换算，浮动盈亏未折算。
+  bool get hasCurrencyMismatch => !hasComparableCurrency;
+
   /// 报价与成本同币种时才可计算浮动盈亏；异币种报价需要汇率转换。
-  Decimal get unrealizedGain => marketCurrency == costCurrency
-      ? marketValue - costBasis
-      : Decimal.fromInt(0);
+  ///
+  /// 异币种时返回 0，仅表示“没有可计算的浮盈数字”，不代表真实盈亏为零。
+  /// 展示层应先用 [hasCurrencyMismatch] 判断并显示“未折算”提示，
+  /// 不得把这个 0 伪装成成本币种的盈亏。
+  Decimal get unrealizedGain =>
+      hasComparableCurrency ? marketValue - costBasis : Decimal.fromInt(0);
 }
 
 /// 投资报表：当前持仓、已实现盈亏、分红、费用与价格库。
@@ -169,6 +178,10 @@ final class InvestmentReport {
   List<Holding> holdingsForCommodity(String commodity) =>
       holdings.where((h) => h.commodity == commodity).toList();
 
+  /// 成本币种与报价币种不同、浮动盈亏未折算的持仓。
+  List<Holding> get unconvertedHoldings =>
+      holdings.where((h) => h.hasCurrencyMismatch).toList();
+
   Map<String, Decimal> get totalCost =>
       _sum(holdings, (h) => h.costBasis, currency: (h) => h.costCurrency);
 
@@ -176,7 +189,7 @@ final class InvestmentReport {
       _sum(holdings, (h) => h.marketValue, currency: (h) => h.marketCurrency);
 
   Map<String, Decimal> get totalUnrealizedGain => _sum(
-    holdings.where((h) => h.marketCurrency == h.costCurrency),
+    holdings.where((h) => h.hasComparableCurrency),
     (h) => h.unrealizedGain,
     currency: (h) => h.costCurrency,
   );

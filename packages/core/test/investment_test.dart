@@ -560,6 +560,7 @@ void main() {
       expect(cny.averageCost.toPlainString(), '700.000000');
       expect(cny.marketValue.toPlainString(), '110');
       expect(cny.marketCurrency, 'USD');
+      expect(cny.hasCurrencyMismatch, isTrue);
       expect(cny.unrealizedGain.isZero, isTrue);
 
       expect(report.totalCost['USD']!.toPlainString(), '100');
@@ -567,6 +568,51 @@ void main() {
       expect(report.totalMarketValue['USD']!.toPlainString(), '220');
       expect(report.totalUnrealizedGain, hasLength(1));
       expect(report.totalUnrealizedGain['USD']!.toPlainString(), '10');
+      expect(report.unconvertedHoldings, hasLength(1));
+      expect(report.unconvertedHoldings.single, same(cny));
+    });
+
+    test('成本 CNY 报价 USD 时不计算跨币种浮盈，汇总与明细均标记未折算', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "人民币买入"\n'
+        '  Assets:Investments:IB:AAPL  1 AAPL {100 CNY}\n'
+        '  Assets:Cash                -100 CNY\n',
+      );
+      doc.appendPrice(
+        date: '2026-01-03',
+        commodity: 'AAPL',
+        amount: Amount(d('120'), 'USD'),
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.holdings, hasLength(1));
+      final holding = report.holdings.single;
+
+      expect(holding.costCurrency, 'CNY');
+      expect(holding.marketCurrency, 'USD');
+      expect(holding.costBasis.toPlainString(), '100');
+      expect(holding.marketValue.toPlainString(), '120');
+      expect(holding.hasComparableCurrency, isFalse);
+      expect(holding.hasCurrencyMismatch, isTrue);
+
+      // 不能得到 120 USD - 100 CNY = 20，也不能伪装成 20 CNY。
+      expect(holding.unrealizedGain.toPlainString(), '0');
+
+      // 汇总静默排除跨币种持仓，同时通过 unconvertedHoldings 显式暴露未折算项。
+      expect(report.totalUnrealizedGain, isEmpty);
+      expect(report.unconvertedHoldings, hasLength(1));
+      expect(report.unconvertedHoldings.single, same(holding));
+
+      // 未报价的持仓始终可比较（marketCurrency 回退成本币种）。
+      final noPrice = InvestmentReport.build(
+        LedgerDocument.parse(
+          '2026-01-01 * "人民币买入"\n'
+          '  Assets:Investments:IB:AAPL  1 AAPL {100 CNY}\n'
+          '  Assets:Cash                -100 CNY\n',
+        ),
+      );
+      expect(noPrice.unconvertedHoldings, isEmpty);
+      expect(noPrice.holdings.single.hasComparableCurrency, isTrue);
     });
 
     test('混合成本币种卖出只结转匹配币种批次', () {
