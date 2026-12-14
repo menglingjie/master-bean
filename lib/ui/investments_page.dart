@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../ledger_controller.dart';
+import 'investment_cash.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/empty_state.dart';
@@ -299,17 +300,7 @@ class _BrokerSection extends StatelessWidget {
     final brokerOpen = controller.accounts
         .where((a) => a.account == brokerAccount)
         .firstOrNull;
-    final cash = <String, Decimal>{};
-    for (final line in controller.report.lines) {
-      if (!line.account.startsWith('$brokerAccount:')) continue;
-      for (final entry in line.amounts.entries) {
-        cash.update(
-          entry.key,
-          (v) => v + entry.value,
-          ifAbsent: () => entry.value,
-        );
-      }
-    }
+    final cash = sumReportLines(brokerCashLines(controller.report, broker));
     final value = InvestmentReport.totalsFor(
       holdings,
       basis: controller.valuationBasis,

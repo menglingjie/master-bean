@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../ledger_controller.dart';
+import 'investment_cash.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/empty_state.dart';
@@ -117,7 +118,7 @@ class _BalanceSheet extends StatelessWidget {
     );
     // 投资证券不在普通资产行中，现金余额仍保留在 LedgerReport 中。
     // 先汇总平台现金，再和持仓估值合并，避免合计里出现不可见余额。
-    final investmentPlatform = _sumReportLines(
+    final investmentPlatform = sumReportLines(
       report
           .linesUnder('Assets')
           .where((line) => line.account.startsWith('Assets:Investments:')),
@@ -132,7 +133,7 @@ class _BalanceSheet extends StatelessWidget {
       if (investmentAssets.isNotEmpty)
         ReportLine('Assets:Investments', investmentAssets),
     ];
-    final assets = _sumReportLines(assetLines);
+    final assets = sumReportLines(assetLines);
     final liabilities = report.totalUnder('Liabilities');
     final net = _netWith(basis);
     final netMixed = hasMixedSigns(net.values);
@@ -244,7 +245,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
         if (line.account.startsWith('Assets:Investments:'))
           line.account.split(':')[2],
     }.toList()..sort();
-    final platformCash = _sumReportLines(
+    final platformCash = sumReportLines(
       report
           .linesUnder('Assets')
           .where((line) => line.account.startsWith('Assets:Investments:')),
@@ -271,13 +272,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
                   holdings,
                   basis: ValuationBasis.cost,
                 );
-                final cash = _sumReportLines(
-                  report.lines.where(
-                    (line) =>
-                        line.account == brokerAccount ||
-                        line.account.startsWith('$brokerAccount:'),
-                  ),
-                );
+                final cash = sumReportLines(brokerCashLines(report, broker));
                 final total = _addAmounts(cash, value);
                 final holdingsText =
                     '持仓${basis == ValuationBasis.market ? '市值' : '成本'} '
@@ -386,20 +381,6 @@ Widget _reportTotalRow(
   );
 }
 
-Map<String, Decimal> _sumReportLines(Iterable<ReportLine> lines) {
-  final result = <String, Decimal>{};
-  for (final line in lines) {
-    for (final entry in line.amounts.entries) {
-      result.update(
-        entry.key,
-        (v) => v + entry.value,
-        ifAbsent: () => entry.value,
-      );
-    }
-  }
-  return result;
-}
-
 Map<String, Decimal> _addAmounts(
   Map<String, Decimal> first,
   Map<String, Decimal> second,
@@ -486,7 +467,7 @@ class _IncomeStatement extends StatelessWidget {
                     _Section(
                       title: '收入',
                       lines: incomeLines,
-                      total: _sumReportLines(incomeLines),
+                      total: sumReportLines(incomeLines),
                       names: names,
                       negated: true,
                       bars: true,

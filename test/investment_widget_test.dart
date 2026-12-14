@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean/ledger_controller.dart';
 import 'package:master_bean/main.dart';
+import 'package:master_bean/ui/investment_cash.dart';
 import 'package:master_bean/ui/investment_editor_page.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
@@ -66,6 +67,25 @@ LedgerController investmentController({bool secondBuy = false}) {
 }
 
 void main() {
+  test('平台现金同时匹配主账户和子账户，不误配相近前缀平台', () {
+    final report = LedgerReport.build(
+      LedgerDocument.parse(
+        '2026-01-01 * "平台现金"\n'
+        '  Assets:Investments:HTZQ  100 CNY\n'
+        '  Assets:Investments:HTZQ:Cash  20 CNY\n'
+        '  Assets:Investments:HTZQ2  7 CNY\n'
+        '  Equity:Opening-Balances  -127 CNY\n',
+      ),
+    );
+
+    final lines = brokerCashLines(report, 'HTZQ').toList();
+    expect(lines.map((line) => line.account), [
+      'Assets:Investments:HTZQ',
+      'Assets:Investments:HTZQ:Cash',
+    ]);
+    expect(sumReportLines(lines)['CNY'], d('120'));
+  });
+
   testWidgets('初始化记账前已有股票：不扣现金，建立成本批次并贷记期初余额', (tester) async {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
@@ -654,6 +674,51 @@ void main() {
     expect(find.text('-5.00 CNY'), findsWidgets);
     expect(find.textContaining('持仓成本 150,000.00 CNY'), findsOneWidget);
     expect(controller.valuationBasis, ValuationBasis.cost);
+  });
+
+  testWidgets('平台主账户现金在账户、投资与报表中一致计入', (tester) async {
+    final controller = LedgerController();
+    controller.addBroker(date: '2026-01-01', code: 'HTZQ', name: '华泰证券');
+    controller.ensureOpeningBalancesAccount(date: '2026-01-01');
+    controller.addTransaction(
+      Transaction(
+        date: '2026-01-01',
+        narration: '直接记在平台分组账户',
+        postings: [
+          Posting('Assets:Investments:HTZQ', Amount(d('100'), 'CNY')),
+          Posting('Equity:Opening-Balances', Amount(d('-100'), 'CNY')),
+        ],
+      ),
+    );
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('现金 100.00 CNY · 0 只持仓'), findsOneWidget);
+
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('现金 100.00 CNY · 0 只持仓'), findsOneWidget);
+    expect(find.text('100.00 CNY'), findsOneWidget);
+
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('平台现金 100.00 CNY'), findsOneWidget);
+    final investmentTotalRow = find
+        .ancestor(of: find.text('投资合计'), matching: find.byType(Row))
+        .first;
+    expect(
+      find.descendant(
+        of: investmentTotalRow,
+        matching: find.text('100.00 CNY'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('+100.00 CNY'), findsOneWidget);
+    expect(find.text('200.00 CNY'), findsNothing);
+    expect(find.text('+200.00 CNY'), findsNothing);
   });
 
   testWidgets('投资收益不进收支表；账户页显示券商汇总', (tester) async {
