@@ -757,6 +757,33 @@ void main() {
     expect(find.text(securityAccount), findsNothing);
   });
 
+  testWidgets('手工投资利息进入投资报表，且不进入收支表', (tester) async {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Assets:Cash CNY\n'
+        '2026-01-01 open Income:Investments:Interest CNY\n'
+        '2026-01-02 * "投资利息"\n'
+        '  Income:Investments:Interest  -20 CNY\n'
+        '  Assets:Cash                  20 CNY\n',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    expect(find.text('其他投资收入'), findsOneWidget);
+    expect(find.text('20.00 CNY'), findsWidgets);
+
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    expect(find.text('其他投资收入'), findsOneWidget);
+    expect(find.text('20.00 CNY'), findsWidgets);
+
+    await tester.tap(find.text('收支'));
+    await tester.pumpAndSettle();
+    expect(find.text('Income:Investments:Interest'), findsNothing);
+  });
+
   testWidgets('投资详情交易记录提供修改入口', (tester) async {
     final controller = investmentController();
     await tester.pumpWidget(MasterBeanApp(controller: controller));

@@ -133,6 +133,13 @@ class _BalanceSheet extends StatelessWidget {
       if (investmentAssets.isNotEmpty)
         ReportLine('Assets:Investments', investmentAssets),
     ];
+    // 手工录入的收益/分红/利息可能没有证券持仓，也必须进入投资小节。
+    final hasInvestmentActivity =
+        investmentAssets.isNotEmpty ||
+        investmentReport.realizedGain.isNotEmpty ||
+        investmentReport.dividends.isNotEmpty ||
+        investmentReport.otherIncome.isNotEmpty ||
+        investmentReport.fees.isNotEmpty;
     final assets = sumReportLines(assetLines);
     final liabilities = report.totalUnder('Liabilities');
     final net = _netWith(basis);
@@ -210,7 +217,7 @@ class _BalanceSheet extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         _Section(title: '资产', lines: assetLines, total: assets, names: names),
-        if (investmentAssets.isNotEmpty) ...[
+        if (hasInvestmentActivity) ...[
           const SizedBox(height: AppSpacing.md),
           _InvestmentBalanceSection(controller: controller),
         ],
@@ -332,6 +339,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
             ),
           _reportTotalRow(context, '已实现盈亏', investment.realizedGain),
           _reportTotalRow(context, '分红收入', investment.dividends),
+          _reportTotalRow(context, '其他投资收入', investment.otherIncome),
           _reportTotalRow(context, '投资费用', investment.fees),
         ],
       ),
@@ -419,10 +427,10 @@ class _IncomeStatement extends StatelessWidget {
     // 收支按时间范围汇总（core 侧过滤，复杂交易跳过）。
     final report = LedgerReport.build(controller.doc, from: from, to: to);
     final expenseLines = report.linesUnder('Expenses');
-    // 已实现投资收益不是日常现金流，从收支表剔除，在投资小节单独展示。
+    // 投资收入不是日常现金流，从收支表剔除，在投资小节按类别单独展示。
     final incomeLines = report
         .linesUnder('Income')
-        .where((line) => !line.account.startsWith('Income:Investments:'))
+        .where((line) => !isInvestmentIncomeAccount(line.account))
         .toList();
     final hasData = expenseLines.isNotEmpty || incomeLines.isNotEmpty;
     return Column(

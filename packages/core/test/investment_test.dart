@@ -491,6 +491,98 @@ void main() {
       expect(cashReport.totalUnder('Assets')['AAPL'], isNull);
     });
 
+    test('卖出有成本但没有 @ 时，显式投资收益进入投资统计', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "买入"\n'
+        '  Assets:Investments:IB:AAPL  10 AAPL {100 CNY}\n'
+        '  Assets:Cash                -1000 CNY\n'
+        '2026-02-01 * "卖出"\n'
+        '  Assets:Investments:IB:AAPL  -5 AAPL {100 CNY}\n'
+        '  Assets:Cash                  600 CNY\n'
+        '  Income:Investments:Gains    -100 CNY\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.realizedGain['CNY']!.toPlainString(), '100');
+      expect(report.holdings.single.units.toPlainString(), '5');
+      expect(report.holdings.single.costBasis.toPlainString(), '500');
+      expect(report.warnings, isEmpty);
+    });
+
+    test('显式收益与 @ 同时存在时不重复计算', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "买入"\n'
+        '  Assets:Investments:IB:AAPL  10 AAPL {100 CNY}\n'
+        '  Assets:Cash                -1000 CNY\n'
+        '2026-02-01 * "卖出"\n'
+        '  Assets:Investments:IB:AAPL  -5 AAPL {100 CNY} @ 120 CNY\n'
+        '  Assets:Cash                  600 CNY\n'
+        '  Income:Investments:Gains    -100 CNY\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.realizedGain['CNY']!.toPlainString(), '100');
+      expect(report.holdings.single.costBasis.toPlainString(), '500');
+    });
+
+    test('完整红冲会恢复持仓并冲回成交价格推导的收益', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "买入"\n'
+        '  Assets:Investments:IB:AAPL   2 AAPL @ 50 USD\n'
+        '  Assets:Cash                -100 USD\n'
+        '2026-01-02 * "卖出"\n'
+        '  Assets:Investments:IB:AAPL  -1 AAPL @ 60 USD\n'
+        '  Assets:Cash                  60 USD\n'
+        '2026-01-03 * "卖出红冲"\n'
+        '  Assets:Investments:IB:AAPL   1 AAPL @ 60 USD\n'
+        '  Assets:Cash                 -60 USD\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.realizedGain['USD']!.toPlainString(), '0');
+      expect(report.holdings.single.units.toPlainString(), '2');
+      expect(report.holdings.single.costBasis.toPlainString(), '100');
+      expect(report.warnings, isEmpty);
+    });
+
+    test('完整红冲显式收益卖出后，持仓与收益一致冲回', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 * "买入"\n'
+        '  Assets:Investments:IB:AAPL  10 AAPL {100 CNY}\n'
+        '  Assets:Cash                -1000 CNY\n'
+        '2026-02-01 * "卖出"\n'
+        '  Assets:Investments:IB:AAPL  -5 AAPL {100 CNY} @ 120 CNY\n'
+        '  Assets:Cash                  600 CNY\n'
+        '  Income:Investments:Gains    -100 CNY\n'
+        '2026-02-02 * "卖出红冲"\n'
+        '  Assets:Investments:IB:AAPL   5 AAPL {100 CNY} @ 120 CNY\n'
+        '  Assets:Cash                 -600 CNY\n'
+        '  Income:Investments:Gains     100 CNY\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.realizedGain['CNY']!.toPlainString(), '0');
+      expect(report.holdings.single.units.toPlainString(), '10');
+      expect(report.holdings.single.costBasis.toPlainString(), '1000');
+      expect(report.warnings, isEmpty);
+    });
+
+    test('手工投资利息等其他收入有独立统计去向', () {
+      final doc = LedgerDocument.parse(
+        '2026-03-01 * "利息"\n'
+        '  Income:Investments:Interest  -20 CNY\n'
+        '  Assets:Cash                  20 CNY\n'
+        '2026-03-02 * "其他投资收入"\n'
+        '  Income:Investments:Other     -5 CNY\n'
+        '  Assets:Cash                   5 CNY\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.otherIncome['CNY']!.toPlainString(), '25');
+      expect(report.realizedGain, isEmpty);
+      expect(report.dividends, isEmpty);
+    });
+
     test('无净值时回退成本估值', () {
       final doc = buildTwoBuys();
       final report = InvestmentReport.build(doc);
@@ -683,7 +775,7 @@ void main() {
       expect(report.warnings, isEmpty);
     });
 
-    test('成本币种不匹配时不跨币种扣减批次或计算收益', () {
+    test('成本币种不匹配时不跨币种扣减批次，显式收益仍按 posting 统计', () {
       final doc = LedgerDocument.parse(
         '2026-01-01 * "美元买入"\n'
         '  Assets:Investments:IB:AAPL  10 AAPL {100 USD}\n'
@@ -701,7 +793,7 @@ void main() {
       expect(holding.units.toPlainString(), '10');
       expect(holding.costBasis.toPlainString(), '1000');
       expect(holding.costCurrency, 'USD');
-      expect(report.realizedGain, isEmpty);
+      expect(report.realizedGain['CNY']!.toPlainString(), '100');
       expect(report.warnings, hasLength(1));
       expect(report.warnings.single, contains('成本币种'));
     });

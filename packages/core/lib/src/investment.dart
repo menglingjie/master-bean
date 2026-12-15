@@ -28,6 +28,23 @@ Set<String> securityCommodities(LedgerDocument doc) {
   return result;
 }
 
+/// 是否为投资收入账户（包含 `Income:Investments` 及其全部子账户）。
+///
+/// 投资收入不进日常收支，而是由 [InvestmentReport] 按收益、分红和其他
+/// 投资收入分别承接。账户判断集中在这里，避免各报表的前缀规则不一致。
+bool isInvestmentIncomeAccount(String account) =>
+    account == 'Income:Investments' ||
+    account.startsWith('Income:Investments:');
+
+bool _isAccountOrChild(String account, String root) =>
+    account == root || account.startsWith('$root:');
+
+bool _isRealizedGainAccount(String account) =>
+    _isAccountOrChild(account, 'Income:Investments:Gains');
+
+bool _isDividendAccount(String account) =>
+    _isAccountOrChild(account, 'Income:Investments:Dividends');
+
 /// 一个持仓批次。数量始终为正；异常账本产生的负批次仅用于展示警告。
 final class Lot {
   final String account;
@@ -103,12 +120,16 @@ final class Holding {
       hasComparableCurrency ? marketValue - costBasis : Decimal.fromInt(0);
 }
 
-/// 投资报表：当前持仓、已实现盈亏、分红、费用与价格库。
+/// 投资报表：当前持仓、已实现盈亏、分红、其他投资收入、费用与价格库。
 final class InvestmentReport {
   final List<Holding> holdings;
   final PriceBook prices;
   final Map<String, Decimal> realizedGain;
   final Map<String, Decimal> dividends;
+
+  /// 利息等其他投资收入；按收入账户的负数 posting 归一化为正数。
+  /// 收益与分红分别在 [realizedGain]、[dividends] 中展示，不重复计入这里。
+  final Map<String, Decimal> otherIncome;
   final Map<String, Decimal> fees;
   final List<String> warnings;
 
@@ -117,6 +138,7 @@ final class InvestmentReport {
     required this.prices,
     required this.realizedGain,
     this.dividends = const {},
+    this.otherIncome = const {},
     required this.fees,
     this.warnings = const [],
   });
@@ -166,6 +188,7 @@ final class InvestmentReport {
       prices: prices,
       realizedGain: inventory.realizedGain,
       dividends: inventory.dividends,
+      otherIncome: inventory.otherIncome,
       fees: inventory.fees,
       warnings: inventory.warnings,
     );
@@ -253,10 +276,187 @@ String _brokerOf(String account) {
   return '';
 }
 
+/// 一笔交易对某个批次造成的数量变化。红冲时按相反顺序应用逆变化，
+/// 因而能恢复真实的取得日期和成本，而不是把红冲当成一笔新的买入。
+final class _LotChange {
+  final String key;
+  final String account;
+  final String commodity;
+  final String acquiredDate;
+  final Decimal costPerUnit;
+  final String currency;
+  final Decimal delta;
+
+  const _LotChange({
+    required this.key,
+    required this.account,
+    required this.commodity,
+    required this.acquiredDate,
+    required this.costPerUnit,
+    required this.currency,
+    required this.delta,
+  });
+
+  bool matches(Lot lot) =>
+      lot.account == account &&
+      lot.commodity == commodity &&
+      lot.acquiredDate == acquiredDate &&
+      lot.costPerUnit == costPerUnit &&
+      lot.currency == currency;
+
+  _LotChange inverse() => _LotChange(
+    key: key,
+    account: account,
+    commodity: commodity,
+    acquiredDate: acquiredDate,
+    costPerUnit: costPerUnit,
+    currency: currency,
+    delta: -delta,
+  );
+
+  Lot toLot(Decimal units) => Lot(
+    account: account,
+    commodity: commodity,
+    acquiredDate: acquiredDate,
+    units: units,
+    costPerUnit: costPerUnit,
+    currency: currency,
+  );
+}
+
+final class _TransactionEffect {
+  final Transaction txn;
+  final List<_LotChange> lotChanges;
+
+  /// 仅记录由 `@` 推导的已实现收益，显式收益 posting 不在这里重复记录。
+  final Map<String, Decimal> derivedRealized;
+  final bool isReversal;
+  bool consumed = false;
+
+  _TransactionEffect(
+    this.txn,
+    this.lotChanges,
+    this.derivedRealized, {
+    required this.isReversal,
+  });
+}
+
+bool _hasSecurityPostings(Transaction txn) => txn.postings.any(
+  (posting) =>
+      posting.amount != null && (posting.cost != null || posting.price != null),
+);
+
+bool _hasInvestmentIncomePostings(Transaction txn) => txn.postings.any(
+  (posting) =>
+      posting.amount != null &&
+      posting.cost == null &&
+      isInvestmentIncomeAccount(posting.account),
+);
+
+/// 纯成交价格交易没有显式收益 posting 时，镜像交易和普通再次买入在账本
+/// 结构上完全相同。用明确的红冲摘要区分二者；有显式投资收入的镜像交易
+/// 则可以直接认定为红冲。
+bool _hasReversalNarration(Transaction txn) {
+  final text = '${txn.payee ?? ''} ${txn.narration}'.toLowerCase();
+  return RegExp(r'红冲|冲正|冲销|撤销|revers|void').hasMatch(text);
+}
+
+String _decimalSignature(Decimal value) {
+  var unscaled = value.unscaled;
+  var scale = value.scale;
+  final ten = BigInt.from(10);
+  while (scale > 0 && unscaled % ten == BigInt.zero) {
+    unscaled = unscaled ~/ ten;
+    scale--;
+  }
+  return '$unscaled/$scale';
+}
+
+String _postingSignature(Posting posting, {required bool negateAmounts}) {
+  final amount = posting.amount;
+  final amountKey = amount == null
+      ? 'null'
+      : '${_decimalSignature(negateAmounts ? -amount.number : amount.number)}:'
+            '${amount.currency}';
+  final cost = posting.cost;
+  final costKey = cost == null
+      ? '-'
+      : '${_decimalSignature(cost.number)}:${cost.currency}:'
+            '${cost.date ?? ''}:${cost.label ?? ''}';
+  final price = posting.price;
+  final priceKey = price == null
+      ? '-'
+      : '${_decimalSignature(price.number)}:${price.currency}';
+  return '${posting.account}\u0002$amountKey\u0002$costKey\u0002$priceKey';
+}
+
+/// 交易签名忽略日期、摘要和 posting 顺序，但保留账户、数量、成本与成交价。
+/// 用反号数量查找另一笔交易，即可识别完整红冲。
+String _transactionSignature(Transaction txn, {bool negateAmounts = false}) {
+  final postings = [
+    for (final posting in txn.postings)
+      _postingSignature(posting, negateAmounts: negateAmounts),
+  ]..sort();
+  return postings.join('\u0001');
+}
+
+_TransactionEffect? _findReversal(
+  Transaction txn,
+  Map<String, List<_TransactionEffect>> effectsBySignature,
+) {
+  if (!_hasSecurityPostings(txn)) return null;
+  if (!_hasReversalNarration(txn) && !_hasInvestmentIncomePostings(txn)) {
+    return null;
+  }
+  final candidates =
+      effectsBySignature[_transactionSignature(txn, negateAmounts: true)];
+  if (candidates == null) return null;
+  for (final candidate in candidates.reversed) {
+    if (!candidate.consumed &&
+        !candidate.isReversal &&
+        _hasSecurityPostings(candidate.txn)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+void _applyLotChange(
+  Map<String, List<Lot>> lots,
+  _LotChange change,
+  Decimal delta,
+  Transaction txn,
+  List<String> warnings,
+) {
+  if (delta.isZero) return;
+  final accountLots = lots.putIfAbsent(change.key, () => []);
+  final index = accountLots.indexWhere(change.matches);
+  if (index >= 0) {
+    final lot = accountLots[index];
+    final units = lot.units + delta;
+    if (units.isZero) {
+      accountLots.removeAt(index);
+    } else {
+      accountLots[index] = lot.copyWith(units: units);
+    }
+    return;
+  }
+
+  // 原批次后来又被其他交易消耗时，保留负批次并给出警告，不静默丢数量。
+  accountLots.add(change.toLot(delta));
+  if (delta.compareTo(Decimal.fromInt(0)) < 0) {
+    warnings.add(
+      '${txn.date} ${change.account} 红冲缺少原持仓批次 '
+      '${change.commodity}，已保留负批次',
+    );
+  }
+}
+
 final class _Inventory {
   final Map<String, List<Lot>> lots;
   final Map<String, Decimal> realizedGain;
   final Map<String, Decimal> dividends;
+  final Map<String, Decimal> otherIncome;
   final Map<String, Decimal> fees;
   final List<String> warnings;
 
@@ -264,6 +464,7 @@ final class _Inventory {
     this.lots,
     this.realizedGain,
     this.dividends,
+    this.otherIncome,
     this.fees,
     this.warnings,
   );
@@ -272,8 +473,10 @@ final class _Inventory {
     final lots = <String, List<Lot>>{};
     final realized = <String, Decimal>{};
     final dividends = <String, Decimal>{};
+    final otherIncome = <String, Decimal>{};
     final fees = <String, Decimal>{};
     final warnings = <String>[];
+    final effectsBySignature = <String, List<_TransactionEffect>>{};
     final transactions = doc.transactions.toList().indexed.toList()
       // 同日交易保持文件顺序，与 beancount 一致；显式记录索引避免依赖
       // List.sort 是否稳定。
@@ -291,133 +494,215 @@ final class _Inventory {
       final txn = entry.txn;
       if (onOrBefore != null && txn.date.compareTo(onOrBefore) > 0) continue;
       if (entry.hasComplexPostings) continue;
+
+      final reversal = _findReversal(txn, effectsBySignature);
+      final lotChanges = <_LotChange>[];
+      final derived = <String, Decimal>{};
+      final hasExplicitGain = txn.postings.any(
+        (posting) =>
+            posting.amount != null &&
+            posting.cost == null &&
+            _isRealizedGainAccount(posting.account),
+      );
+
       for (final posting in txn.postings) {
         final amount = posting.amount;
-        // 费用、分红收入均归一化为正数展示；退款/红冲保留方向并冲减统计。
-        if (amount != null && posting.cost == null) {
-          if (posting.account.startsWith('Expenses:Investments:')) {
-            accumulate(fees, amount.currency, amount.number);
-          } else if (posting.account == 'Income:Investments:Dividends' ||
-              posting.account.startsWith('Income:Investments:Dividends:')) {
-            accumulate(dividends, amount.currency, -amount.number);
-          }
+        // 投资收入以 posting 为事实来源：收益、分红和其他投资收入分别承接；
+        // 红冲保留方向并冲减统计。显式收益存在时，后面不再用 @ 重复推导。
+        if (amount == null || posting.cost != null) continue;
+        if (posting.account.startsWith('Expenses:Investments:')) {
+          accumulate(fees, amount.currency, amount.number);
+        } else if (_isDividendAccount(posting.account)) {
+          accumulate(dividends, amount.currency, -amount.number);
+        } else if (_isRealizedGainAccount(posting.account)) {
+          accumulate(realized, amount.currency, -amount.number);
+        } else if (isInvestmentIncomeAccount(posting.account)) {
+          accumulate(otherIncome, amount.currency, -amount.number);
         }
-        final explicitCost = posting.cost;
-        final price = posting.price;
-        if (amount == null || (explicitCost == null && price == null)) continue;
-        final units = amount.number;
-        if (units.isZero) continue;
-        // 只有 @ 的买入以成交价作为成本、交易日作为取得日期，使这类账本
-        // 也能形成持仓并参与后续 FIFO 结转；显式成本批次语义保持不变。
-        final cost =
-            explicitCost ?? Cost(price!.number, price.currency, date: txn.date);
-        final key = _LotKey.of(posting.account, amount.currency);
-        final accountLots = lots.putIfAbsent(key, () => []);
-        if (units.compareTo(Decimal.fromInt(0)) > 0) {
-          final acquiredDate = cost.date ?? txn.date;
-          final existingIndex = accountLots.indexWhere(
-            (lot) =>
-                lot.acquiredDate == acquiredDate &&
-                lot.costPerUnit == cost.number &&
-                lot.currency == cost.currency &&
-                lot.units.compareTo(Decimal.fromInt(0)) > 0,
-          );
-          if (existingIndex >= 0) {
-            final existing = accountLots[existingIndex];
-            accountLots[existingIndex] = existing.copyWith(
-              units: existing.units + units,
+      }
+
+      if (reversal != null) {
+        // 先恢复原交易的批次变化，再冲回原交易由 @ 推导的收益；当前交易
+        // 自己的显式收益 posting 已在上面按相反方向计入。
+        for (final change in reversal.lotChanges.reversed) {
+          final inverse = change.inverse();
+          lotChanges.add(inverse);
+          _applyLotChange(lots, change, inverse.delta, txn, warnings);
+        }
+        for (final gain in reversal.derivedRealized.entries) {
+          accumulate(realized, gain.key, -gain.value);
+          accumulate(derived, gain.key, -gain.value);
+        }
+        reversal.consumed = true;
+      } else {
+        for (final posting in txn.postings) {
+          final amount = posting.amount;
+          final explicitCost = posting.cost;
+          final price = posting.price;
+          if (amount == null || (explicitCost == null && price == null)) {
+            continue;
+          }
+          final units = amount.number;
+          if (units.isZero) continue;
+          // 只有 @ 的买入以成交价作为成本、交易日作为取得日期，使这类账本
+          // 也能形成持仓并参与后续 FIFO 结转；显式成本批次语义保持不变。
+          final cost =
+              explicitCost ??
+              Cost(price!.number, price.currency, date: txn.date);
+          final key = _LotKey.of(posting.account, amount.currency);
+          final accountLots = lots.putIfAbsent(key, () => []);
+          if (units.compareTo(Decimal.fromInt(0)) > 0) {
+            final acquiredDate = cost.date ?? txn.date;
+            final existingIndex = accountLots.indexWhere(
+              (lot) =>
+                  lot.acquiredDate == acquiredDate &&
+                  lot.costPerUnit == cost.number &&
+                  lot.currency == cost.currency &&
+                  lot.units.compareTo(Decimal.fromInt(0)) > 0,
             );
-          } else {
-            accountLots.add(
-              Lot(
+            if (existingIndex >= 0) {
+              final existing = accountLots[existingIndex];
+              accountLots[existingIndex] = existing.copyWith(
+                units: existing.units + units,
+              );
+            } else {
+              accountLots.add(
+                Lot(
+                  account: posting.account,
+                  commodity: amount.currency,
+                  acquiredDate: acquiredDate,
+                  units: units,
+                  costPerUnit: cost.number,
+                  currency: cost.currency,
+                ),
+              );
+            }
+            lotChanges.add(
+              _LotChange(
+                key: key,
                 account: posting.account,
                 commodity: amount.currency,
                 acquiredDate: acquiredDate,
-                units: units,
                 costPerUnit: cost.number,
                 currency: cost.currency,
+                delta: units,
               ),
             );
-          }
-          continue;
-        }
-
-        final hasPositiveLot = accountLots.any(
-          (lot) => lot.units.compareTo(Decimal.fromInt(0)) > 0,
-        );
-        final hasCostCurrencyLot = accountLots.any(
-          (lot) =>
-              lot.units.compareTo(Decimal.fromInt(0)) > 0 &&
-              lot.currency == cost.currency,
-        );
-        if (hasPositiveLot && !hasCostCurrencyLot) {
-          warnings.add(
-            '${txn.date} ${posting.account} 卖出/转出成本币种 '
-            '${cost.currency} 与现有持仓批次币种不一致，'
-            '未扣减持仓或计算已实现收益',
-          );
-          continue;
-        }
-
-        var remaining = -units;
-        var removedCost = Decimal.fromInt(0);
-        var removedUnits = Decimal.fromInt(0);
-        accountLots.sort((a, b) => a.acquiredDate.compareTo(b.acquiredDate));
-        for (var i = 0; i < accountLots.length && !remaining.isZero; i++) {
-          final lot = accountLots[i];
-          if (lot.units.compareTo(Decimal.fromInt(0)) <= 0 ||
-              lot.currency != cost.currency ||
-              (explicitCost != null &&
-                  (lot.costPerUnit != cost.number ||
-                      (cost.date != null && lot.acquiredDate != cost.date)))) {
             continue;
           }
-          final take = lot.units.compareTo(remaining) <= 0
-              ? lot.units
-              : remaining;
-          removedCost += take * lot.costPerUnit;
-          removedUnits += take;
-          remaining -= take;
-          final left = lot.units - take;
-          if (left.isZero) {
-            accountLots.removeAt(i);
-            i--;
-          } else {
-            accountLots[i] = lot.copyWith(units: left);
-          }
-        }
-        if (!remaining.isZero) {
-          warnings.add(
-            '${txn.date} ${posting.account} 卖出/转出超过可用批次 '
-            '${remaining.toPlainString()} ${amount.currency}',
+
+          final hasPositiveLot = accountLots.any(
+            (lot) => lot.units.compareTo(Decimal.fromInt(0)) > 0,
           );
-          accountLots.add(
-            Lot(
+          final hasCostCurrencyLot = accountLots.any(
+            (lot) =>
+                lot.units.compareTo(Decimal.fromInt(0)) > 0 &&
+                lot.currency == cost.currency,
+          );
+          if (hasPositiveLot && !hasCostCurrencyLot) {
+            warnings.add(
+              '${txn.date} ${posting.account} 卖出/转出成本币种 '
+              '${cost.currency} 与现有持仓批次币种不一致，'
+              '未扣减持仓或计算已实现收益',
+            );
+            continue;
+          }
+
+          var remaining = -units;
+          var removedCost = Decimal.fromInt(0);
+          var removedUnits = Decimal.fromInt(0);
+          accountLots.sort((a, b) => a.acquiredDate.compareTo(b.acquiredDate));
+          for (var i = 0; i < accountLots.length && !remaining.isZero; i++) {
+            final lot = accountLots[i];
+            if (lot.units.compareTo(Decimal.fromInt(0)) <= 0 ||
+                lot.currency != cost.currency ||
+                (explicitCost != null &&
+                    (lot.costPerUnit != cost.number ||
+                        (cost.date != null &&
+                            lot.acquiredDate != cost.date)))) {
+              continue;
+            }
+            final take = lot.units.compareTo(remaining) <= 0
+                ? lot.units
+                : remaining;
+            removedCost += take * lot.costPerUnit;
+            removedUnits += take;
+            remaining -= take;
+            lotChanges.add(
+              _LotChange(
+                key: key,
+                account: lot.account,
+                commodity: lot.commodity,
+                acquiredDate: lot.acquiredDate,
+                costPerUnit: lot.costPerUnit,
+                currency: lot.currency,
+                delta: -take,
+              ),
+            );
+            final left = lot.units - take;
+            if (left.isZero) {
+              accountLots.removeAt(i);
+              i--;
+            } else {
+              accountLots[i] = lot.copyWith(units: left);
+            }
+          }
+          if (!remaining.isZero) {
+            warnings.add(
+              '${txn.date} ${posting.account} 卖出/转出超过可用批次 '
+              '${remaining.toPlainString()} ${amount.currency}',
+            );
+            final negativeLot = Lot(
               account: posting.account,
               commodity: amount.currency,
               acquiredDate: cost.date ?? txn.date,
               units: -remaining,
               costPerUnit: cost.number,
               currency: cost.currency,
-            ),
-          );
-          removedCost += remaining * cost.number;
-          removedUnits += remaining;
-        }
-        if (price != null && !removedUnits.isZero) {
-          if (price.currency != cost.currency) {
-            warnings.add(
-              '${txn.date} ${posting.account} 成交价币种 ${price.currency} '
-              '与结转成本币种 ${cost.currency} 不一致，未计算已实现收益',
             );
-          } else {
-            final gain = removedUnits * price.number - removedCost;
-            accumulate(realized, price.currency, gain);
+            accountLots.add(negativeLot);
+            lotChanges.add(
+              _LotChange(
+                key: key,
+                account: negativeLot.account,
+                commodity: negativeLot.commodity,
+                acquiredDate: negativeLot.acquiredDate,
+                costPerUnit: negativeLot.costPerUnit,
+                currency: negativeLot.currency,
+                delta: -remaining,
+              ),
+            );
+            removedCost += remaining * cost.number;
+            removedUnits += remaining;
+          }
+          if (!hasExplicitGain && price != null && !removedUnits.isZero) {
+            if (price.currency != cost.currency) {
+              warnings.add(
+                '${txn.date} ${posting.account} 成交价币种 ${price.currency} '
+                '与结转成本币种 ${cost.currency} 不一致，未计算已实现收益',
+              );
+            } else {
+              final gain = removedUnits * price.number - removedCost;
+              accumulate(derived, price.currency, gain);
+            }
           }
         }
+        for (final gain in derived.entries) {
+          accumulate(realized, gain.key, gain.value);
+        }
       }
+
+      final effect = _TransactionEffect(
+        txn,
+        lotChanges,
+        derived,
+        isReversal: reversal != null,
+      );
+      effectsBySignature
+          .putIfAbsent(_transactionSignature(txn), () => [])
+          .add(effect);
     }
-    return _Inventory(lots, realized, dividends, fees, warnings);
+    return _Inventory(lots, realized, dividends, otherIncome, fees, warnings);
   }
 }
 

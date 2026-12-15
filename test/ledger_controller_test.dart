@@ -230,6 +230,26 @@ void main() {
       expectAmount(summary.net, 'CNY', '-10');
     });
 
+    test('手工投资利息不计日常收支，并进入投资报表其他收入', () {
+      final controller = LedgerController(
+        document: LedgerDocument.parse(
+          '2026-01-04 * "投资利息"\n'
+          '  Income:Investments:Interest  -20 CNY\n'
+          '  Assets:Cash                  20 CNY\n'
+          '2026-01-05 * "已实现收益"\n'
+          '  Income:Investments:Gains    -100 CNY\n'
+          '  Assets:Cash                 100 CNY\n',
+        ),
+      );
+
+      final summary = controller.summary();
+      expect(summary.expense, isEmpty);
+      expect(summary.income, isEmpty);
+      expect(summary.net, isEmpty);
+      expectAmount(controller.investmentReport.otherIncome, 'CNY', '20');
+      expectAmount(controller.investmentReport.realizedGain, 'CNY', '100');
+    });
+
     test('月份过滤只统计指定月，全部月份再合计', () {
       final controller = LedgerController(
         document: LedgerDocument.parse(

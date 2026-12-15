@@ -214,7 +214,7 @@ class LedgerController extends ChangeNotifier {
     _notifyChanged();
   }
 
-  /// 确保默认投资费用、收益与分红账户存在。
+  /// 确保默认投资费用、收益、分红与利息账户存在。
   void ensureInvestmentAccounts({String? date}) {
     final openDate = date ?? today();
     if (!doc.openDirectives.any(
@@ -243,6 +243,15 @@ class LedgerController extends ChangeNotifier {
         date: openDate,
         account: 'Income:Investments:Dividends',
         name: '分红收入',
+      );
+    }
+    if (!doc.openDirectives.any(
+      (a) => a.account == 'Income:Investments:Interest',
+    )) {
+      doc.appendOpen(
+        date: openDate,
+        account: 'Income:Investments:Interest',
+        name: '利息收入',
       );
     }
   }
@@ -556,7 +565,8 @@ class LedgerController extends ChangeNotifier {
 
   /// 收支汇总（展示层聚合，纯读取不改状态）：
   /// 支出 = Expenses:* 各 posting 的代数和（负数退款冲减支出）；
-  /// 收入 = Income:* 各 posting 取负后的代数和（正数红冲冲减收入）；
+  /// 收入 = 非投资 Income:* 各 posting 取负后的代数和（正数红冲冲减收入）；
+  /// 投资收入由 [investmentReport] 按收益、分红和其他投资收入单独承接；
   /// 结余 = 收入 - 支出。均按货币分列，[month] 为 YYYY-MM（null=全部）。
   /// complex 交易与 core 报表、投资统计保持一致，整笔跳过。
   ({
@@ -583,7 +593,7 @@ class LedgerController extends ChangeNotifier {
         if (p.account.startsWith('Expenses:')) {
           add(expense, p);
         } else if (p.account.startsWith('Income:') &&
-            !p.account.startsWith('Income:Investments:')) {
+            !isInvestmentIncomeAccount(p.account)) {
           add(income, p, negate: true);
         }
       }

@@ -204,6 +204,7 @@ class _SummaryCard extends StatelessWidget {
             ),
           _summaryRow(context, '已实现盈亏', report.realizedGain),
           _summaryRow(context, '分红收入', report.dividends),
+          _summaryRow(context, '其他投资收入', report.otherIncome),
           _summaryRow(context, '投资费用', report.fees),
         ],
       ),
