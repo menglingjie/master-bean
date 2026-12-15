@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
-import '../account_templates.dart';
 import '../ledger_controller.dart';
 import 'llm_entry_dialog.dart';
 import 'theme.dart';
+import 'widgets/account_picker_field.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/section_card.dart';
 
@@ -652,17 +652,15 @@ class _PostingRowEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accountField = DropdownMenu<String>(
+    final accountField = AccountPickerField(
       key: Key('editor_account_$index'),
-      expandedInsets: EdgeInsets.zero,
+      accounts: accounts,
+      value: row.account,
+      label: '账户',
       hintText: '选择账户',
       enabled: accounts.isNotEmpty,
-      initialSelection: row.account,
-      dropdownMenuEntries: [
-        for (final a in accounts)
-          DropdownMenuEntry(value: a.account, label: accountDisplay(a)),
-      ],
       onSelected: (v) {
+        if (v == null) return;
         row.account = v;
         onCurrencyChanged(); // 触发重建
       },

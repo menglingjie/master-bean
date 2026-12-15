@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import '../ledger_controller.dart';
 import 'theme.dart';
+import 'widgets/account_picker_field.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/section_card.dart';
 
@@ -438,20 +439,12 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
         ),
         if (_isCash) ...[
           const SizedBox(height: AppSpacing.md),
-          DropdownMenu<String>(
+          AccountPickerField(
             key: const Key('dividend_cash_account'),
-            expandedInsets: EdgeInsets.zero,
-            label: const Text('收款账户'),
-            initialSelection: _cashAccount,
-            dropdownMenuEntries: [
-              for (final account in widget.controller.investmentCashAccounts)
-                DropdownMenuEntry(
-                  value: account.account,
-                  label: account.name == null
-                      ? account.account
-                      : '${account.name}（${account.account}）',
-                ),
-            ],
+            accounts: widget.controller.investmentCashAccounts,
+            value: _cashAccount,
+            label: '收款账户',
+            dialogTitle: '选择收款账户',
             onSelected: (value) => setState(() => _cashAccount = value),
           ),
           const SizedBox(height: AppSpacing.md),

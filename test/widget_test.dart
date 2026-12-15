@@ -84,7 +84,12 @@ void main() {
     await ensureVisible(tester, find.byKey(const Key('editor_account_0')));
     await tester.tap(find.byKey(const Key('editor_account_0')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('餐饮（Expenses:Food）').last);
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '餐饮',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）'));
     await tester.pumpAndSettle();
     await ensureVisible(tester, find.byKey(const Key('editor_amount_0')));
     await tester.enterText(find.byKey(const Key('editor_amount_0')), '35');
@@ -93,7 +98,12 @@ void main() {
     await ensureVisible(tester, find.byKey(const Key('editor_account_1')));
     await tester.tap(find.byKey(const Key('editor_account_1')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('银行卡（Assets:Bank）').last);
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '银行卡',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('银行卡（Assets:Bank）'));
     await tester.pumpAndSettle();
 
     await ensureVisible(tester, find.byKey(const Key('editor_submit')));
@@ -233,12 +243,22 @@ void main() {
     await tester.enterText(find.byKey(const Key('editor_narration')), '午餐');
     await tester.tap(find.byKey(const Key('editor_account_0')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('餐饮（Expenses:Food）').last);
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '餐饮',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('editor_amount_0')), '35');
     await tester.tap(find.byKey(const Key('editor_account_1')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('银行卡（Assets:Bank）').last);
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '银行卡',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('银行卡（Assets:Bank）'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('editor_submit')));
     await tester.pumpAndSettle();
@@ -446,7 +466,12 @@ void main() {
     expect(find.byKey(const Key('txn_account_filter')), findsOneWidget);
     await tester.tap(find.byKey(const Key('txn_account_filter')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('餐饮（Expenses:Food）').last);
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '餐饮',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）'));
     await tester.pumpAndSettle();
     expect(txnRow('午餐'), findsOneWidget);
     expect(txnRow('薯片'), findsNothing);
@@ -868,14 +893,24 @@ void main() {
     await ensureVisible(tester, find.byKey(const Key('editor_account_0')));
     await tester.tap(find.byKey(const Key('editor_account_0')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('餐饮（Expenses:Food）').last);
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '餐饮',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）'));
     await tester.pumpAndSettle();
 
     // 账户 2 留空 → 「自动平衡」；填入 40 → 差额 5；改 35 → 已平衡
     await ensureVisible(tester, find.byKey(const Key('editor_account_1')));
     await tester.tap(find.byKey(const Key('editor_account_1')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('银行卡（Assets:Bank）').last);
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '银行卡',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('银行卡（Assets:Bank）'));
     await tester.pumpAndSettle();
     expect(find.text('自动平衡'), findsOneWidget);
 

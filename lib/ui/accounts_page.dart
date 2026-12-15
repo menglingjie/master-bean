@@ -5,12 +5,14 @@ import '../account_templates.dart';
 import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
+import 'widgets/account_tree.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/empty_state.dart';
 
-/// 账户页（UI-2026-12-06 §6.4）：按 资产/负债/权益/收入/支出 分组，
+/// 账户页（UI-2026-12-06 §6.4）：按账户路径分层分组，
 /// 显示各账户余额（复用 core 报表）；已关闭账户归入末尾单独分组。
-class AccountsPage extends StatelessWidget {
+/// 大账户树默认收起二级分组，并支持按路径/别名搜索。
+class AccountsPage extends StatefulWidget {
   final LedgerController controller;
   final VoidCallback onAdd;
   final void Function(OpenEntry) onEdit;
@@ -30,20 +32,22 @@ class AccountsPage extends StatelessWidget {
     required this.onOpenInvestments,
   });
 
-  /// 分组定义（beancount 惯例顺序）。
-  static const _groups = [
-    ('Assets', '资产'),
-    ('Liabilities', '负债'),
-    ('Equity', '权益'),
-    ('Income', '收入'),
-    ('Expenses', '支出'),
-  ];
+  @override
+  State<AccountsPage> createState() => _AccountsPageState();
+}
 
-  /// 负债/收入以正数呈现（与报表页一致）。
-  static const _negated = {'Liabilities', 'Income'};
+class _AccountsPageState extends State<AccountsPage> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     final accounts = controller.accounts;
     final closed = controller.closedAccounts;
     final balances = {
@@ -65,7 +69,10 @@ class AccountsPage extends StatelessWidget {
           );
     }
 
-    final normalOpen = open.where((a) => !isInvestmentAccount(a)).toList();
+    // 投资证券与平台现金由平台汇总行展示；平台主账户仍作为账户树叶子出现。
+    final visibleOpen = open
+        .where((a) => !isInvestmentAccount(a) || a.isBroker)
+        .toList();
     final normalClosed = closedList
         .where((a) => !isInvestmentAccount(a))
         .toList();
@@ -75,77 +82,79 @@ class AccountsPage extends StatelessWidget {
         icon: Icons.account_tree_outlined,
         message: '账本中还没有 open 的账户，点击下方"添加账户"',
         actionLabel: '添加账户',
-        onAction: onAdd,
+        onAction: widget.onAdd,
       );
     }
 
-    final items = <_AccountItem>[];
-    for (final (root, label) in _groups) {
-      final rows = normalOpen.where((a) => _rootOf(a.account) == root).toList();
-      final brokerRows = root == 'Assets' ? brokers : const <OpenEntry>[];
-      if (rows.isEmpty && brokerRows.isEmpty) continue;
-      items.add(_AccountItem.header(label, root));
-      for (final a in rows) {
-        items.add(_AccountItem.row(a, false));
-      }
-      for (final broker in brokerRows) {
-        items.add(_AccountItem.broker(broker));
-      }
-    }
-    // 未归入已知根的自定义账户。
-    final others = normalOpen
-        .where((a) => !_groups.any((g) => g.$1 == _rootOf(a.account)))
-        .toList();
-    if (others.isNotEmpty) {
-      items.add(_AccountItem.header('其他', 'Other'));
-      for (final a in others) {
-        items.add(_AccountItem.row(a, false));
-      }
-    }
-    if (normalClosed.isNotEmpty) {
-      for (final a in normalClosed) {
-        items.add(_AccountItem.row(a, true));
-      }
-    }
+    final entries = <AccountTreeEntry>[
+      for (final account in visibleOpen) AccountTreeEntry(account),
+      for (final account in normalClosed)
+        AccountTreeEntry(account, treePath: 'Closed:${account.account}'),
+    ];
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        if (item.isHeader) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
-            child: Text(
-              item.header!,
-              style: Theme.of(context).textTheme.labelLarge
-                  ?.copyWith(fontWeight: FontWeight.w600),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.xs,
+          ),
+          child: TextField(
+            key: const Key('accounts_search'),
+            controller: _search,
+            textAlignVertical: TextAlignVertical.center,
+            decoration: InputDecoration(
+              hintText: '搜索账户路径或别名',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      key: const Key('accounts_search_clear'),
+                      icon: const Icon(Icons.close, size: 18),
+                      tooltip: '清空搜索',
+                      onPressed: () => setState(_search.clear),
+                    ),
             ),
-          );
-        }
-        if (item.brokerEntry != null) {
-          return _BrokerRow(
-            controller: controller,
-            entry: item.brokerEntry!,
-            onOpen: () =>
-                onOpenInvestments(item.brokerEntry!.account.split(':')[2]),
-            onEdit: () => onEdit(item.brokerEntry!),
-          );
-        }
-        final a = item.entry!;
-        final negated = _negated.contains(_rootOf(a.account));
-        return _AccountRow(
-          entry: a,
-          amounts: balances[a.account],
-          negated: negated,
-          closed: item.closed,
-          hasActivity: balances.containsKey(a.account),
-          onAdjustBalance: () => onAdjustBalance(a),
-          onEdit: () => onEdit(a),
-          onClose: () => onClose(a),
-          onReopen: () => onReopen(a),
-        );
-      },
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        Expanded(
+          child: AccountTreeList(
+            keyPrefix: 'accounts_page',
+            query: _search.text,
+            entries: entries,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+            itemBuilder: (context, a, depth) {
+              if (a.isBroker && !closed.contains(a.account)) {
+                return _BrokerRow(
+                  controller: controller,
+                  entry: a,
+                  onOpen: () =>
+                      widget.onOpenInvestments(a.account.split(':')[2]),
+                  onEdit: () => widget.onEdit(a),
+                );
+              }
+              final negated = const {
+                'Liabilities',
+                'Income',
+              }.contains(_rootOf(a.account));
+              return _AccountRow(
+                entry: a,
+                amounts: balances[a.account],
+                negated: negated,
+                closed: closed.contains(a.account),
+                hasActivity: balances.containsKey(a.account),
+                onAdjustBalance: () => widget.onAdjustBalance(a),
+                onEdit: () => widget.onEdit(a),
+                onClose: () => widget.onClose(a),
+                onReopen: () => widget.onReopen(a),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -158,29 +167,6 @@ String _rootOf(String account) {
 /// 负债/收入账户在界面按正数展示（与报表页一致）。
 bool isNegatedAccount(String account) =>
     const {'Liabilities', 'Income'}.contains(_rootOf(account));
-
-class _AccountItem {
-  final String? header;
-  final OpenEntry? entry;
-  final OpenEntry? brokerEntry;
-  final bool closed;
-
-  const _AccountItem.header(this.header, String root)
-    : entry = null,
-      brokerEntry = null,
-      closed = false;
-
-  const _AccountItem.row(this.entry, this.closed)
-    : header = null,
-      brokerEntry = null;
-
-  const _AccountItem.broker(this.brokerEntry)
-    : header = null,
-      entry = null,
-      closed = false;
-
-  bool get isHeader => entry == null && brokerEntry == null;
-}
 
 /// 单行账户：别名/账户路径 + 余额 + 对账/编辑/关闭。
 class _AccountRow extends StatelessWidget {

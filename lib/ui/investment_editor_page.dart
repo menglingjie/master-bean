@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import '../ledger_controller.dart';
 import 'theme.dart';
+import 'widgets/account_picker_field.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/section_card.dart';
 
@@ -741,18 +742,18 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownMenu<String>(
+        AccountPickerField(
           key: const Key('investment_broker'),
-          expandedInsets: EdgeInsets.zero,
-          label: const Text('投资平台'),
-          initialSelection: _brokerAccount,
-          dropdownMenuEntries: [
-            for (final broker in brokers)
-              DropdownMenuEntry(
-                value: broker.account,
-                label: broker.name ?? broker.account,
-              ),
-            const DropdownMenuEntry(value: _newOption, label: '+ 新增投资平台'),
+          accounts: brokers,
+          value: _brokerAccount,
+          label: '投资平台',
+          dialogTitle: '选择投资平台',
+          additionalOptions: const [
+            AccountPickerOption(
+              value: _newOption,
+              label: '+ 新增投资平台',
+              icon: Icons.add_circle_outline,
+            ),
           ],
           onSelected: (value) {
             if (value == null) return;
@@ -792,18 +793,18 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           ),
         ],
         const SizedBox(height: AppSpacing.md),
-        DropdownMenu<String>(
+        AccountPickerField(
           key: const Key('investment_security'),
-          expandedInsets: EdgeInsets.zero,
-          label: const Text('证券'),
-          initialSelection: _securityAccount,
-          dropdownMenuEntries: [
-            for (final account in securities)
-              DropdownMenuEntry(
-                value: account.account,
-                label: account.name ?? account.account,
-              ),
-            const DropdownMenuEntry(value: _newOption, label: '+ 新增证券'),
+          accounts: securities,
+          value: _securityAccount,
+          label: '证券',
+          dialogTitle: '选择证券',
+          additionalOptions: const [
+            AccountPickerOption(
+              value: _newOption,
+              label: '+ 新增证券',
+              icon: Icons.add_circle_outline,
+            ),
           ],
           onSelected: (value) {
             if (value == null) return;
@@ -1026,22 +1027,14 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: AppSpacing.md),
-        DropdownMenu<String>(
+        AccountPickerField(
           key: const Key('investment_cash_account'),
-          expandedInsets: EdgeInsets.zero,
-          enabled: _cashAccounts.isNotEmpty,
+          accounts: _cashAccounts,
+          value: _cashAccount,
+          label: _isBuy ? '付款账户' : '收款账户',
           hintText: _isBuy ? '选择付款账户' : '选择收款账户',
-          label: Text(_isBuy ? '付款账户' : '收款账户'),
-          initialSelection: _cashAccount,
-          dropdownMenuEntries: [
-            for (final account in _cashAccounts)
-              DropdownMenuEntry(
-                value: account.account,
-                label: account.name == null
-                    ? account.account
-                    : '${account.name}（${account.account}）',
-              ),
-          ],
+          enabled: _cashAccounts.isNotEmpty,
+          dialogTitle: _isBuy ? '选择付款账户' : '选择收款账户',
           onSelected: (value) => setState(() => _cashAccount = value),
         ),
         if (_isFundSecurity)

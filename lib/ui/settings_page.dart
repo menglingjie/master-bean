@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import 'log_viewer_page.dart';
 import 'theme.dart';
+import 'widgets/account_picker_field.dart';
 import 'widgets/section_card.dart';
 
 /// 打开设置页（UI-2026-12-06 §6.6）：紧凑屏全屏页，中/大屏对话框。
@@ -374,20 +375,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: theme.textTheme.bodySmall
                       ?.copyWith(color: AppTheme.colorsOf(context).muted)),
               const SizedBox(height: AppSpacing.sm),
-              DropdownMenu<String?>(
+              AccountPickerField(
                 key: const Key('llm_default_payment'),
-                expandedInsets: EdgeInsets.zero,
-                initialSelection: _defaultPayment,
-                label: const Text('默认扣款账户'),
-                dropdownMenuEntries: [
-                  const DropdownMenuEntry<String?>(
-                      value: null, label: '未设置（优先银行卡，其次现金）'),
-                  for (final a in widget.accounts)
-                    DropdownMenuEntry<String?>(
-                        value: a.account,
-                        label: a.name == null
-                            ? a.account
-                            : '${a.name}（${a.account}）'),
+                accounts: widget.accounts,
+                value: _defaultPayment,
+                label: '默认扣款账户',
+                dialogTitle: '选择默认扣款账户',
+                additionalOptions: const [
+                  AccountPickerOption(
+                    value: null,
+                    label: '未设置（优先银行卡，其次现金）',
+                    icon: Icons.account_balance_wallet_outlined,
+                  ),
                 ],
                 onSelected: (v) => setState(() => _defaultPayment = v),
               ),

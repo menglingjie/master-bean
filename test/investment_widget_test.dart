@@ -303,7 +303,12 @@ void main() {
     await visible(tester, cashSelector);
     await tester.tap(cashSelector);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('余额宝（Assets:Alipay:YuEBao）').last);
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '余额宝',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('余额宝（Assets:Alipay:YuEBao）'));
     await tester.pumpAndSettle();
     await visible(tester, find.byKey(const Key('investment_amount')));
     await tester.enterText(find.byKey(const Key('investment_amount')), '1000');

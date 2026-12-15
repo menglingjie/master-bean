@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
-import '../account_templates.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
+import 'widgets/account_picker_field.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/section_card.dart';
@@ -548,7 +548,7 @@ class _SearchFieldState extends State<_SearchField> {
   }
 }
 
-/// 账户筛选：只匹配完整账户路径，不做关键词或前缀搜索。
+/// 账户筛选：选择时只匹配完整账户路径；选择器内可搜索路径或别名。
 class _AccountFilterDropdown extends StatelessWidget {
   final String? account;
   final List<OpenEntry> options;
@@ -562,37 +562,23 @@ class _AccountFilterDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SectionCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.xs,
-      ),
-      child: DropdownButtonFormField<String>(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+      child: AccountPickerField(
         key: const Key('txn_account_filter'),
-        initialValue: account ?? '',
-        isExpanded: true,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        decoration: const InputDecoration(labelText: '按账户筛选'),
-        items: [
-          const DropdownMenuItem(
+        accounts: options,
+        value: account,
+        label: '按账户筛选',
+        optionKeyPrefix: 'txn_account',
+        additionalOptions: const [
+          AccountPickerOption(
             key: Key('txn_account_all'),
-            value: '',
-            child: Text('全部账户'),
+            value: null,
+            label: '全部账户',
+            icon: Icons.account_tree_outlined,
           ),
-          for (final entry in options)
-            DropdownMenuItem(
-              key: Key('txn_account_${entry.account}'),
-              value: entry.account,
-              child: Text(
-                accountDisplay(entry),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
         ],
-        onChanged: (value) {
-          if (value != null) onChanged(value.isEmpty ? null : value);
-        },
+        onSelected: onChanged,
       ),
     );
   }
