@@ -396,7 +396,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _addAccount() async {
     final result = await showDialog<(String, String, String, String?)>(
       context: context,
-      builder: (_) => const AddAccountDialog(),
+      builder: (_) => AddAccountDialog(accounts: controller.accounts),
     );
     if (result == null || !mounted) return;
     try {
@@ -414,7 +414,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _editAccount(OpenEntry entry) async {
     final result = await showDialog<(String, String, String, String)>(
       context: context,
-      builder: (_) => EditAccountDialog(entry: entry),
+      builder: (_) =>
+          EditAccountDialog(entry: entry, accounts: controller.accounts),
     );
     if (result == null || !mounted) return;
     try {

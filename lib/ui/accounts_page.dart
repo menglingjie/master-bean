@@ -5,6 +5,7 @@ import '../account_templates.dart';
 import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
+import 'widgets/account_name_editor.dart';
 import 'widgets/account_tree.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/empty_state.dart';
@@ -372,21 +373,24 @@ class _BrokerRow extends StatelessWidget {
   }
 }
 
-/// 添加账户对话框（UI-2026-12-06 §6.4）：常用模板 chips 网格 + 自定义字段。
+/// 添加账户对话框：固定根账户 + 常用/自定义二级分类 + 可选更深层级。
 /// 返回 (日期, 账户名, 货币, 备注名称?)。
 class AddAccountDialog extends StatefulWidget {
-  const AddAccountDialog({super.key});
+  final List<OpenEntry> accounts;
+  final AccountNameSuggester? suggester;
+
+  const AddAccountDialog({super.key, this.accounts = const [], this.suggester});
 
   @override
   State<AddAccountDialog> createState() => _AddAccountDialogState();
 }
 
 class _AddAccountDialogState extends State<AddAccountDialog> {
-  final _custom = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  final _account = TextEditingController(text: 'Assets:Cash');
   final _currency = TextEditingController(text: 'CNY');
   final _date = TextEditingController();
   final _name = TextEditingController();
-  AccountTemplate _template = defaultAccountTemplates.first;
 
   @override
   void initState() {
@@ -396,33 +400,20 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
 
   @override
   void dispose() {
-    _custom.dispose();
+    _account.dispose();
     _currency.dispose();
     _date.dispose();
     _name.dispose();
     super.dispose();
   }
 
-  void _select(AccountTemplate t) {
-    setState(() {
-      _template = t;
-      _currency.text = t.currency;
-      if (_name.text.trim().isEmpty) _name.text = t.label;
-    });
-  }
-
   void _submit() {
-    final custom = _custom.text.trim();
-    final account = custom.isNotEmpty ? custom : _template.account;
-    if (account.isEmpty) return;
-    final currency = _currency.text.trim().isEmpty
-        ? _template.currency
-        : _currency.text.trim();
+    if (!_formKey.currentState!.validate()) return;
     final name = _name.text.trim();
     Navigator.pop(context, (
       _date.text.trim(),
-      account,
-      currency,
+      _account.text.trim(),
+      _currency.text.trim(),
       name.isEmpty ? null : name,
     ));
   }
@@ -430,99 +421,90 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = AppTheme.colorsOf(context);
     return Dialog(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(maxWidth: 520),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('添加账户', style: theme.textTheme.titleLarge),
-              const SizedBox(height: AppSpacing.lg),
-              Text(
-                '常用账户模板',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: colors.muted,
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('添加账户', style: theme.textTheme.titleLarge),
+                const SizedBox(height: AppSpacing.lg),
+                AccountNameEditor(
+                  controller: _account,
+                  accounts: widget.accounts,
+                  suggester: widget.suggester,
+                  onAliasSuggested: (alias) => _name.text = alias,
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
-                children: [
-                  for (final t in defaultAccountTemplates)
-                    ChoiceChip(
-                      key: Key('account_template_${t.account}'),
-                      label: Text(t.label),
-                      selected: _template == t,
-                      onSelected: (_) => _select(t),
-                    ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              TextField(
-                key: const Key('account_custom'),
-                controller: _custom,
-                decoration: const InputDecoration(
-                  labelText: '自定义账户名（填写后优先于模板）',
-                  hintText: '如 Liabilities:CreditCard:CMB（仅英文/数字）',
+                const SizedBox(height: AppSpacing.lg),
+                TextFormField(
+                  key: const Key('account_name'),
+                  controller: _name,
+                  decoration: const InputDecoration(
+                    labelText: '备注名称（中文别名，可空）',
+                    hintText: '如 招行信用卡',
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const Key('account_name'),
-                controller: _name,
-                decoration: const InputDecoration(
-                  labelText: '备注名称（中文别名，可空）',
-                  hintText: '如 招行信用卡',
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('account_date'),
-                      controller: _date,
-                      decoration: const InputDecoration(
-                        labelText: '开户日期 YYYY-MM-DD',
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('account_date'),
+                        controller: _date,
+                        decoration: const InputDecoration(
+                          labelText: '开户日期 YYYY-MM-DD',
+                        ),
+                        validator: _validateDate,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  SizedBox(
-                    width: 120,
-                    child: TextField(
-                      key: const Key('account_currency'),
-                      controller: _currency,
-                      decoration: const InputDecoration(labelText: '货币'),
+                    const SizedBox(width: AppSpacing.md),
+                    SizedBox(
+                      width: 120,
+                      child: TextFormField(
+                        key: const Key('account_currency'),
+                        controller: _currency,
+                        decoration: const InputDecoration(labelText: '货币'),
+                        validator: (value) =>
+                            Amount.isValidCurrency(value?.trim() ?? '')
+                            ? null
+                            : '如 CNY',
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  FilledButton(
-                    key: const Key('account_submit'),
-                    onPressed: _submit,
-                    child: const Text('添加'),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('取消'),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    FilledButton(
+                      key: const Key('account_submit'),
+                      onPressed: _submit,
+                      child: const Text('添加'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+String? _validateDate(String? value) {
+  return RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value?.trim() ?? '')
+      ? null
+      : '请输入 YYYY-MM-DD 格式日期';
 }

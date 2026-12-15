@@ -21,6 +21,19 @@ void main() {
     });
   });
 
+  group('Account.isValidComponent', () {
+    test('供分级编辑器校验单个路径段', () {
+      expect(Account.isValidComponent('Bank'), isTrue);
+      expect(Account.isValidComponent('ICBC'), isTrue);
+      expect(Account.isValidComponent('2026'), isTrue);
+      expect(Account.isValidComponent('Opening-Balances'), isTrue);
+      expect(Account.isValidComponent('bank'), isFalse);
+      expect(Account.isValidComponent('We Chat'), isFalse);
+      expect(Account.isValidComponent('微信'), isFalse);
+      expect(Account.isValidComponent(''), isFalse);
+    });
+  });
+
   group('Amount.isValidCurrency', () {
     test('货币代码', () {
       expect(Amount.isValidCurrency('CNY'), isTrue);

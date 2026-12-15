@@ -2,23 +2,33 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import 'theme.dart';
+import 'widgets/account_name_editor.dart';
 
-/// 编辑账户：账户名（级联更新历史引用）、开户日期、货币、中文别名。
+/// 编辑账户：分级账户名（级联更新历史引用）、开户日期、货币、中文别名。
 /// 返回 (账户名, 日期, 货币逗号分隔, 别名)。
 class EditAccountDialog extends StatefulWidget {
   final OpenEntry entry;
+  final List<OpenEntry> accounts;
+  final AccountNameSuggester? suggester;
 
-  const EditAccountDialog({super.key, required this.entry});
+  const EditAccountDialog({
+    super.key,
+    required this.entry,
+    this.accounts = const [],
+    this.suggester,
+  });
 
   @override
   State<EditAccountDialog> createState() => _EditAccountDialogState();
 }
 
 class _EditAccountDialogState extends State<EditAccountDialog> {
+  final _formKey = GlobalKey<FormState>();
   late final _account = TextEditingController(text: widget.entry.account);
   late final _date = TextEditingController(text: widget.entry.date);
-  late final _currencies =
-      TextEditingController(text: widget.entry.currencies.join(','));
+  late final _currencies = TextEditingController(
+    text: widget.entry.currencies.join(','),
+  );
   late final _name = TextEditingController(text: widget.entry.name ?? '');
 
   @override
@@ -31,14 +41,22 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
   }
 
   void _submit() {
-    Navigator.pop(
-        context,
-        (
-          _account.text.trim(),
-          _date.text.trim(),
-          _currencies.text.trim(),
-          _name.text.trim(),
-        ));
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.pop(context, (
+      _account.text.trim(),
+      _date.text.trim(),
+      _currencies.text.trim(),
+      _name.text.trim(),
+    ));
+  }
+
+  String? _validateCurrencies(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    final currencies = text.split(',').map((currency) => currency.trim());
+    return currencies.every(Amount.isValidCurrency)
+        ? null
+        : '货币代码如 CNY，多个货币用英文逗号分隔';
   }
 
   @override
@@ -46,68 +64,87 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
     final theme = Theme.of(context);
     return Dialog(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(maxWidth: 520),
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('编辑账户', style: theme.textTheme.titleLarge),
-              const SizedBox(height: AppSpacing.lg),
-              TextField(
-                key: const Key('edit_account_name'),
-                controller: _account,
-                decoration: const InputDecoration(
-                  labelText: '账户名（英文/数字，修改会同步历史交易）',
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('编辑账户', style: theme.textTheme.titleLarge),
+                const SizedBox(height: AppSpacing.lg),
+                AccountNameEditor(
+                  controller: _account,
+                  initialAccount: widget.entry.account,
+                  accounts: widget.accounts,
+                  keyPrefix: 'edit_account',
+                  accountPreviewKey: const Key('edit_account_name'),
+                  suggester: widget.suggester,
+                  onAliasSuggested: (alias) => _name.text = alias,
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const Key('edit_account_alias'),
-                controller: _name,
-                decoration:
-                    const InputDecoration(labelText: '中文别名（留空删除）'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('edit_account_date'),
-                      controller: _date,
-                      decoration: const InputDecoration(labelText: '开户日期'),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  '修改账户路径会同步更新历史交易中的引用。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppTheme.colorsOf(context).muted,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                TextFormField(
+                  key: const Key('edit_account_alias'),
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: '中文别名（留空删除）'),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('edit_account_date'),
+                        controller: _date,
+                        decoration: const InputDecoration(labelText: '开户日期'),
+                        validator: (value) =>
+                            RegExp(r'^\d{4}-\d{2}-\d{2}$')
+                                .hasMatch(value?.trim() ?? '')
+                            ? null
+                            : '请输入 YYYY-MM-DD 格式日期',
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  SizedBox(
-                    width: 140,
-                    child: TextField(
-                      key: const Key('edit_account_currencies'),
-                      controller: _currencies,
-                      decoration: const InputDecoration(
-                          labelText: '货币（逗号分隔）'),
+                    const SizedBox(width: AppSpacing.md),
+                    SizedBox(
+                      width: 140,
+                      child: TextFormField(
+                        key: const Key('edit_account_currencies'),
+                        controller: _currencies,
+                        decoration: const InputDecoration(
+                          labelText: '货币（逗号分隔）',
+                        ),
+                        validator: _validateCurrencies,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  FilledButton(
-                    key: const Key('edit_account_submit'),
-                    onPressed: _submit,
-                    child: const Text('保存'),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('取消'),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    FilledButton(
+                      key: const Key('edit_account_submit'),
+                      onPressed: _submit,
+                      child: const Text('保存'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -177,6 +177,90 @@ void main() {
     });
   });
 
+  group('LlmClient.parseAccountNameDraft', () {
+    test('解析 JSON 并容忍 markdown 包裹与 null 别名', () {
+      final suggestion = LlmClient.parseAccountNameDraft(
+        '```json\n{"account":"Liabilities:CreditCard:CMB","name":"招商银行信用卡"}\n```',
+      );
+      expect(suggestion.account, 'Liabilities:CreditCard:CMB');
+      expect(suggestion.name, '招商银行信用卡');
+
+      final noAlias = LlmClient.parseAccountNameDraft(
+        '{"account":"Assets:WeChat","name":null}',
+      );
+      expect(noAlias.account, 'Assets:WeChat');
+      expect(noAlias.name, isNull);
+    });
+
+    test('拒绝非法根账户、非法路径和非字符串别名', () {
+      for (final content in [
+        '{"account":"Assets:We Chat","name":null}',
+        '{"account":"Foo:Bar","name":null}',
+        '{"account":"Assets","name":null}',
+        '{"account":"Assets:bank","name":null}',
+      ]) {
+        expect(
+          () => LlmClient.parseAccountNameDraft(content),
+          throwsFormatException,
+          reason: content,
+        );
+      }
+      expect(
+        () => LlmClient.parseAccountNameDraft(
+          '{"account":"Assets:WeChat","name":123}',
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('LlmClient.suggestAccountName（mock 服务）', () {
+    late HttpServer server;
+    late String baseUrl;
+    Map<String, dynamic>? lastRequest;
+
+    setUp(() async {
+      lastRequest = null;
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      baseUrl = 'http://127.0.0.1:${server.port}/v1';
+      server.listen((request) async {
+        lastRequest =
+            jsonDecode(await utf8.decoder.bind(request).join()) as Map<String, dynamic>;
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode({
+          'choices': [
+            {
+              'message': {
+                'content':
+                    '{"account":"Expenses:Food:Coffee","name":"咖啡"}',
+              },
+            },
+          ],
+        }));
+        await request.response.close();
+      });
+    });
+    tearDown(() => server.close(force: true));
+
+    test('发送账户用途并校验分级路径', () async {
+      final client = LlmClient(
+          LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'));
+      final suggestion = await client.suggestAccountName(
+        '公司楼下的咖啡支出',
+        accounts: accounts,
+      );
+      expect(suggestion.account, 'Expenses:Food:Coffee');
+      expect(suggestion.name, '咖啡');
+      expect(lastRequest!['model'], 'test-model');
+      final messages = lastRequest!['messages'] as List<dynamic>;
+      expect(messages.last['content'], '公司楼下的咖啡支出');
+      final system = messages[0]['content'] as String;
+      expect(system, contains('Expenses:Food'));
+      expect(system, contains('不得创造其他一级类型'));
+    });
+  });
+
   group('LlmClient.parseEntry（mock 服务）', () {
     late HttpServer server;
     late String baseUrl;

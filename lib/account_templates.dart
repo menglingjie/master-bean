@@ -24,6 +24,65 @@ const defaultAccountTemplates = [
   AccountTemplate('Equity:Opening-Balances', '期初余额'),
 ];
 
+/// beancount 五种根账户的固定中文名称。
+const accountRootLabels = {
+  'Assets': '资产',
+  'Liabilities': '负债',
+  'Equity': '权益',
+  'Income': '收入',
+  'Expenses': '支出',
+};
+
+/// 添加/编辑账户时使用的二级分类。账户路径保存英文 segment，中文仅用于展示。
+class AccountCategory {
+  final String segment;
+  final String label;
+
+  const AccountCategory(this.segment, this.label);
+}
+
+/// 常用二级分类；用户也可以选择“自定义”，或继续添加三级及更深分类。
+const accountCategoryPresets = <String, List<AccountCategory>>{
+  'Assets': [
+    AccountCategory('Cash', '现金'),
+    AccountCategory('Bank', '银行账户'),
+    AccountCategory('Investments', '投资资产'),
+    AccountCategory('Receivables', '应收款'),
+  ],
+  'Liabilities': [
+    AccountCategory('CreditCard', '信用卡'),
+    AccountCategory('Loans', '贷款'),
+    AccountCategory('Mortgage', '房屋贷款'),
+    AccountCategory('Payables', '应付款'),
+  ],
+  'Equity': [
+    AccountCategory('Opening-Balances', '期初余额'),
+    AccountCategory('Balance-Adjustments', '余额调整'),
+  ],
+  'Income': [
+    AccountCategory('Salary', '工资'),
+    AccountCategory('Bonus', '奖金'),
+    AccountCategory('Investments', '投资收益'),
+    AccountCategory('Interest', '利息收入'),
+    AccountCategory('Gifts', '礼金'),
+    AccountCategory('Other', '其他收入'),
+  ],
+  'Expenses': [
+    AccountCategory('Food', '餐饮'),
+    AccountCategory('Transport', '交通'),
+    AccountCategory('Shopping', '购物'),
+    AccountCategory('Housing', '居住'),
+    AccountCategory('Utilities', '水电燃气'),
+    AccountCategory('Communication', '通讯'),
+    AccountCategory('Education', '教育'),
+    AccountCategory('Medical', '医疗'),
+    AccountCategory('Entertainment', '娱乐'),
+    AccountCategory('Travel', '旅行'),
+    AccountCategory('Family', '家庭'),
+    AccountCategory('Other', '其他支出'),
+  ],
+};
+
 /// 下拉/列表显示文本：有别名显示 `别名（账户名）`，否则仅账户名。
 String accountDisplay(OpenEntry entry) {
   final name = entry.name;

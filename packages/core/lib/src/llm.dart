@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'account.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'entries.dart';
@@ -102,6 +103,14 @@ class LlmConfig {
   }
 }
 
+/// AI 账户命名建议。仅用于预填表单，调用方确认后才会修改账本。
+class AccountNameSuggestion {
+  final String account;
+  final String? name;
+
+  const AccountNameSuggestion({required this.account, this.name});
+}
+
 /// 自然语言 → 交易草稿。只负责"填表单"，入账校验由调用方走正常流程。
 class LlmClient {
   final LlmConfig config;
@@ -147,25 +156,128 @@ class LlmClient {
     final system = _systemPrompt(today, accounts, currency,
         defaultPaymentAccount: config.defaultPaymentAccount,
         hasMaskedAmounts: masked.hasMaskedAmounts);
+    try {
+      final content = await _requestCompletion(
+        system: system,
+        input: masked.text,
+        requestLog: {
+          'currency': currency,
+          'today': today,
+          'amountsMasked': masked.hasMaskedAmounts,
+          if (maskingBypassed) 'maskingBypassed': true,
+        },
+      );
+      final txn = parseDraft(masked.restore(content),
+          accounts: accounts, currency: currency, today: today);
+      logger.info('llm.draft', _draftLog(txn));
+      return txn;
+    } on SocketException catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
+      throw StateError('无法连接 LLM 服务: ${e.message}');
+    } on TimeoutException catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
+      throw StateError('LLM 请求超时');
+    } on Object catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
+      rethrow;
+    }
+  }
+
+  /// 自然语言 → 分级账户名建议。建议仅预填 GUI，不能直接写入账本。
+  Future<AccountNameSuggestion> suggestAccountName(
+    String input, {
+    List<OpenEntry> accounts = const [],
+  }) async {
+    if (input.trim().isEmpty) {
+      throw ArgumentError('账户用途描述不能为空');
+    }
+    final existing = accounts.isEmpty
+        ? '（暂无）'
+        : accounts.map((account) => '- ${account.account}').join('\n');
+    final system = '''
+你是 beancount 账户命名助手。根据用户描述建议一个简洁、可长期维护的账户路径。
+一级只能是 Assets、Liabilities、Equity、Income、Expenses，不得创造其他一级类型。
+二级优先使用常见分类（Cash、Bank、CreditCard、Food、Transport、Housing、Salary 等）。
+三级及更深层级可放机构或用途，例如 CMB、Alipay、Coffee，不必强行增加层级。
+每一级必须以大写英文字母或数字开头，只含英文字母、数字和短横线；至少两级，使用英文冒号连接。
+避免使用中文、空格、小写字母开头，以及与具体余额、日期相关的临时名称。
+以下是账本已有账户，不要建议重复路径：
+$existing
+
+只输出 JSON 对象，不要解释或 markdown：{"account":"Liabilities:CreditCard:CMB","name":"招商银行信用卡"}
+name 是简洁中文别名；无法确定时使用 null。
+''';
+    try {
+      final content = await _requestCompletion(
+        system: system,
+        input: input.trim(),
+        requestLog: const {'operation': 'account_name'},
+      );
+      final suggestion = parseAccountNameDraft(content);
+      logger.info('llm.account_draft', {
+        'account': suggestion.account,
+        'name': suggestion.name,
+      });
+      return suggestion;
+    } on SocketException catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
+      throw StateError('无法连接 LLM 服务: ${e.message}');
+    } on TimeoutException catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
+      throw StateError('LLM 请求超时');
+    } on Object catch (e, st) {
+      logger.error('llm.error', e, stackTrace: st);
+      rethrow;
+    }
+  }
+
+  /// 解析并校验账户命名建议，容忍模型在 JSON 外包裹 markdown。
+  static AccountNameSuggestion parseAccountNameDraft(String content) {
+    final start = content.indexOf('{');
+    final end = content.lastIndexOf('}');
+    if (start < 0 || end <= start) {
+      throw const FormatException('LLM 输出中未找到 JSON 对象');
+    }
+    final decoded = jsonDecode(content.substring(start, end + 1));
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('LLM 账户建议必须是 JSON 对象');
+    }
+    final rawAccount = decoded['account'];
+    if (rawAccount is! String || !Account.isValid(rawAccount.trim())) {
+      throw const FormatException('LLM 返回了非法账户路径');
+    }
+    final rawName = decoded['name'];
+    if (rawName != null && rawName is! String) {
+      throw const FormatException('LLM 返回的账户别名必须是字符串或 null');
+    }
+    final name = rawName?.trim();
+    return AccountNameSuggestion(
+      account: rawAccount.trim(),
+      name: name == null || name.isEmpty ? null : name,
+    );
+  }
+
+  Future<String> _requestCompletion({
+    required String system,
+    required String input,
+    Map<String, Object?> requestLog = const {},
+  }) async {
     final body = jsonEncode({
       'model': config.model,
       'temperature': 0,
       'messages': [
         {'role': 'system', 'content': system},
-        {'role': 'user', 'content': masked.text},
+        {'role': 'user', 'content': input},
       ],
     });
 
-    // 只记录脱敏后的请求内容与提示词，不记录 apiKey 和原始金额。
+    // 不记录 apiKey；交易请求只记录已经脱敏的输入。
     logger.info('llm.request', {
       'baseUrl': config.baseUrl,
       'model': config.model,
-      'currency': currency,
-      'today': today,
-      'input': masked.text,
-      'amountsMasked': masked.hasMaskedAmounts,
-      if (maskingBypassed) 'maskingBypassed': true,
+      'input': input,
       'systemPrompt': system,
+      ...requestLog,
     });
 
     final client = HttpClient();
@@ -192,20 +304,7 @@ class LlmClient {
         throw StateError('LLM 请求失败 (${response.statusCode}): $text');
       }
       final decoded = jsonDecode(text) as Map<String, dynamic>;
-      final content = decoded['choices'][0]['message']['content'] as String;
-      final txn = parseDraft(masked.restore(content),
-          accounts: accounts, currency: currency, today: today);
-      logger.info('llm.draft', _draftLog(txn));
-      return txn;
-    } on SocketException catch (e, st) {
-      logger.error('llm.error', e, stackTrace: st);
-      throw StateError('无法连接 LLM 服务: ${e.message}');
-    } on TimeoutException catch (e, st) {
-      logger.error('llm.error', e, stackTrace: st);
-      throw StateError('LLM 请求超时');
-    } on Object catch (e, st) {
-      logger.error('llm.error', e, stackTrace: st);
-      rethrow;
+      return decoded['choices'][0]['message']['content'] as String;
     } finally {
       client.close();
     }

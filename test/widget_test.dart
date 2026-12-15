@@ -16,6 +16,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> selectAccountOption(
+    WidgetTester tester,
+    Key dropdownKey,
+    String label,
+  ) async {
+    await ensureVisible(tester, find.byKey(dropdownKey));
+    await tester.tap(find.byKey(dropdownKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label).last);
+    await tester.pumpAndSettle();
+  }
+
   /// 交易页工具条面板（概览/搜索/时间筛选）默认收起，测试按需展开。
   Future<void> openTxnPanel(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(Key(key)));
@@ -183,11 +195,16 @@ void main() {
     await tester.tap(find.byKey(const Key('add_account')));
     await tester.pumpAndSettle();
 
-    // 选择模板 chip「餐饮」，再填写自定义账户名（优先于模板）
-    await tester.tap(find.text('餐饮'));
-    await tester.pumpAndSettle();
+    // 一级选择支出，二级选择自定义 Books；完整路径由控件生成。
+    await selectAccountOption(
+      tester,
+      const Key('account_root'),
+      '支出（Expenses）',
+    );
+    await selectAccountOption(tester, const Key('account_second'), '自定义…');
     await tester.enterText(
-        find.byKey(const Key('account_custom')), 'Expenses:Books');
+        find.byKey(const Key('account_second_custom')), 'Books');
+    await ensureVisible(tester, find.byKey(const Key('account_submit')));
     await tester.tap(find.byKey(const Key('account_submit')));
     await tester.pumpAndSettle();
 
@@ -210,15 +227,26 @@ void main() {
     await tester.tap(find.byKey(const Key('add_account')));
     await tester.pumpAndSettle();
 
-    // 选择模板 chip「信用卡」验证默认货币联动，再填自定义名
-    await tester.tap(find.text('信用卡'));
+    // 选择负债 → 信用卡，再添加三级机构代码。
+    await selectAccountOption(
+      tester,
+      const Key('account_root'),
+      '负债（Liabilities）',
+    );
+    await selectAccountOption(
+      tester,
+      const Key('account_second'),
+      '信用卡（CreditCard）',
+    );
+    await tester.tap(find.byKey(const Key('account_add_segment')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('account_custom')),
-        'Liabilities:CreditCard:CMB');
+    await tester.enterText(
+        find.byKey(const Key('account_segment_3')), 'CMB');
     await tester.enterText(
         find.byKey(const Key('account_name')), '招行信用卡');
     await tester.enterText(
         find.byKey(const Key('account_date')), '2024-05-01');
+    await ensureVisible(tester, find.byKey(const Key('account_submit')));
     await tester.tap(find.byKey(const Key('account_submit')));
     await tester.pumpAndSettle();
 
@@ -774,10 +802,13 @@ void main() {
     await tester.tap(find.byKey(const Key('edit_account_Assets:Bank')));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const Key('edit_account_add_segment')));
+    await tester.pumpAndSettle();
     await tester.enterText(
-        find.byKey(const Key('edit_account_name')), 'Assets:Bank:CMB');
+        find.byKey(const Key('edit_account_segment_3')), 'CMB');
     await tester.enterText(
         find.byKey(const Key('edit_account_alias')), '招行储蓄卡');
+    await ensureVisible(tester, find.byKey(const Key('edit_account_submit')));
     await tester.tap(find.byKey(const Key('edit_account_submit')));
     await tester.pumpAndSettle();
 
