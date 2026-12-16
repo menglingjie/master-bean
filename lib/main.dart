@@ -16,16 +16,23 @@ Future<void> main() async {
   // 移动端没有可靠的 HOME，配置与日志放应用文档目录
   if (Platform.isAndroid || Platform.isIOS) {
     final dir = await getApplicationDocumentsDirectory();
-    LlmConfig.configPathOverride = '${dir.path}/config.json';
-    LogConfig.configPathOverride = '${dir.path}/logging.json';
+    AppConfig.configPathOverride = '${dir.path}/config.json';
     LogConfig.directoryOverride = '${dir.path}/logs';
     LastLedgerStore.pathOverride = '${dir.path}/last_ledger.json';
-    InvestmentConfig.configPathOverride = '${dir.path}/investment.json';
-    AutoSaveConfig.configPathOverride = '${dir.path}/save.json';
-    QuoteGatewayConfig.configPathOverride = '${dir.path}/quotes.json';
+  }
+  // 把旧版独立配置文件（save.json/logging.json/investment.json/quotes.json）
+  // 合并进统一配置文件 config.json。
+  Object? migrationError;
+  try {
+    AppConfig.migrateLegacy();
+  } on Object catch (e) {
+    migrationError = e;
   }
   AppLogger.instance.configureFromConfig();
-  // 自动保存默认开启，开关持久化在 save.json（设置页可改）。
+  if (migrationError != null) {
+    AppLogger.instance.error('config.migrate_failed', migrationError);
+  }
+  // 自动保存默认开启，开关与其余设置统一持久化在 config.json（设置页可改）。
   final controller = LedgerController()
     ..autoSave = AutoSaveConfig.load().enabled
     ..valuationBasis = InvestmentConfig.load().basis

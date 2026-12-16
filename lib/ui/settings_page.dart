@@ -20,10 +20,8 @@ Future<bool?> showSettings(
   );
 }
 
-/// 设置：LLM（OpenAI 兼容 API + 默认扣款账户）与诊断日志开关。
-/// 保存到本地配置文件（~/.master_bean/config.json、logging.json）。
 /// 设置：自动保存、LLM（OpenAI 兼容 API + 默认扣款账户）、行情网关与诊断日志开关。
-/// 保存到本地配置文件（~/.master_bean/save.json、config.json、quotes.json、logging.json）。
+/// 统一保存到本地配置文件 `~/.master_bean/config.json`（按分区存放，互不覆盖）。
 class SettingsPage extends StatefulWidget {
   final List<OpenEntry> accounts;
 
@@ -502,8 +500,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
-          '配置文件：${LlmConfig.defaultConfigPath()}\n'
-          '自动保存开关：${AutoSaveConfig.defaultConfigPath()}\n'
+          '配置文件：${AppConfig.defaultConfigPath()}\n'
           'Key 以明文保存在本机，请注意安全。'
           '支持 OpenAI 兼容服务（DeepSeek、通义、Ollama 等）。',
           style: theme.textTheme.bodySmall

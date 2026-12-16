@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -121,22 +122,16 @@ void main() {
     });
   });
 
-  testWidgets('设置页可开关自动保存并立即生效', (tester) async {
+  testWidgets('设置页可开关自动保存，所有设置统一写入 config.json', (tester) async {
     final tmp = Directory.systemTemp.createTempSync('master_bean_autosave_ui');
-    final oldLlmPath = LlmConfig.configPathOverride;
-    final oldLogPath = LogConfig.configPathOverride;
+    final oldConfigPath = AppConfig.configPathOverride;
     final oldLogDir = LogConfig.directoryOverride;
-    final oldSavePath = AutoSaveConfig.configPathOverride;
-    LlmConfig.configPathOverride = '${tmp.path}/config.json';
-    LogConfig.configPathOverride = '${tmp.path}/logging.json';
+    AppConfig.configPathOverride = '${tmp.path}/config.json';
     LogConfig.directoryOverride = '${tmp.path}/logs';
-    AutoSaveConfig.configPathOverride = '${tmp.path}/save.json';
     AppLogger.instance.configure(enabled: false);
     addTearDown(() {
-      LlmConfig.configPathOverride = oldLlmPath;
-      LogConfig.configPathOverride = oldLogPath;
+      AppConfig.configPathOverride = oldConfigPath;
       LogConfig.directoryOverride = oldLogDir;
-      AutoSaveConfig.configPathOverride = oldSavePath;
       AppLogger.instance.configure(enabled: false);
       tmp.deleteSync(recursive: true);
     });
@@ -160,11 +155,19 @@ void main() {
     await tester.tap(find.byKey(const Key('llm_settings_save')));
     await tester.pumpAndSettle();
 
-    // 立即生效 + 落盘
+    // 立即生效 + 统一落盘到 config.json
     expect(controller.autoSave, isFalse);
-    final saveFile = File('${tmp.path}/save.json');
-    expect(saveFile.existsSync(), isTrue);
-    expect(saveFile.readAsStringSync(), contains('"enabled": false'));
+    final configFile = File('${tmp.path}/config.json');
+    expect(configFile.existsSync(), isTrue);
+    final root =
+        jsonDecode(configFile.readAsStringSync()) as Map<String, dynamic>;
+    expect(root['autoSave'], {'enabled': false});
+    expect(root['llm'], isA<Map<String, dynamic>>());
+    expect(root['logging'], isA<Map<String, dynamic>>());
+    expect(root['quoteGateway'], isA<Map<String, dynamic>>());
+    expect(File('${tmp.path}/save.json').existsSync(), isFalse);
+    expect(File('${tmp.path}/logging.json').existsSync(), isFalse);
+    expect(File('${tmp.path}/quotes.json').existsSync(), isFalse);
     expect(AutoSaveConfig.load().enabled, isFalse);
   });
 }

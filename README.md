@@ -39,7 +39,7 @@
 
 ## 一句话记账（LLM）配置
 
-GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型名，保存到 `~/.master_bean/config.json`（Windows 为 `%USERPROFILE%\.master_bean\config.json`）。CLI 读取同一配置，也可用环境变量 `MBEAN_LLM_BASE_URL` / `MBEAN_LLM_API_KEY` / `MBEAN_LLM_MODEL` 覆盖。
+GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型名，保存到统一配置文件 `~/.master_bean/config.json` 的 `llm` 分区（Windows 为 `%USERPROFILE%\.master_bean\config.json`）。CLI 读取同一配置，也可用环境变量 `MBEAN_LLM_BASE_URL` / `MBEAN_LLM_API_KEY` / `MBEAN_LLM_MODEL` 覆盖。
 
 **默认扣款账户**：设置页可选。一句话未指明付款账户时（现金/信用卡/余额宝等多个来源难判断），LLM 一律使用默认扣款账户；文本明确提到（如"用现金"）优先；费用/收入账户由 LLM 按语义判断。生成后均可在记账页调整。
 
@@ -49,7 +49,7 @@ GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型�
 
 ## 日志（可选，默认关闭）
 
-日志用于排查 LLM 交互与账本操作问题。默认不写任何文件；在 `~/.master_bean/logging.json`（Windows 为 `%USERPROFILE%\.master_bean\logging.json`）中设置 `{"enabled": true}` 后，按天写入 `~/.master_bean/logs/mbean-YYYY-MM-DD.log`（JSON Lines）。也可用环境变量 `MBEAN_LOG=1` 开启、`MBEAN_LOG_DIR` 指定目录。
+日志用于排查 LLM 交互与账本操作问题。默认不写任何文件；在统一配置文件 `~/.master_bean/config.json` 的 `logging` 分区设置 `{"enabled": true}` 后，按天写入 `~/.master_bean/logs/mbean-YYYY-MM-DD.log`（JSON Lines）。也可用环境变量 `MBEAN_LOG=1` 开启、`MBEAN_LOG_DIR` 指定目录。
 
 日志会记录 LLM 的提示词、脱敏后的用户输入、模型响应与解析结果，以及账本打开/保存、交易与账户增删改等关键操作；**不会记录 API Key**。正常脱敏成功时 `llm.request` 不会出现原始金额；用户明确选择仅本次发送原文或全局关闭脱敏时，请求会按原样记录并标记 `maskingBypassed`。脱敏检查暂停时只记录 `llm.mask_blocked`，不会产生请求日志。解析后的 `llm.draft` 是本地还原结果，仍可能含真实金额。日志目录可在配置中用 `directory` 字段覆盖。
 
@@ -57,9 +57,13 @@ GUI 设置页（右上角齿轮 → 诊断日志）可直接开关，保存后�
 
 ## 自动保存（默认开启）
 
-记账、增删账户等改动会自动写入当前账本文件，无需手动保存。开关保存在 `~/.master_bean/save.json`（Windows 为 `%USERPROFILE%\.master_bean\save.json`）：设置 `{"enabled": false}` 关闭，或在 GUI 设置页（右上角齿轮 → 自动保存）直接切换，保存后立即生效。
+记账、增删账户等改动会自动写入当前账本文件，无需手动保存。开关保存在统一配置文件 `~/.master_bean/config.json` 的 `autoSave` 分区（Windows 为 `%USERPROFILE%\.master_bean\config.json`）：设置 `{"enabled": false}` 关闭，或在 GUI 设置页（右上角齿轮 → 自动保存）直接切换，保存后立即生效。
 
 自动保存需要有已保存的账本文件：新建未命名账本，或移动端通过系统选择器打开、尚未保存过的账本，仍需手动保存一次；写盘失败（如权限不足）只记录日志，界面标题栏的 ● 圆点会继续提示未保存。
+
+## 统一配置文件
+
+软件设置统一保存在一个 JSON 文件 `~/.master_bean/config.json`（Windows 为 `%USERPROFILE%\.master_bean\config.json`；移动端为应用文档目录下的 `config.json`），包含 `llm`、`autoSave`、`logging`、`investment`、`quoteGateway` 分区，互不覆盖。旧版本遗留的独立配置文件（`save.json`、`logging.json`、`investment.json`、`quotes.json`）会在启动时自动合并进 `config.json` 并清理。
 
 ## 上次账本自动恢复
 

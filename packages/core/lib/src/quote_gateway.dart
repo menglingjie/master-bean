@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'app_config.dart';
 import 'decimal.dart';
 
 /// 行情网关配置（可选）。
 ///
-/// 独立文件 `~/.master_bean/quotes.json`，避免被 LLM 配置覆盖写盘。
+/// 配置保存在统一配置文件 `~/.master_bean/config.json` 的 `quoteGateway` 分区，
+/// 同时兼容读取旧版独立文件 `quotes.json`。
 /// `enabled=false` 或 endpoint 为空时保持纯手动更新价格。
 final class QuoteGatewayConfig {
   final bool enabled;
@@ -38,36 +40,56 @@ final class QuoteGatewayConfig {
     'timeoutMs': timeoutMs,
   };
 
-  /// 移动端（Android/iOS）由 GUI 用 path_provider 设置覆盖路径。
-  static String? configPathOverride;
+  /// 统一配置文件路径覆盖（兼容旧调用方；等价于 [AppConfig.configPathOverride]）。
+  static String? get configPathOverride => AppConfig.configPathOverride;
 
-  static String defaultConfigPath() {
-    final override = configPathOverride;
-    if (override != null) return override;
-    final home =
-        Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '.';
-    return '$home/.master_bean/quotes.json';
-  }
+  static set configPathOverride(String? value) =>
+      AppConfig.configPathOverride = value;
+
+  static String defaultConfigPath() => AppConfig.defaultConfigPath();
 
   /// 读取配置；文件不存在或损坏时返回默认（关闭）。
   static QuoteGatewayConfig load({String? path}) {
-    final file = File(path ?? defaultConfigPath());
-    if (!file.existsSync()) return const QuoteGatewayConfig();
-    try {
-      return QuoteGatewayConfig.fromJson(
-        jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
-      );
-    } on Object {
-      return const QuoteGatewayConfig();
+    final filePath = path ?? defaultConfigPath();
+    final root = AppConfig.readFile(path: filePath);
+    final section = root['quoteGateway'];
+    if (section is Map) {
+      try {
+        return QuoteGatewayConfig.fromJson(Map<String, dynamic>.from(section));
+      } on Object {
+        return const QuoteGatewayConfig();
+      }
     }
+
+    // 兼容直接读取旧版 quotes.json（顶层 enabled/endpoint 等）。
+    if (root['enabled'] is bool ||
+        root.containsKey('endpoint') ||
+        root.containsKey('timeoutMs')) {
+      try {
+        return QuoteGatewayConfig.fromJson(root);
+      } on Object {
+        return const QuoteGatewayConfig();
+      }
+    }
+
+    final legacy = AppConfig.readLegacyFile(filePath, 'quotes.json');
+    if (legacy != null) {
+      try {
+        return QuoteGatewayConfig.fromJson(legacy);
+      } on Object {
+        return const QuoteGatewayConfig();
+      }
+    }
+    return const QuoteGatewayConfig();
   }
 
   void save({String? path}) {
-    final file = File(path ?? defaultConfigPath());
-    file.createSync(recursive: true);
-    file.writeAsStringSync(
-      '${const JsonEncoder.withIndent('  ').convert(toJson())}\n',
-    );
+    AppConfig.updateFile((root) {
+      for (final key in const {'enabled', 'endpoint', 'apiKey', 'timeoutMs'}) {
+        root.remove(key);
+      }
+      root['quoteGateway'] = toJson();
+    }, path: path ?? defaultConfigPath());
   }
 
   String get normalizedEndpoint => endpoint.trim().replaceAll(RegExp(r'/+$'), '');

@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'app_config.dart';
+
 /// 日志配置，默认关闭。
 ///
-/// 配置文件：`$HOME/.master_bean/logging.json`
-/// （Windows 为 `%USERPROFILE%\.master_bean\logging.json`），
-/// 移动端由 GUI 通过 [configPathOverride] 指向应用文档目录。
+/// 配置保存在统一配置文件 `$HOME/.master_bean/config.json` 的 `logging` 分区
+/// （Windows 为 `%USERPROFILE%\.master_bean\config.json`），
+/// 移动端由 GUI 通过 [AppConfig.configPathOverride] 指向应用文档目录。
+/// 同时兼容读取旧版独立文件 `logging.json`。
 ///
 /// 也支持环境变量覆盖：
 /// - `MBEAN_LOG=1|true|yes` 打开日志，`0|false|no` 关闭
@@ -32,17 +35,16 @@ class LogConfig {
     if (directory != null) 'directory': directory,
   };
 
-  /// 移动端（Android/iOS）由 GUI 用 path_provider 设置覆盖路径。
-  static String? configPathOverride;
+  /// 统一配置文件路径覆盖（兼容旧调用方；等价于 [AppConfig.configPathOverride]）。
+  static String? get configPathOverride => AppConfig.configPathOverride;
+
+  static set configPathOverride(String? value) =>
+      AppConfig.configPathOverride = value;
 
   /// 移动端没有可靠的 HOME 时，由 GUI 指定日志目录。
   static String? directoryOverride;
 
-  static String defaultConfigPath() {
-    final override = configPathOverride;
-    if (override != null) return override;
-    return '${_home()}/.master_bean/logging.json';
-  }
+  static String defaultConfigPath() => AppConfig.defaultConfigPath();
 
   /// 默认日志目录：`$HOME/.master_bean/logs`。
   static String defaultDirectory() {
@@ -54,14 +56,30 @@ class LogConfig {
   /// 读取配置并用环境变量覆盖。文件不存在或损坏时返回默认（关闭）。
   static LogConfig load({String? path}) {
     var config = const LogConfig();
-    final file = File(path ?? defaultConfigPath());
-    if (file.existsSync()) {
+    final filePath = path ?? defaultConfigPath();
+    final root = AppConfig.readFile(path: filePath);
+    final section = root['logging'];
+    if (section is Map) {
       try {
-        config = LogConfig.fromJson(
-          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
-        );
+        config = LogConfig.fromJson(Map<String, dynamic>.from(section));
       } on Object {
-        // 配置损坏时忽略文件，保持默认关闭
+        // 配置损坏时忽略，保持默认关闭
+      }
+    } else if (root.containsKey('enabled') || root.containsKey('directory')) {
+      // 兼容直接读取旧版 logging.json（顶层 enabled/directory）。
+      try {
+        config = LogConfig.fromJson(root);
+      } on Object {
+        config = const LogConfig();
+      }
+    } else {
+      final legacy = AppConfig.readLegacyFile(filePath, 'logging.json');
+      if (legacy != null) {
+        try {
+          config = LogConfig.fromJson(legacy);
+        } on Object {
+          config = const LogConfig();
+        }
       }
     }
 
@@ -75,11 +93,11 @@ class LogConfig {
   }
 
   void save({String? path}) {
-    final file = File(path ?? defaultConfigPath());
-    file.createSync(recursive: true);
-    file.writeAsStringSync(
-      '${const JsonEncoder.withIndent('  ').convert(toJson())}\n',
-    );
+    AppConfig.updateFile((root) {
+      root.remove('enabled');
+      root.remove('directory');
+      root['logging'] = toJson();
+    }, path: path ?? defaultConfigPath());
   }
 
   static String _home() =>

@@ -27,7 +27,7 @@ Future<PriceUpdateResult?> showUpdatePricesDialog(
 class UpdatePricesDialog extends StatefulWidget {
   final LedgerController controller;
 
-  /// 测试可注入；生产环境为 null 时按本机 quotes.json 配置构造。
+  /// 测试可注入；生产环境为 null 时按本机统一配置文件构造。
   /// 未配置网关（enabled=false 或地址为空）时不显示“从网络获取”按钮。
   final QuoteGatewayClient? gateway;
 

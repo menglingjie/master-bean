@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'account.dart';
+import 'app_config.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'entries.dart';
@@ -53,30 +54,27 @@ class LlmConfig {
         'maskAmounts': maskAmounts,
       };
 
-  /// 移动端（Android/iOS）由 GUI 用 path_provider 设置覆盖路径。
-  static String? configPathOverride;
+  /// 统一配置文件路径覆盖（兼容旧调用方；等价于 [AppConfig.configPathOverride]）。
+  static String? get configPathOverride => AppConfig.configPathOverride;
 
-  static String defaultConfigPath() {
-    final override = configPathOverride;
-    if (override != null) return override;
-    final home = Platform.environment['HOME'] ??
-        Platform.environment['USERPROFILE'] ??
-        '.';
-    return '$home/.master_bean/config.json';
-  }
+  static set configPathOverride(String? value) =>
+      AppConfig.configPathOverride = value;
 
-  /// 读取配置文件并用环境变量覆盖（MBEAN_LLM_BASE_URL/API_KEY/MODEL）。
+  static String defaultConfigPath() => AppConfig.defaultConfigPath();
+
+  /// 读取配置文件（`llm` 分区，兼容旧版顶层字段）并用环境变量覆盖
+  /// （MBEAN_LLM_BASE_URL/API_KEY/MODEL）。
   /// 文件不存在时仅使用环境变量；完全无配置返回 null。
   static LlmConfig? load({String? path}) {
     var config = LlmConfig.fromJson(const {});
-    final file = File(path ?? defaultConfigPath());
-    if (file.existsSync()) {
-      try {
-        config = LlmConfig.fromJson(
-            jsonDecode(file.readAsStringSync()) as Map<String, dynamic>);
-      } on Object {
-        // 配置损坏时忽略文件，仅用环境变量
-      }
+    final root = AppConfig.readFile(path: path ?? defaultConfigPath());
+    final section = root['llm'];
+    try {
+      config = LlmConfig.fromJson(
+        section is Map ? Map<String, dynamic>.from(section) : root,
+      );
+    } on Object {
+      // 配置损坏时忽略文件，仅用环境变量
     }
     final env = Platform.environment;
     final merged = LlmConfig(
@@ -96,10 +94,18 @@ class LlmConfig {
   }
 
   void save({String? path}) {
-    final file = File(path ?? defaultConfigPath());
-    file.createSync(recursive: true);
-    file.writeAsStringSync(
-        '${const JsonEncoder.withIndent('  ').convert(toJson())}\n');
+    AppConfig.updateFile((root) {
+      for (final key in const {
+        'baseUrl',
+        'apiKey',
+        'model',
+        'defaultPaymentAccount',
+        'maskAmounts',
+      }) {
+        root.remove(key);
+      }
+      root['llm'] = toJson();
+    }, path: path ?? defaultConfigPath());
   }
 }
 

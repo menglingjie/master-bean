@@ -37,14 +37,18 @@ void main() {
       expect(AutoSaveConfig.load(path: path).enabled, isTrue);
     });
 
-    test('保存内容为带缩进的 JSON', () {
+    test('保存到统一配置文件的 autoSave 分区（带缩进 JSON）', () {
       final tmp = Directory.systemTemp.createTempSync('save_cfg_json');
       addTearDown(() => tmp.deleteSync(recursive: true));
-      final path = '${tmp.path}/save.json';
+      final path = '${tmp.path}/config.json';
       AutoSaveConfig(enabled: false).save(path: path);
       final text = File(path).readAsStringSync();
-      expect(text.trim(),
-          const JsonEncoder.withIndent('  ').convert({'enabled': false}));
+      expect(
+        text.trim(),
+        const JsonEncoder.withIndent('  ').convert({
+          'autoSave': {'enabled': false},
+        }),
+      );
     });
 
     test('configPathOverride 覆盖默认路径', () {

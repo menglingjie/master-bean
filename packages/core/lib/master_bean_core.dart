@@ -4,6 +4,7 @@
 library;
 
 export 'src/account.dart';
+export 'src/app_config.dart';
 export 'src/amount.dart';
 export 'src/autosave.dart';
 export 'src/balance_adjustment.dart';

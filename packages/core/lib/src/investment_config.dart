@@ -1,9 +1,10 @@
-import 'dart:convert';
-import 'dart:io';
-
+import 'app_config.dart';
 import 'investment.dart';
 
 /// 投资展示设置。默认按市值统计。
+///
+/// 配置保存在统一配置文件 `~/.master_bean/config.json` 的 `investment` 分区，
+/// 同时兼容读取旧版独立文件 `investment.json`。
 class InvestmentConfig {
   final ValuationBasis basis;
 
@@ -19,36 +20,50 @@ class InvestmentConfig {
 
   Map<String, dynamic> toJson() => {'basis': basis.name};
 
-  /// 移动端由 GUI 指向应用文档目录。
-  static String? configPathOverride;
+  /// 统一配置文件路径覆盖（兼容旧调用方；等价于 [AppConfig.configPathOverride]）。
+  static String? get configPathOverride => AppConfig.configPathOverride;
 
-  static String defaultConfigPath() {
-    final override = configPathOverride;
-    if (override != null) return override;
-    final home =
-        Platform.environment['HOME'] ??
-        Platform.environment['USERPROFILE'] ??
-        '.';
-    return '$home/.master_bean/investment.json';
-  }
+  static set configPathOverride(String? value) =>
+      AppConfig.configPathOverride = value;
+
+  static String defaultConfigPath() => AppConfig.defaultConfigPath();
 
   static InvestmentConfig load({String? path}) {
-    final file = File(path ?? defaultConfigPath());
-    if (!file.existsSync()) return const InvestmentConfig();
-    try {
-      return InvestmentConfig.fromJson(
-        jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
-      );
-    } on Object {
-      return const InvestmentConfig();
+    final filePath = path ?? defaultConfigPath();
+    final root = AppConfig.readFile(path: filePath);
+    final section = root['investment'];
+    if (section is Map) {
+      try {
+        return InvestmentConfig.fromJson(Map<String, dynamic>.from(section));
+      } on Object {
+        return const InvestmentConfig();
+      }
     }
+
+    // 兼容直接读取旧版 investment.json（顶层 basis）。
+    if (root.containsKey('basis')) {
+      try {
+        return InvestmentConfig.fromJson(root);
+      } on Object {
+        return const InvestmentConfig();
+      }
+    }
+
+    final legacy = AppConfig.readLegacyFile(filePath, 'investment.json');
+    if (legacy != null) {
+      try {
+        return InvestmentConfig.fromJson(legacy);
+      } on Object {
+        return const InvestmentConfig();
+      }
+    }
+    return const InvestmentConfig();
   }
 
   void save({String? path}) {
-    final file = File(path ?? defaultConfigPath());
-    file.createSync(recursive: true);
-    file.writeAsStringSync(
-      '${const JsonEncoder.withIndent('  ').convert(toJson())}\n',
-    );
+    AppConfig.updateFile((root) {
+      root.remove('basis');
+      root['investment'] = toJson();
+    }, path: path ?? defaultConfigPath());
   }
 }
