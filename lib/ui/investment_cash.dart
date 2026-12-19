@@ -2,9 +2,11 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 /// 投资平台现金明细：同时包含平台主账户及其所有子账户。
 ///
-/// 子账户必须带 `:` 分隔符，避免把名称前缀相近的其他平台计入。
-Iterable<ReportLine> brokerCashLines(LedgerReport report, String broker) {
-  final brokerAccount = 'Assets:Investments:$broker';
+/// 传入完整平台账户路径，避免 UI 层重复拼接 `Assets:Investments:<code>`。
+Iterable<ReportLine> brokerCashLines(
+  LedgerReport report,
+  String brokerAccount,
+) {
   return report.lines.where(
     (line) =>
         line.account == brokerAccount ||

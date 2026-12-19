@@ -11,6 +11,10 @@ import 'widgets/section_card.dart';
 /// 投资页：估值汇总 + 按投资平台分组的持仓。
 class InvestmentsPage extends StatelessWidget {
   final LedgerController controller;
+
+  /// 从账户页点击平台后只展示该平台；null 表示投资总览。
+  final String? focusedBroker;
+  final VoidCallback onClearFocus;
   final void Function(Holding? holding) onBuy;
   final void Function(Holding? holding) onSell;
   final void Function(Holding? holding) onInitialize;
@@ -23,6 +27,8 @@ class InvestmentsPage extends StatelessWidget {
   const InvestmentsPage({
     super.key,
     required this.controller,
+    this.focusedBroker,
+    required this.onClearFocus,
     required this.onBuy,
     required this.onSell,
     required this.onInitialize,
@@ -36,12 +42,14 @@ class InvestmentsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final report = controller.investmentReport;
-    final brokers = <String>{
-      ...controller.brokerAccounts.map(
-        (a) => a.account.split(':').length > 2 ? a.account.split(':')[2] : '',
-      ),
-      ...report.holdings.map((h) => h.broker),
+    final allBrokerAccounts = <String>{
+      ...controller.allBrokerAccounts.map((a) => a.account),
+      ...report.holdings.map((h) => h.brokerAccount),
     }.toList()..sort();
+    final focus = focusedBroker;
+    final brokerAccounts = focus == null || !allBrokerAccounts.contains(focus)
+        ? allBrokerAccounts
+        : [focus];
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -50,6 +58,28 @@ class InvestmentsPage extends StatelessWidget {
         120,
       ),
       children: [
+        if (focus != null && allBrokerAccounts.contains(focus)) ...[
+          SectionCard(
+            child: Row(
+              children: [
+                const Icon(Icons.filter_alt_outlined, size: 18),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    '正在查看：${controller.accountByPath(focus)?.name ?? focus}',
+                    key: const Key('investment_focus_label'),
+                  ),
+                ),
+                TextButton(
+                  key: const Key('investment_clear_focus'),
+                  onPressed: onClearFocus,
+                  child: const Text('查看全部平台'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         _SummaryCard(
           report: report,
           basis: controller.valuationBasis,
@@ -74,7 +104,7 @@ class InvestmentsPage extends StatelessWidget {
               ),
             ),
           ),
-        if (brokers.isEmpty)
+        if (brokerAccounts.isEmpty)
           SizedBox(
             height: 360,
             child: EmptyState(
@@ -85,11 +115,12 @@ class InvestmentsPage extends StatelessWidget {
             ),
           )
         else
-          for (final broker in brokers)
+          for (final brokerAccount in brokerAccounts)
             _BrokerSection(
               controller: controller,
-              broker: broker,
-              holdings: report.holdingsUnderBroker(broker),
+              brokerAccount: brokerAccount,
+              closed: controller.isBrokerClosedByAccount(brokerAccount),
+              holdings: report.holdingsUnderBrokerAccount(brokerAccount),
               onBuy: onBuy,
               onSell: onSell,
               onInitialize: onInitialize,
@@ -102,7 +133,7 @@ class InvestmentsPage extends StatelessWidget {
           child: Wrap(
             spacing: AppSpacing.md,
             children: [
-              if (brokers.isNotEmpty)
+              if (brokerAccounts.isNotEmpty)
                 TextButton.icon(
                   key: const Key('investment_update_prices'),
                   onPressed: onUpdatePrices,
@@ -272,7 +303,8 @@ class _SummaryCard extends StatelessWidget {
 
 class _BrokerSection extends StatelessWidget {
   final LedgerController controller;
-  final String broker;
+  final String brokerAccount;
+  final bool closed;
   final List<Holding> holdings;
   final void Function(Holding? holding) onBuy;
   final void Function(Holding? holding) onSell;
@@ -283,7 +315,8 @@ class _BrokerSection extends StatelessWidget {
 
   const _BrokerSection({
     required this.controller,
-    required this.broker,
+    required this.brokerAccount,
+    required this.closed,
     required this.holdings,
     required this.onBuy,
     required this.onSell,
@@ -297,11 +330,10 @@ class _BrokerSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
-    final brokerAccount = 'Assets:Investments:$broker';
-    final brokerOpen = controller.accounts
-        .where((a) => a.account == brokerAccount)
-        .firstOrNull;
-    final cash = sumReportLines(brokerCashLines(controller.report, broker));
+    final brokerOpen = controller.accountByPath(brokerAccount);
+    final cash = sumReportLines(
+      brokerCashLines(controller.report, brokerAccount),
+    );
     final value = InvestmentReport.totalsFor(
       holdings,
       basis: controller.valuationBasis,
@@ -310,9 +342,26 @@ class _BrokerSection extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.md),
       child: SectionCard(
-        title: Text(
-          brokerOpen?.name ?? (broker.isEmpty ? '未分组投资' : broker),
-          style: theme.textTheme.titleMedium,
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                brokerOpen?.name ??
+                    (brokerAccount.isEmpty ? '未分组投资' : brokerAccount),
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            if (closed)
+              Padding(
+                padding: const EdgeInsets.only(left: AppSpacing.xs),
+                child: Text(
+                  '已关闭',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.muted,
+                  ),
+                ),
+              ),
+          ],
         ),
         trailing: AmountText.multi(
           total,
@@ -325,11 +374,23 @@ class _BrokerSection extends StatelessWidget {
               '现金 ${formatAmountsMap(cash)} · ${holdings.length} 只持仓',
               style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
             ),
+            if (closed)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  '平台已关闭，历史持仓只读；请在账户页重新开启后再交易。',
+                  key: Key('investment_closed_$brokerAccount'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.muted,
+                  ),
+                ),
+              ),
             for (final holding in holdings) ...[
               const Divider(height: AppSpacing.lg),
               _HoldingRow(
                 controller: controller,
                 holding: holding,
+                closed: closed,
                 onBuy: () => onBuy(holding),
                 onSell: () => onSell(holding),
                 onInitialize: () => onInitialize(holding),
@@ -348,6 +409,7 @@ class _BrokerSection extends StatelessWidget {
 class _HoldingRow extends StatelessWidget {
   final LedgerController controller;
   final Holding holding;
+  final bool closed;
   final VoidCallback onBuy;
   final VoidCallback onSell;
   final VoidCallback onInitialize;
@@ -358,6 +420,7 @@ class _HoldingRow extends StatelessWidget {
   const _HoldingRow({
     required this.controller,
     required this.holding,
+    required this.closed,
     required this.onBuy,
     required this.onSell,
     required this.onInitialize,
@@ -458,14 +521,19 @@ class _HoldingRow extends StatelessWidget {
                   onOpenDetail();
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'buy', child: Text('买入')),
-              PopupMenuItem(value: 'sell', child: Text('卖出')),
-              PopupMenuItem(value: 'initialize', child: Text('补记期初批次')),
-              PopupMenuItem(value: 'cashDividend', child: Text('现金分红')),
-              PopupMenuItem(value: 'reinvestDividend', child: Text('红利再投')),
-              PopupMenuItem(value: 'detail', child: Text('详情')),
-            ],
+            itemBuilder: (_) => closed
+                ? const [PopupMenuItem(value: 'detail', child: Text('详情'))]
+                : const [
+                    PopupMenuItem(value: 'buy', child: Text('买入')),
+                    PopupMenuItem(value: 'sell', child: Text('卖出')),
+                    PopupMenuItem(value: 'initialize', child: Text('补记期初批次')),
+                    PopupMenuItem(value: 'cashDividend', child: Text('现金分红')),
+                    PopupMenuItem(
+                      value: 'reinvestDividend',
+                      child: Text('红利再投'),
+                    ),
+                    PopupMenuItem(value: 'detail', child: Text('详情')),
+                  ],
           ),
         ],
       ),

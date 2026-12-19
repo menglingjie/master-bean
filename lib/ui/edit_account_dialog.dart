@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../investment_accounts.dart';
 import 'theme.dart';
 import 'widgets/account_name_editor.dart';
 
@@ -30,6 +31,7 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
     text: widget.entry.currencies.join(','),
   );
   late final _name = TextEditingController(text: widget.entry.name ?? '');
+  String? _error;
 
   @override
   void dispose() {
@@ -42,8 +44,31 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
+    final account = _account.text.trim();
+    final wasInvestmentPath = isInvestmentAccountPath(widget.entry.account);
+    if (widget.entry.isBroker && !isInvestmentAccountPath(account)) {
+      setState(() {
+        _error = '投资平台必须位于 $investmentRootAccount 下，请保留现有路径层级。';
+      });
+      return;
+    }
+    if (wasInvestmentPath && !isInvestmentAccountPath(account)) {
+      setState(() {
+        _error = '投资账户必须保留在 $investmentRootAccount 下。';
+      });
+      return;
+    }
+    if (!widget.entry.isBroker &&
+        !wasInvestmentPath &&
+        isInvestmentAccountPath(account)) {
+      setState(() {
+        _error = '不能把普通账户改成投资账户路径；请使用“添加投资账户”入口创建。';
+      });
+      return;
+    }
+    setState(() => _error = null);
     Navigator.pop(context, (
-      _account.text.trim(),
+      account,
       _date.text.trim(),
       _currencies.text.trim(),
       _name.text.trim(),
@@ -127,6 +152,16 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
                     ),
                   ],
                 ),
+                if (_error != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    _error!,
+                    key: const Key('edit_account_error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.xl),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,

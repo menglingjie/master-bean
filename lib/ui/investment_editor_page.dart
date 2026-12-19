@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../investment_accounts.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/account_picker_field.dart';
@@ -133,15 +134,15 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     _date.text = LedgerController.today();
     final initial = widget.initialHolding;
     if (initial != null) {
-      _brokerAccount = initial.broker.isEmpty
+      _brokerAccount = initial.brokerAccount.isEmpty
           ? null
-          : 'Assets:Investments:${initial.broker}';
+          : initial.brokerAccount;
       _securityAccount = initial.account;
       _holdingCostCurrency = initial.costCurrency;
       _price.text = initial.price?.amount.number.toPlainString() ?? '';
     } else if (_isSell && _report.holdings.isNotEmpty) {
       final holding = _report.holdings.first;
-      _brokerAccount = 'Assets:Investments:${holding.broker}';
+      _brokerAccount = holding.brokerAccount;
       _securityAccount = holding.account;
       _holdingCostCurrency = holding.costCurrency;
       _price.text = holding.price?.amount.number.toPlainString() ?? '';
@@ -155,14 +156,18 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     _brokerAccount ??= _canCreateTarget ? _newOption : null;
     if (_isSell) {
       final positive = _report.holdings
-          .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+          .where(
+            (h) =>
+                h.units.compareTo(Decimal.fromInt(0)) > 0 &&
+                !widget.controller.isBrokerClosedByAccount(h.brokerAccount),
+          )
           .toList();
       if (!positive.any((h) => h.account == _securityAccount)) {
         final holding = positive.firstOrNull;
         _securityAccount = holding?.account;
         _holdingCostCurrency = holding?.costCurrency;
         if (holding != null) {
-          _brokerAccount = 'Assets:Investments:${holding.broker}';
+          _brokerAccount = holding.brokerAccount;
           _price.text = holding.price?.amount.number.toPlainString() ?? '';
         }
       }
@@ -286,22 +291,13 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         _selectedCommodity;
   }
 
-  String _commodityCode() {
-    final code = _securityCode.text.trim().toUpperCase();
-    if (code.isEmpty) return '';
-    final prefix = switch (_market) {
-      'HK' => 'HK',
-      'US' => 'US',
-      'FUND' => 'FUND',
-      _ => (code.startsWith('5') || code.startsWith('6')) ? 'SH' : 'SZ',
-    };
-    return '$prefix-$code';
-  }
+  String _commodityCode() =>
+      securityCommodityCode(market: _market, code: _securityCode.text);
 
   String? get _effectiveBrokerAccount {
     if (_brokerAccount != _newOption) return _brokerAccount;
-    final code = _brokerCode.text.trim().toUpperCase();
-    return code.isEmpty ? null : 'Assets:Investments:$code';
+    final code = normalizedBrokerCode(_brokerCode.text);
+    return code.isEmpty ? null : brokerAccountForCode(code);
   }
 
   String? get _effectiveSecurityAccount {
@@ -337,9 +333,12 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   /// 场外基金通常从银行卡、余额宝等外部资金账户扣款。
   bool _isPlatformCash(String account) {
     final broker = _effectiveBrokerAccount;
-    if (broker != null && account == '$broker:Cash') return true;
-    return widget.controller.brokerAccounts.any(
-      (b) => account == '${b.account}:Cash',
+    if (broker != null &&
+        (account == broker || account.startsWith('$broker:'))) {
+      return true;
+    }
+    return widget.controller.allBrokerAccounts.any(
+      (b) => account == b.account || account.startsWith('${b.account}:'),
     );
   }
 
@@ -351,6 +350,14 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         if (account.account == '${_effectiveBrokerAccount!}:Cash') {
           platformCash = account.account;
           break;
+        }
+      }
+      if (platformCash == null) {
+        for (final account in accounts) {
+          if (_isPlatformCash(account.account)) {
+            platformCash = account.account;
+            break;
+          }
         }
       }
     }
@@ -953,7 +960,11 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
 
   Widget _sellTargetForm() {
     final holdings = _report.holdings
-        .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+        .where(
+          (h) =>
+              h.units.compareTo(Decimal.fromInt(0)) > 0 &&
+              !widget.controller.isBrokerClosedByAccount(h.brokerAccount),
+        )
         .toList();
     if (holdings.isEmpty) {
       return const Text('当前没有可卖出的持仓');
@@ -982,8 +993,8 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             setState(() {
               _selectHoldingValue(value);
               final holding = _selectedHolding;
-              if (holding != null && holding.broker.isNotEmpty) {
-                _brokerAccount = 'Assets:Investments:${holding.broker}';
+              if (holding != null && holding.brokerAccount.isNotEmpty) {
+                _brokerAccount = holding.brokerAccount;
               }
               _price.text =
                   (holding?.price ?? _report.prices.latest(_selectedCommodity))

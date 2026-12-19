@@ -46,7 +46,6 @@ const accountCategoryPresets = <String, List<AccountCategory>>{
   'Assets': [
     AccountCategory('Cash', '现金'),
     AccountCategory('Bank', '银行账户'),
-    AccountCategory('Investments', '投资资产'),
     AccountCategory('Receivables', '应收款'),
   ],
   'Liabilities': [

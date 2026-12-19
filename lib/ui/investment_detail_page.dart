@@ -10,6 +10,7 @@ import 'widgets/section_card.dart';
 class InvestmentDetailPage extends StatelessWidget {
   final LedgerController controller;
   final Holding initialHolding;
+  final bool closed;
   final VoidCallback onBuy;
   final VoidCallback onSell;
   final VoidCallback onCashDividend;
@@ -21,6 +22,7 @@ class InvestmentDetailPage extends StatelessWidget {
     super.key,
     required this.controller,
     required this.initialHolding,
+    required this.closed,
     required this.onBuy,
     required this.onSell,
     required this.onCashDividend,
@@ -72,6 +74,18 @@ class InvestmentDetailPage extends StatelessWidget {
           body: ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
+              if (closed) ...[
+                SectionCard(
+                  child: Text(
+                    '所属投资平台已关闭，当前为只读；请在账户页重新开启后再交易。',
+                    key: const Key('detail_broker_closed'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.muted,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
               SectionCard(
                 title: Text(
                   holding.commodity,
@@ -139,7 +153,7 @@ class InvestmentDetailPage extends StatelessWidget {
                   Expanded(
                     child: FilledButton.icon(
                       key: const Key('detail_buy'),
-                      onPressed: onBuy,
+                      onPressed: closed ? null : onBuy,
                       icon: const Icon(Icons.add),
                       label: const Text('买入'),
                     ),
@@ -148,7 +162,7 @@ class InvestmentDetailPage extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton.icon(
                       key: const Key('detail_sell'),
-                      onPressed: onSell,
+                      onPressed: closed ? null : onSell,
                       icon: const Icon(Icons.remove),
                       label: const Text('卖出'),
                     ),
@@ -161,7 +175,7 @@ class InvestmentDetailPage extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton.icon(
                       key: const Key('detail_cash_dividend'),
-                      onPressed: onCashDividend,
+                      onPressed: closed ? null : onCashDividend,
                       icon: const Icon(Icons.payments_outlined),
                       label: const Text('现金分红'),
                     ),
@@ -170,7 +184,7 @@ class InvestmentDetailPage extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton.icon(
                       key: const Key('detail_reinvest_dividend'),
-                      onPressed: onReinvestDividend,
+                      onPressed: closed ? null : onReinvestDividend,
                       icon: const Icon(Icons.autorenew),
                       label: const Text('红利再投'),
                     ),

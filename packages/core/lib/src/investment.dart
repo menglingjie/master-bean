@@ -78,6 +78,12 @@ final class Lot {
 /// 一个证券账户的当前持仓。
 final class Holding {
   final String account;
+
+  /// 平台账户完整路径；不依赖 `Assets:Investments` 路径约定。
+  final String brokerAccount;
+
+  /// 平台代码（用于展示/旧版按代码汇总）；同代码但不同父路径时以
+  /// [brokerAccount] 为准。
   final String broker;
   final String commodity;
   final Decimal units;
@@ -87,6 +93,7 @@ final class Holding {
 
   const Holding({
     required this.account,
+    required this.brokerAccount,
     required this.broker,
     required this.commodity,
     required this.units,
@@ -146,6 +153,28 @@ final class InvestmentReport {
   factory InvestmentReport.build(LedgerDocument doc, {String? onOrBefore}) {
     final inventory = _Inventory.build(doc, onOrBefore: onOrBefore);
     final prices = PriceBook.fromDocument(doc);
+    final brokerAccounts = doc.openDirectives.where((a) => a.isBroker).toList();
+    String brokerAccountOf(String account) {
+      String? matched;
+      for (final broker in brokerAccounts) {
+        if (account == broker.account ||
+            account.startsWith('${broker.account}:')) {
+          if (matched == null || broker.account.length > matched.length) {
+            matched = broker.account;
+          }
+        }
+      }
+      if (matched != null) return matched;
+      // 旧账本可能没有 open 的 broker 分组，仍按标准路径回退识别平台。
+      final parts = account.split(':');
+      if (parts.length >= 4 &&
+          parts[0] == 'Assets' &&
+          parts[1] == 'Investments') {
+        return '${parts[0]}:${parts[1]}:${parts[2]}';
+      }
+      return '';
+    }
+
     final holdings = <Holding>[];
     for (final entry in inventory.lots.entries) {
       final key = _LotKey.parse(entry.key);
@@ -163,10 +192,12 @@ final class InvestmentReport {
           cost += lot.costBasis;
         }
         if (units.isZero) continue;
+        final brokerAccount = brokerAccountOf(key.account);
         holdings.add(
           Holding(
             account: key.account,
-            broker: _brokerOf(key.account),
+            brokerAccount: brokerAccount,
+            broker: _brokerCodeOf(brokerAccount),
             commodity: key.commodity,
             units: units,
             costBasis: cost,
@@ -201,6 +232,10 @@ final class InvestmentReport {
 
   List<Holding> holdingsUnderBroker(String broker) =>
       holdings.where((h) => h.broker == broker).toList();
+
+  /// 按平台账户完整路径汇总持仓；路径不同的同名平台不会混在一起。
+  List<Holding> holdingsUnderBrokerAccount(String brokerAccount) =>
+      holdings.where((h) => h.brokerAccount == brokerAccount).toList();
 
   List<Holding> holdingsForCommodity(String commodity) =>
       holdings.where((h) => h.commodity == commodity).toList();
@@ -268,12 +303,11 @@ final class _LotKey {
   }
 }
 
-String _brokerOf(String account) {
-  final parts = account.split(':');
-  if (parts.length >= 4 && parts[0] == 'Assets' && parts[1] == 'Investments') {
-    return parts[2];
-  }
-  return '';
+/// 从平台账户路径提取展示用平台代码：取最后一段，不要求固定路径层级。
+String _brokerCodeOf(String brokerAccount) {
+  if (brokerAccount.isEmpty) return '';
+  final parts = brokerAccount.split(':');
+  return parts.isEmpty ? brokerAccount : parts.last;
 }
 
 /// 一笔交易对某个批次造成的数量变化。红冲时按相反顺序应用逆变化，

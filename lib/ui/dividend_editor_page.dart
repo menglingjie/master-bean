@@ -62,7 +62,11 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
   bool get _isCash => _action == DividendEditorAction.cash;
   InvestmentReport get _report => widget.controller.investmentReport;
   List<Holding> get _holdings => _report.holdings
-      .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+      .where(
+        (h) =>
+            h.units.compareTo(Decimal.fromInt(0)) > 0 &&
+            !widget.controller.isBrokerClosedByAccount(h.brokerAccount),
+      )
       .toList();
 
   Holding? get _selectedHolding {
@@ -144,8 +148,8 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
   String? _defaultCashAccount() {
     final holding = _selectedHolding;
     final accounts = widget.controller.investmentCashAccounts;
-    if (holding != null && holding.broker.isNotEmpty) {
-      final brokerCash = 'Assets:Investments:${holding.broker}:Cash';
+    if (holding != null && holding.brokerAccount.isNotEmpty) {
+      final brokerCash = '${holding.brokerAccount}:Cash';
       for (final account in accounts) {
         if (account.account == brokerCash) return brokerCash;
       }

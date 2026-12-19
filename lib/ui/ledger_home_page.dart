@@ -13,6 +13,7 @@ import 'balance_adjustment_dialog.dart';
 import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
 import 'dividend_editor_page.dart';
+import 'investment_account_dialogs.dart';
 import 'investment_detail_page.dart';
 import 'investment_editor_page.dart';
 import 'investments_page.dart';
@@ -54,6 +55,9 @@ class LedgerHomePage extends StatefulWidget {
 
 class _LedgerHomePageState extends State<LedgerHomePage> {
   int _tab = 0;
+
+  /// 从账户页点击某个投资平台后，投资页只展示该平台，避免跳转后失去上下文。
+  String? _investmentFocusBroker;
 
   /// Android SAF 文档读写通道；其他平台仍走 file_picker / dart:io。
   final _androidFiles = const AndroidLedgerFileChannel();
@@ -216,9 +220,18 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     InvestmentEditorAction action, {
     Holding? holding,
   }) async {
+    if (holding != null &&
+        controller.isBrokerClosedByAccount(holding.brokerAccount)) {
+      _showError('投资平台已关闭', '请先在账户页重新开启平台后再操作');
+      return;
+    }
     if (action == InvestmentEditorAction.sell &&
         controller.investmentReport.holdings
-            .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+            .where(
+              (h) =>
+                  h.units.compareTo(Decimal.fromInt(0)) > 0 &&
+                  !controller.isBrokerClosedByAccount(h.brokerAccount),
+            )
             .isEmpty) {
       _showError('无法卖出', '当前没有可卖出的持仓');
       return;
@@ -267,8 +280,17 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     DividendEditorAction action, {
     Holding? holding,
   }) async {
+    if (holding != null &&
+        controller.isBrokerClosedByAccount(holding.brokerAccount)) {
+      _showError('投资平台已关闭', '请先在账户页重新开启平台后再操作');
+      return;
+    }
     if (controller.investmentReport.holdings
-        .where((h) => h.units.compareTo(Decimal.fromInt(0)) > 0)
+        .where(
+          (h) =>
+              h.units.compareTo(Decimal.fromInt(0)) > 0 &&
+              !controller.isBrokerClosedByAccount(h.brokerAccount),
+        )
         .isEmpty) {
       _showError('无法记录分红', '当前没有可记录分红的持仓');
       return;
@@ -340,6 +362,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         builder: (_) => InvestmentDetailPage(
           controller: controller,
           initialHolding: holding,
+          closed: controller.isBrokerClosedByAccount(holding.brokerAccount),
           onBuy: () => _openInvestmentEditor(
             InvestmentEditorAction.buy,
             holding: holding,
@@ -411,6 +434,107 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
+  Future<void> _addInvestmentAccount() async {
+    final action = await showInvestmentAccountActionSheet(
+      context,
+      hasBrokers: controller.brokerAccounts.isNotEmpty,
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case InvestmentAccountAction.platform:
+        await _addInvestmentPlatform();
+      case InvestmentAccountAction.cash:
+        await _addBrokerCash();
+      case InvestmentAccountAction.security:
+        await _addInvestmentSecurity();
+    }
+  }
+
+  Future<void> _addInvestmentPlatform() async {
+    final draft = await showAddInvestmentPlatformDialog(context);
+    if (draft == null || !mounted) return;
+    try {
+      controller.addBroker(
+        date: draft.date,
+        code: draft.code,
+        name: draft.name,
+        cashCurrency: draft.cashCurrency,
+      );
+    } on Object catch (e) {
+      _showError('新增投资平台失败', e);
+    }
+  }
+
+  Future<void> _addBrokerCash({OpenEntry? broker}) async {
+    final draft = await showAddBrokerCashDialog(
+      context,
+      brokers: controller.brokerAccounts,
+      initialBroker: broker,
+    );
+    if (draft == null || !mounted) return;
+    try {
+      controller.addBrokerCash(
+        date: draft.date,
+        brokerAccount: draft.brokerAccount,
+        currency: draft.currency,
+        name: draft.name,
+      );
+    } on Object catch (e) {
+      _showError('新增现金账户失败', e);
+    }
+  }
+
+  Future<void> _addInvestmentSecurity({OpenEntry? broker}) async {
+    final draft = await showAddInvestmentSecurityDialog(
+      context,
+      brokers: controller.brokerAccounts,
+      initialBroker: broker,
+    );
+    if (draft == null || !mounted) return;
+    try {
+      controller.addSecurity(
+        date: draft.date,
+        brokerAccount: draft.brokerAccount,
+        commodity: draft.commodity,
+        name: draft.name,
+        code: draft.code,
+        market: draft.market,
+        type: draft.type,
+        quoteCurrency: draft.quoteCurrency,
+      );
+    } on Object catch (e) {
+      _showError('新增证券账户失败', e);
+    }
+  }
+
+  Future<void> _manageBroker(OpenEntry broker) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => InvestmentPlatformAccountsDialog(
+        controller: controller,
+        broker: broker,
+        onAddCash: () => _addBrokerCash(broker: broker),
+        onAddSecurity: () => _addInvestmentSecurity(broker: broker),
+        onEdit: _editAccount,
+      ),
+    );
+  }
+
+  void _openBrokerInvestments(OpenEntry broker) {
+    setState(() {
+      _tab = 2;
+      _investmentFocusBroker = broker.account;
+    });
+  }
+
+  void _selectTab(int index) {
+    setState(() {
+      _tab = index;
+      // 手动切换导航时回到投资总览；从账户页平台行进入时才保留聚焦。
+      if (index == 2) _investmentFocusBroker = null;
+    });
+  }
+
   Future<void> _editAccount(OpenEntry entry) async {
     final result = await showDialog<(String, String, String, String)>(
       context: context,
@@ -443,8 +567,12 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       builder: (context) => AlertDialog(
         title: const Text('关闭账户'),
         content: Text(
-          '确定关闭「${entry.name ?? entry.account}」吗？'
-          '关闭后不会再出现在记账账户列表中（历史交易保留）。',
+          entry.isBroker
+              ? '确定关闭「${entry.name ?? entry.account}」吗？'
+                    '平台及其现金、证券子账户会一并关闭；关闭后不能继续买卖或记账，'
+                    '历史持仓和报表仍保留，可随时重新开启。'
+              : '确定关闭「${entry.name ?? entry.account}」吗？'
+                    '关闭后不会再出现在记账账户列表中（历史交易保留）。',
         ),
         actions: [
           TextButton(
@@ -473,8 +601,11 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       builder: (context) => AlertDialog(
         title: const Text('重新开启账户'),
         content: Text(
-          '确定重新开启「${entry.name ?? entry.account}」吗？'
-          '重新开启后可继续记账，历史交易保留。',
+          entry.isBroker
+              ? '确定重新开启「${entry.name ?? entry.account}」吗？'
+                    '平台及其现金、证券子账户会一并重新开启，之后可继续买卖和记账。'
+              : '确定重新开启「${entry.name ?? entry.account}」吗？'
+                    '重新开启后可继续记账，历史交易保留。',
         ),
         actions: [
           TextButton(
@@ -744,8 +875,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                       children: [
                         NavigationRail(
                           selectedIndex: _tab,
-                          onDestinationSelected: (i) =>
-                              setState(() => _tab = i),
+                          onDestinationSelected: _selectTab,
                           labelType: NavigationRailLabelType.all,
                           destinations: const [
                             NavigationRailDestination(
@@ -784,7 +914,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               bottomNavigationBar: compact
                   ? NavigationBar(
                       selectedIndex: _tab,
-                      onDestinationSelected: (i) => setState(() => _tab = i),
+                      onDestinationSelected: _selectTab,
                       destinations: const [
                         NavigationDestination(
                           icon: Icon(Icons.receipt_long_outlined),
@@ -817,6 +947,14 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                 1 => Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    FloatingActionButton.small(
+                      key: const Key('add_investment_account'),
+                      heroTag: 'add_investment_account',
+                      tooltip: '添加投资账户',
+                      onPressed: _addInvestmentAccount,
+                      child: const Icon(Icons.candlestick_chart_outlined),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
                     FloatingActionButton.extended(
                       key: const Key('add_account'),
                       heroTag: 'add_account',
@@ -922,10 +1060,13 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         onAdjustBalance: _adjustBalance,
         onClose: _closeAccount,
         onReopen: _reopenAccount,
-        onOpenInvestments: (broker) => setState(() => _tab = 2),
+        onOpenInvestments: _openBrokerInvestments,
+        onManageBroker: _manageBroker,
       ),
       2 => InvestmentsPage(
         controller: controller,
+        focusedBroker: _investmentFocusBroker,
+        onClearFocus: () => setState(() => _investmentFocusBroker = null),
         onBuy: (holding) =>
             _openInvestmentEditor(InvestmentEditorAction.buy, holding: holding),
         onSell: (holding) => _openInvestmentEditor(

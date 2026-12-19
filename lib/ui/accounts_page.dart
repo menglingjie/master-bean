@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../account_templates.dart';
+import '../investment_accounts.dart';
 import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
@@ -20,7 +21,8 @@ class AccountsPage extends StatefulWidget {
   final void Function(OpenEntry) onAdjustBalance;
   final void Function(OpenEntry) onClose;
   final void Function(OpenEntry) onReopen;
-  final void Function(String broker) onOpenInvestments;
+  final void Function(OpenEntry broker) onOpenInvestments;
+  final void Function(OpenEntry broker) onManageBroker;
 
   const AccountsPage({
     super.key,
@@ -31,6 +33,7 @@ class AccountsPage extends StatefulWidget {
     required this.onClose,
     required this.onReopen,
     required this.onOpenInvestments,
+    required this.onManageBroker,
   });
 
   @override
@@ -58,24 +61,14 @@ class _AccountsPageState extends State<AccountsPage> {
     final closedList = accounts
         .where((a) => closed.contains(a.account))
         .toList();
-    final brokers = open.where((a) => a.isBroker).toList();
-    final securities = securityCommodities(controller.doc);
-
-    bool isInvestmentAccount(OpenEntry account) {
-      return account.currencies.any(securities.contains) ||
-          brokers.any(
-            (broker) =>
-                account.account == broker.account ||
-                account.account.startsWith('${broker.account}:'),
-          );
-    }
 
     // 投资证券与平台现金由平台汇总行展示；平台主账户仍作为账户树叶子出现。
+    // 关闭平台后其子账户仍按投资账户隐藏，避免现金子账户漏回普通列表。
     final visibleOpen = open
-        .where((a) => !isInvestmentAccount(a) || a.isBroker)
+        .where((a) => a.isBroker || !controller.isInvestmentAccount(a))
         .toList();
     final normalClosed = closedList
-        .where((a) => !isInvestmentAccount(a))
+        .where((a) => a.isBroker || !controller.isInvestmentAccount(a))
         .toList();
 
     if (accounts.isEmpty) {
@@ -128,13 +121,17 @@ class _AccountsPageState extends State<AccountsPage> {
             entries: entries,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
             itemBuilder: (context, a, depth) {
-              if (a.isBroker && !closed.contains(a.account)) {
+              if (a.isBroker) {
+                final isClosed = closed.contains(a.account);
                 return _BrokerRow(
                   controller: controller,
                   entry: a,
-                  onOpen: () =>
-                      widget.onOpenInvestments(a.account.split(':')[2]),
+                  closed: isClosed,
+                  onOpen: isClosed ? null : () => widget.onOpenInvestments(a),
+                  onManage: () => widget.onManageBroker(a),
                   onEdit: () => widget.onEdit(a),
+                  onClose: isClosed ? null : () => widget.onClose(a),
+                  onReopen: isClosed ? () => widget.onReopen(a) : null,
                 );
               }
               final negated = const {
@@ -293,28 +290,37 @@ class _AccountRow extends StatelessWidget {
   }
 }
 
-/// 投资平台汇总行：现金、持仓数、成本/市值；点击进入投资 tab。
+/// 投资平台汇总行：现金、持仓数、成本/市值；打开状态点击进入投资 tab。
 class _BrokerRow extends StatelessWidget {
   final LedgerController controller;
   final OpenEntry entry;
-  final VoidCallback onOpen;
+  final bool closed;
+  final VoidCallback? onOpen;
+  final VoidCallback onManage;
   final VoidCallback onEdit;
+  final VoidCallback? onClose;
+  final VoidCallback? onReopen;
 
   const _BrokerRow({
     required this.controller,
     required this.entry,
+    required this.closed,
     required this.onOpen,
+    required this.onManage,
     required this.onEdit,
+    required this.onClose,
+    required this.onReopen,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
-    final broker = entry.account.split(':')[2];
     final investment = controller.investmentReport;
-    final holdings = investment.holdingsUnderBroker(broker);
-    final cash = sumReportLines(brokerCashLines(controller.report, broker));
+    final holdings = investment.holdingsUnderBrokerAccount(entry.account);
+    final cash = sumReportLines(
+      brokerCashLines(controller.report, entry.account),
+    );
     final value = InvestmentReport.totalsFor(
       holdings,
       basis: controller.valuationBasis,
@@ -342,9 +348,27 @@ class _BrokerRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      accountDisplay(entry),
-                      style: theme.textTheme.titleSmall,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            accountDisplay(entry),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall,
+                          ),
+                        ),
+                        if (closed)
+                          Padding(
+                            padding: const EdgeInsets.only(left: AppSpacing.xs),
+                            child: Text(
+                              '已关闭',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.muted,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     Text(
                       '现金 ${formatAmountsMap(cash)} · ${holdings.length} 只持仓\n'
@@ -359,12 +383,32 @@ class _BrokerRow extends StatelessWidget {
                 ),
               ),
               IconButton(
+                key: Key('manage_broker_${entry.account}'),
+                icon: const Icon(Icons.account_tree_outlined, size: 18),
+                tooltip: '管理子账户',
+                onPressed: onManage,
+              ),
+              IconButton(
                 key: Key('edit_account_${entry.account}'),
                 icon: const Icon(Icons.edit_outlined, size: 18),
                 tooltip: '编辑投资平台',
                 onPressed: onEdit,
               ),
-              const Icon(Icons.chevron_right),
+              if (closed)
+                IconButton(
+                  key: Key('reopen_account_${entry.account}'),
+                  icon: const Icon(Icons.lock_open_outlined, size: 18),
+                  tooltip: '重新开启投资平台',
+                  onPressed: onReopen,
+                )
+              else
+                IconButton(
+                  key: Key('close_account_${entry.account}'),
+                  icon: const Icon(Icons.lock_outline, size: 18),
+                  tooltip: '关闭投资平台',
+                  onPressed: onClose,
+                ),
+              if (!closed) const Icon(Icons.chevron_right),
             ],
           ),
         ),
@@ -391,6 +435,7 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
   final _currency = TextEditingController(text: 'CNY');
   final _date = TextEditingController();
   final _name = TextEditingController();
+  String? _error;
 
   @override
   void initState() {
@@ -409,10 +454,18 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
+    final account = _account.text.trim();
+    if (isInvestmentAccountPath(account)) {
+      setState(() {
+        _error = '投资账户请使用“添加投资账户”入口，避免创建缺少平台标记的账户。';
+      });
+      return;
+    }
+    setState(() => _error = null);
     final name = _name.text.trim();
     Navigator.pop(context, (
       _date.text.trim(),
-      _account.text.trim(),
+      account,
       _currency.text.trim(),
       name.isEmpty ? null : name,
     ));
@@ -478,6 +531,16 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
                     ),
                   ],
                 ),
+                if (_error != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    _error!,
+                    key: const Key('account_add_error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.xl),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,

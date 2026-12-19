@@ -871,4 +871,32 @@ void main() {
       );
     });
   });
+
+  test('broker 账户不必位于 Assets:Investments 下也能归入平台', () {
+    final doc = LedgerDocument.parse(
+      '2026-01-01 open Assets:Broker:HTZQ\n'
+      '  name: "华泰证券"\n'
+      '  type: "broker"\n'
+      '2026-01-01 open Assets:Broker:HTZQ:Cash CNY\n'
+      '2026-01-01 commodity SH-600519\n'
+      '  name: "贵州茅台"\n'
+      '  code: "600519"\n'
+      '  market: "A"\n'
+      '  type: "stock"\n'
+      '  quote: "CNY"\n'
+      '2026-01-01 open Assets:Broker:HTZQ:SH-600519 SH-600519\n'
+      '2026-01-05 * "买入"\n'
+      '  Assets:Broker:HTZQ:Cash  -150000 CNY\n'
+      '  Assets:Broker:HTZQ:SH-600519  100 SH-600519 {1500 CNY, 2026-01-05}\n',
+    );
+    final report = InvestmentReport.build(doc);
+    final holding = report.holdings.single;
+    expect(holding.brokerAccount, 'Assets:Broker:HTZQ');
+    expect(holding.broker, 'HTZQ');
+    expect(
+      report.holdingsUnderBrokerAccount('Assets:Broker:HTZQ'),
+      hasLength(1),
+    );
+    expect(report.holdingsUnderBroker('HTZQ'), hasLength(1));
+  });
 }

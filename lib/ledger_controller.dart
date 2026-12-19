@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import 'account_templates.dart';
+import 'investment_accounts.dart';
 
 /// 账本状态：文档 + 文件路径 + 未保存标记。所有账本逻辑委托 core。
 class LedgerController extends ChangeNotifier {
@@ -139,8 +140,44 @@ class LedgerController extends ChangeNotifier {
     ];
   }
 
+  /// 可继续买卖/记账的投资平台；已关闭平台不参与新交易。
   List<OpenEntry> get brokerAccounts =>
       activeAccounts.where((a) => a.isBroker).toList();
+
+  /// 账本中的全部投资平台，包括已关闭平台，用于账户列表和报表展示。
+  List<OpenEntry> get allBrokerAccounts =>
+      accounts.where((a) => a.isBroker).toList();
+
+  OpenEntry? accountByPath(String account) {
+    for (final open in accounts) {
+      if (open.account == account) return open;
+    }
+    return null;
+  }
+
+  /// 按完整平台账户路径判断关闭状态；持有持仓时使用，避免同名代码混用。
+  bool isBrokerClosedByAccount(String brokerAccount) =>
+      closedAccounts.contains(brokerAccount);
+
+  /// 平台下的全部子账户（现金、证券），不受关闭状态影响。
+  List<OpenEntry> brokerDescendants(OpenEntry broker) => [
+    for (final account in accounts)
+      if (account.account.startsWith('${broker.account}:')) account,
+  ];
+
+  /// 是否为投资账户（平台本身、平台现金或证券账户）。
+  ///
+  /// 平台身份来自 `type: "broker"`，关闭平台后其子账户仍按投资账户处理，
+  /// 避免平台关闭时现金子账户漏回普通账户列表。
+  bool isInvestmentAccount(OpenEntry account) {
+    final securities = securityCommodities(doc);
+    if (account.currencies.any(securities.contains)) return true;
+    return allBrokerAccounts.any(
+      (broker) =>
+          account.account == broker.account ||
+          account.account.startsWith('${broker.account}:'),
+    );
+  }
 
   List<CommodityEntry> get securities =>
       doc.commodities.where((c) => c.isSecurity).toList();
@@ -184,18 +221,22 @@ class LedgerController extends ChangeNotifier {
   }
 
   /// 新建投资平台（券商/基金销售平台）及其现金账户；代码用于账户路径，名称用于展示。
-  void addBroker({
+  /// 返回平台账户路径。
+  String addBroker({
     required String date,
     required String code,
     required String name,
     String cashCurrency = 'CNY',
   }) {
-    final normalized = code.trim().toUpperCase();
+    final normalized = normalizedBrokerCode(code);
     if (!RegExp(r'^[A-Z][A-Z0-9-]*$').hasMatch(normalized)) {
       throw ArgumentError('平台代码需以字母开头，只能包含字母、数字和短横线');
     }
     if (name.trim().isEmpty) throw ArgumentError('平台名称不能为空');
-    final account = 'Assets:Investments:$normalized';
+    if (!Amount.isValidCurrency(cashCurrency)) {
+      throw ArgumentError('非法现金货币: $cashCurrency');
+    }
+    final account = brokerAccountForCode(normalized);
     doc.appendOpen(
       date: date,
       account: account,
@@ -212,6 +253,66 @@ class LedgerController extends ChangeNotifier {
     logger.info('investment.broker_add', {'account': account, 'name': name});
     dirty = true;
     _notifyChanged();
+    return account;
+  }
+
+  /// 在已有投资平台下新建现金账户；账户路径按币种自动去重。
+  ///
+  /// 平台默认已有 `:Cash`，追加美元等币种时生成 `:Cash-USD`；同一币种再次
+  /// 新增时继续追加序号。返回新账户路径。
+  String addBrokerCash({
+    required String date,
+    required String brokerAccount,
+    required String currency,
+    String? name,
+  }) {
+    final broker = doc.openDirectives
+        .where((account) => account.account == brokerAccount)
+        .firstOrNull;
+    if (broker == null || !broker.isBroker) {
+      throw StateError('投资平台账户不存在: $brokerAccount');
+    }
+    if (closedAccounts.contains(brokerAccount)) {
+      throw StateError('投资平台已关闭，请先重新开启: $brokerAccount');
+    }
+    final normalizedCurrency = currency.trim().toUpperCase();
+    if (!Amount.isValidCurrency(normalizedCurrency)) {
+      throw ArgumentError('非法现金货币: $currency');
+    }
+
+    final base = '$brokerAccount:Cash';
+    final existing = doc.openDirectives.map((a) => a.account).toSet();
+    var account = base;
+    if (existing.contains(base)) {
+      account = '$brokerAccount:Cash-$normalizedCurrency';
+      var index = 2;
+      while (existing.contains(account)) {
+        account = '$brokerAccount:Cash-$normalizedCurrency-$index';
+        index++;
+      }
+    }
+    final alias = name?.trim();
+    final platformName = broker.name ?? brokerCodeOfAccount(brokerAccount);
+    final effectiveName = alias == null || alias.isEmpty
+        ? account == base
+              ? '$platformName现金'
+              : '$platformName$normalizedCurrency现金'
+        : alias;
+    doc.appendOpen(
+      date: date,
+      account: account,
+      currencies: [normalizedCurrency],
+      name: effectiveName,
+    );
+    ensureInvestmentAccounts(date: date);
+    logger.info('investment.broker_cash_add', {
+      'account': account,
+      'currency': normalizedCurrency,
+      'name': effectiveName,
+    });
+    dirty = true;
+    _notifyChanged();
+    return account;
   }
 
   /// 确保默认投资费用、收益、分红与利息账户存在。
@@ -330,7 +431,8 @@ class LedgerController extends ChangeNotifier {
   }
 
   /// 新建证券主数据与指定投资平台下的证券账户；commodity 已存在时复用。
-  void addSecurity({
+  /// 返回证券账户路径。
+  String addSecurity({
     required String date,
     required String brokerAccount,
     required String commodity,
@@ -352,8 +454,14 @@ class LedgerController extends ChangeNotifier {
     if (!const {'stock', 'fund', 'etf'}.contains(type)) {
       throw ArgumentError('非法证券类型: $type');
     }
-    if (!doc.openDirectives.any((a) => a.account == brokerAccount)) {
+    final broker = doc.openDirectives
+        .where((a) => a.account == brokerAccount)
+        .firstOrNull;
+    if (broker == null || !broker.isBroker) {
       throw StateError('投资平台账户不存在: $brokerAccount');
+    }
+    if (closedAccounts.contains(brokerAccount)) {
+      throw StateError('投资平台已关闭，请先重新开启: $brokerAccount');
     }
     if (!doc.commodities.any((c) => c.currency == commodity)) {
       doc.appendCommodity(
@@ -385,6 +493,7 @@ class LedgerController extends ChangeNotifier {
     });
     dirty = true;
     _notifyChanged();
+    return account;
   }
 
   void updatePrice({
@@ -404,9 +513,8 @@ class LedgerController extends ChangeNotifier {
   }) {
     if (prices.isEmpty) return;
     for (final entry in prices.entries) {
-      final metadata = metadataByCommodity[entry.key] ?? const {
-        'source': 'manual',
-      };
+      final metadata =
+          metadataByCommodity[entry.key] ?? const {'source': 'manual'};
       doc.appendPrice(
         date: date,
         commodity: entry.key,
@@ -548,17 +656,50 @@ class LedgerController extends ChangeNotifier {
     _notifyChanged();
   }
 
+  /// 关闭账户；投资平台会连同现金、证券子账户一起关闭，避免平台关闭后
+  /// 子账户仍处于打开状态，导出账本也能保持生命周期一致。
   void closeAccount(OpenEntry entry) {
-    doc.appendClose(date: today(), account: entry.account);
-    logger.info('account.close', {'account': entry.account});
+    final closed = closedAccounts;
+    final targets = <String>[
+      entry.account,
+      if (entry.isBroker)
+        for (final child in brokerDescendants(entry)) child.account,
+    ];
+    final date = today();
+    var count = 0;
+    for (final account in targets) {
+      if (closed.contains(account)) continue;
+      doc.appendClose(date: date, account: account);
+      count++;
+    }
+    logger.info('account.close', {
+      'account': entry.account,
+      'cascaded': entry.isBroker,
+      'closed': count,
+    });
     dirty = true;
     _notifyChanged();
   }
 
-  /// 重新开启账户：移除 close 指令，恢复为可记账账户。
+  /// 重新开启账户；投资平台会一并重新开启其现金、证券子账户。
   void reopenAccount(OpenEntry entry) {
-    doc.reopenAccount(account: entry.account);
-    logger.info('account.reopen', {'account': entry.account});
+    final closed = closedAccounts;
+    final targets = <String>[
+      entry.account,
+      if (entry.isBroker)
+        for (final child in brokerDescendants(entry)) child.account,
+    ];
+    var count = 0;
+    for (final account in targets) {
+      if (!closed.contains(account)) continue;
+      doc.reopenAccount(account: account);
+      count++;
+    }
+    logger.info('account.reopen', {
+      'account': entry.account,
+      'cascaded': entry.isBroker,
+      'reopened': count,
+    });
     dirty = true;
     _notifyChanged();
   }

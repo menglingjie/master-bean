@@ -93,6 +93,103 @@ void main() {
     expect(controller.dirty, isFalse);
   });
 
+  test('账户页可先建平台、现金和证券账户，不依赖买入交易', () {
+    final controller = LedgerController();
+    final broker = controller.addBroker(
+      date: '2026-01-01',
+      code: 'HTZQ',
+      name: '华泰证券',
+    );
+    expect(broker, 'Assets:Investments:HTZQ');
+
+    final usdCash = controller.addBrokerCash(
+      date: '2026-01-01',
+      brokerAccount: broker,
+      currency: 'usd',
+    );
+    expect(usdCash, 'Assets:Investments:HTZQ:Cash-USD');
+    expect(
+      controller.accounts.where((a) => a.account == usdCash).single.currencies,
+      ['USD'],
+    );
+
+    final security = controller.addSecurity(
+      date: '2026-01-01',
+      brokerAccount: broker,
+      commodity: 'FUND-005827',
+      name: '易方达蓝筹精选混合',
+      code: '005827',
+      market: 'FUND',
+      type: 'fund',
+      quoteCurrency: 'CNY',
+    );
+    expect(security, 'Assets:Investments:HTZQ:FUND-005827');
+    expect(controller.doc.commodities.single.currency, 'FUND-005827');
+    // 只建账户、不建持仓；之后仍可从投资页初始化份额。
+    expect(controller.investmentReport.holdings, isEmpty);
+    expect(controller.brokerAccounts.single.account, 'Assets:Investments:HTZQ');
+  });
+
+  test('关闭投资平台级联关闭子账户，重新开启时一并恢复', () {
+    final controller = LedgerController();
+    final broker = controller.addBroker(
+      date: '2026-01-01',
+      code: 'HTZQ',
+      name: '华泰证券',
+    );
+    final usdCash = controller.addBrokerCash(
+      date: '2026-01-01',
+      brokerAccount: broker,
+      currency: 'USD',
+    );
+    final security = controller.addSecurity(
+      date: '2026-01-01',
+      brokerAccount: broker,
+      commodity: 'SH-600519',
+      name: '贵州茅台',
+      code: '600519',
+      market: 'A',
+      type: 'stock',
+      quoteCurrency: 'CNY',
+    );
+    final brokerEntry = controller.accounts
+        .where((a) => a.account == broker)
+        .single;
+
+    controller.closeAccount(brokerEntry);
+    expect(
+      controller.closedAccounts,
+      containsAll([broker, 'Assets:Investments:HTZQ:Cash', usdCash, security]),
+    );
+    expect(
+      controller.accounts
+          .where((a) => a.account == 'Assets:Investments:HTZQ:Cash')
+          .single
+          .isBroker,
+      isFalse,
+    );
+    // 关闭后子账户仍按投资账户识别，不会漏回普通账户列表。
+    expect(
+      controller.isInvestmentAccount(
+        controller.accounts.where((a) => a.account == usdCash).single,
+      ),
+      isTrue,
+    );
+    expect(controller.brokerAccounts, isEmpty);
+    expect(
+      () => controller.addBrokerCash(
+        date: '2026-01-02',
+        brokerAccount: broker,
+        currency: 'HKD',
+      ),
+      throwsStateError,
+    );
+
+    controller.reopenAccount(brokerEntry);
+    expect(controller.closedAccounts, isEmpty);
+    expect(controller.brokerAccounts.single.account, broker);
+  });
+
   test('非法券商代码和重复价格校验', () {
     final controller = LedgerController();
     expect(

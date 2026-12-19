@@ -1,12 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../investment_accounts.dart';
 import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/section_card.dart';
+
+/// 投资平台现金账户：标准 `Assets:Investments:` 旧账本路径，或账本中任何
+/// 带 `type: "broker"` 元数据的平台及其子账户（不要求固定路径层级）。
+bool _isInvestmentCashAccount(LedgerController controller, String account) {
+  if (account.startsWith('$investmentRootAccount:')) return true;
+  return controller.allBrokerAccounts.any(
+    (broker) =>
+        account == broker.account || account.startsWith('${broker.account}:'),
+  );
+}
 
 /// 报表页（UI-2026-12-06 §6.5）：资产负债 / 收支 / 试算平衡。
 /// 净资产大卡置顶；收支带占比条与时间范围筛选；试算平衡状态卡。
@@ -121,12 +132,12 @@ class _BalanceSheet extends StatelessWidget {
     final investmentPlatform = sumReportLines(
       report
           .linesUnder('Assets')
-          .where((line) => line.account.startsWith('Assets:Investments:')),
+          .where((line) => _isInvestmentCashAccount(controller, line.account)),
     );
     final investmentAssets = _addAmounts(investmentPlatform, investmentValue);
     final regularAssetLines = report
         .linesUnder('Assets')
-        .where((line) => !line.account.startsWith('Assets:Investments:'))
+        .where((line) => !_isInvestmentCashAccount(controller, line.account))
         .toList();
     final assetLines = [
       ...regularAssetLines,
@@ -192,14 +203,13 @@ class _BalanceSheet extends StatelessWidget {
                   netMixed ? net : absAmounts(net),
                   tone: netTone,
                   showSign: !netMixed,
-                  style: AppText.amountLg(
-                    switch (netTone) {
-                      AmountTone.income => AppTheme.colorsOf(context).income,
-                      AmountTone.expense => AppTheme.colorsOf(context).expense,
-                      AmountTone.neutral =>
-                        Theme.of(context).colorScheme.onSurface,
-                    },
-                  ),
+                  style: AppText.amountLg(switch (netTone) {
+                    AmountTone.income => AppTheme.colorsOf(context).income,
+                    AmountTone.expense => AppTheme.colorsOf(context).expense,
+                    AmountTone.neutral => Theme.of(
+                      context,
+                    ).colorScheme.onSurface,
+                  }),
                 ),
               ),
               if (investmentReport.holdings.isNotEmpty)
@@ -246,16 +256,14 @@ class _InvestmentBalanceSection extends StatelessWidget {
     final basis = controller.valuationBasis;
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
-    final brokers = <String>{
-      ...investment.brokers,
-      for (final line in report.linesUnder('Assets'))
-        if (line.account.startsWith('Assets:Investments:'))
-          line.account.split(':')[2],
+    final brokerAccounts = <String>{
+      ...controller.allBrokerAccounts.map((a) => a.account),
+      ...investment.holdings.map((h) => h.brokerAccount),
     }.toList()..sort();
     final platformCash = sumReportLines(
       report
           .linesUnder('Assets')
-          .where((line) => line.account.startsWith('Assets:Investments:')),
+          .where((line) => _isInvestmentCashAccount(controller, line.account)),
     );
     final investmentAssets = _addAmounts(
       platformCash,
@@ -266,11 +274,13 @@ class _InvestmentBalanceSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final broker in brokers) ...[
+          for (final brokerAccount in brokerAccounts) ...[
             Builder(
               builder: (context) {
-                final brokerAccount = 'Assets:Investments:$broker';
-                final holdings = investment.holdingsUnderBroker(broker);
+                final open = controller.accountByPath(brokerAccount);
+                final holdings = investment.holdingsUnderBrokerAccount(
+                  brokerAccount,
+                );
                 final value = InvestmentReport.totalsFor(
                   holdings,
                   basis: basis,
@@ -279,15 +289,17 @@ class _InvestmentBalanceSection extends StatelessWidget {
                   holdings,
                   basis: ValuationBasis.cost,
                 );
-                final cash = sumReportLines(brokerCashLines(report, broker));
+                final cash = sumReportLines(
+                  brokerCashLines(report, brokerAccount),
+                );
                 final total = _addAmounts(cash, value);
                 final holdingsText =
                     '持仓${basis == ValuationBasis.market ? '市值' : '成本'} '
                     '${formatAmountsMap(value)}'
                     '${basis == ValuationBasis.market ? ' · 成本 ${formatAmountsMap(cost)}' : ''}';
-                final open = controller.accounts
-                    .where((a) => a.account == brokerAccount)
-                    .firstOrNull;
+                final closed =
+                    open != null &&
+                    controller.closedAccounts.contains(open.account);
                 return Row(
                   children: [
                     Expanded(
@@ -295,7 +307,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            open?.name ?? broker,
+                            '${open?.name ?? brokerAccount}${closed ? '（已关闭）' : ''}',
                             style: theme.textTheme.bodyMedium,
                           ),
                           Text(
