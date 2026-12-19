@@ -318,6 +318,7 @@ class _BrokerRow extends StatelessWidget {
     final colors = AppTheme.colorsOf(context);
     final investment = controller.investmentReport;
     final holdings = investment.holdingsUnderBrokerAccount(entry.account);
+    final cashAccounts = controller.brokerCashAccounts(entry);
     final cash = sumReportLines(
       brokerCashLines(controller.report, entry.account),
     );
@@ -371,7 +372,8 @@ class _BrokerRow extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      '现金 ${formatAmountsMap(cash)} · ${holdings.length} 只持仓\n'
+                      '${cashAccounts.length} 个现金账户 · ${holdings.length} 只持仓\n'
+                      '现金 ${formatAmountsMap(cash)}\n'
                       '成本 ${formatAmountsMap(cost)} · '
                       '${controller.valuationBasis == ValuationBasis.market ? '市值' : '估值'} '
                       '${formatAmountsMap(value)}',

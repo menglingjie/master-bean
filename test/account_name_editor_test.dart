@@ -198,6 +198,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_account')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account_add_normal')));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
     final submit = find.byKey(const Key('account_submit'));

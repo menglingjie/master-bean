@@ -62,9 +62,12 @@ void main() {
   /// 日期区间选择器中「当月 d 日」的单元格（按语义标签定位，避免相邻月份干扰）。
   Finder dayCell(WidgetTester tester, int day) {
     final now = DateTime.now();
-    return find.bySemanticsLabel(RegExp(
+    return find.bySemanticsLabel(
+      RegExp(
         '^$day, [A-Za-z]+, '
-        '${monthNamesEn[now.month - 1]} $day, ${now.year}'));
+        '${monthNamesEn[now.month - 1]} $day, ${now.year}',
+      ),
+    );
   }
 
   test('账本文件扩展名校验支持大小写并拒绝其他文件', () {
@@ -194,6 +197,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_account')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account_add_normal')));
+    await tester.pumpAndSettle();
 
     // 一级选择支出，二级选择自定义 Books；完整路径由控件生成。
     await selectAccountOption(
@@ -203,13 +208,17 @@ void main() {
     );
     await selectAccountOption(tester, const Key('account_second'), '自定义…');
     await tester.enterText(
-        find.byKey(const Key('account_second_custom')), 'Books');
+      find.byKey(const Key('account_second_custom')),
+      'Books',
+    );
     await ensureVisible(tester, find.byKey(const Key('account_submit')));
     await tester.tap(find.byKey(const Key('account_submit')));
     await tester.pumpAndSettle();
 
-    expect(controller.activeAccounts.map((a) => a.account),
-        contains('Expenses:Books'));
+    expect(
+      controller.activeAccounts.map((a) => a.account),
+      contains('Expenses:Books'),
+    );
     // 新账户在列表末尾，需滚动使其被 ListView 构建
     await tester.fling(find.byType(ListView), const Offset(0, -800), 2000);
     await tester.pumpAndSettle();
@@ -226,6 +235,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_account')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account_add_normal')));
+    await tester.pumpAndSettle();
 
     // 选择负债 → 信用卡，再添加三级机构代码。
     await selectAccountOption(
@@ -240,12 +251,9 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('account_add_segment')));
     await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const Key('account_segment_3')), 'CMB');
-    await tester.enterText(
-        find.byKey(const Key('account_name')), '招行信用卡');
-    await tester.enterText(
-        find.byKey(const Key('account_date')), '2024-05-01');
+    await tester.enterText(find.byKey(const Key('account_segment_3')), 'CMB');
+    await tester.enterText(find.byKey(const Key('account_name')), '招行信用卡');
+    await tester.enterText(find.byKey(const Key('account_date')), '2024-05-01');
     await ensureVisible(tester, find.byKey(const Key('account_submit')));
     await tester.tap(find.byKey(const Key('account_submit')));
     await tester.pumpAndSettle();
@@ -254,8 +262,10 @@ void main() {
     expect(open.account, 'Liabilities:CreditCard:CMB');
     expect(open.date, '2024-05-01');
     expect(open.name, '招行信用卡');
-    expect(controller.doc.toText(),
-        contains('2024-05-01 open Liabilities:CreditCard:CMB CNY'));
+    expect(
+      controller.doc.toText(),
+      contains('2024-05-01 open Liabilities:CreditCard:CMB CNY'),
+    );
     expect(controller.doc.toText(), contains('name: "招行信用卡"'));
     expect(find.text('招行信用卡（Liabilities:CreditCard:CMB）'), findsOneWidget);
   });
@@ -299,7 +309,8 @@ void main() {
     // 编辑器预填原内容
     expect(find.text('编辑交易'), findsOneWidget);
     final narration = tester.widget<TextField>(
-        find.byKey(const Key('editor_narration')));
+      find.byKey(const Key('editor_narration')),
+    );
     expect(narration.controller!.text, '午餐');
 
     // 修改金额与摘要；第二行金额清空以重新自动平衡
@@ -544,7 +555,9 @@ void main() {
 
     // 概览卡（页面第一张 SectionCard）：支出/收入/结余
     Finder overview(String text) => find.descendant(
-        of: find.byType(SectionCard).first, matching: find.text(text));
+      of: find.byType(SectionCard).first,
+      matching: find.text(text),
+    );
     expect(overview('支出'), findsOneWidget);
     expect(overview('收入'), findsOneWidget);
     expect(overview('结余'), findsOneWidget);
@@ -642,7 +655,9 @@ void main() {
 
     await openTxnPanel(tester, 'txn_toggle_overview');
     Finder overview(String text) => find.descendant(
-        of: find.byType(SectionCard).first, matching: find.text(text));
+      of: find.byType(SectionCard).first,
+      matching: find.text(text),
+    );
     // 支出 10 - 退款 20 = 净退款 10；收入 1000 - 红冲 200 = 800。
     expect(overview('+10.00 CNY'), findsOneWidget);
     expect(overview('+800.00 CNY'), findsOneWidget);
@@ -656,10 +671,7 @@ void main() {
     await tester.pumpAndSettle();
     final reportCards = find.byType(SectionCard);
     expect(
-      find.descendant(
-        of: reportCards.first,
-        matching: find.text('+10.00 CNY'),
-      ),
+      find.descendant(of: reportCards.first, matching: find.text('+10.00 CNY')),
       findsOneWidget,
     );
     expect(
@@ -697,7 +709,9 @@ void main() {
 
     // 概览卡：1 月净支出 1280（负结余）→ -1,280.00 CNY，不得出现 --
     Finder overview(String text) => find.descendant(
-        of: find.byType(SectionCard).first, matching: find.text(text));
+      of: find.byType(SectionCard).first,
+      matching: find.text(text),
+    );
     expect(overview('-35.00 CNY'), findsNothing);
     // 默认全部月份：净 +18,720
     expect(overview('+18,720.00 CNY'), findsOneWidget);
@@ -747,8 +761,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(controller.activeAccounts.length, 9);
-    expect(controller.activeAccounts.map((a) => a.account),
-        isNot(contains('Assets:Cash')));
+    expect(
+      controller.activeAccounts.map((a) => a.account),
+      isNot(contains('Assets:Cash')),
+    );
     expect(controller.doc.toText(), contains('close Assets:Cash'));
     // 已关闭账户排在列表末尾，滚动到底再断言
     await tester.fling(find.byType(ListView), const Offset(0, -2000), 2000);
@@ -805,17 +821,23 @@ void main() {
     await tester.tap(find.byKey(const Key('edit_account_add_segment')));
     await tester.pumpAndSettle();
     await tester.enterText(
-        find.byKey(const Key('edit_account_segment_3')), 'CMB');
+      find.byKey(const Key('edit_account_segment_3')),
+      'CMB',
+    );
     await tester.enterText(
-        find.byKey(const Key('edit_account_alias')), '招行储蓄卡');
+      find.byKey(const Key('edit_account_alias')),
+      '招行储蓄卡',
+    );
     await ensureVisible(tester, find.byKey(const Key('edit_account_submit')));
     await tester.tap(find.byKey(const Key('edit_account_submit')));
     await tester.pumpAndSettle();
 
     expect(controller.accounts.first.account, 'Assets:Bank:CMB');
     expect(controller.accounts.first.name, '招行储蓄卡');
-    expect(controller.doc.transactions.single.txn.postings.last.account,
-        'Assets:Bank:CMB');
+    expect(
+      controller.doc.transactions.single.txn.postings.last.account,
+      'Assets:Bank:CMB',
+    );
   });
 
   testWidgets('账户页：按组展示并显示各账户余额', (tester) async {
@@ -854,8 +876,7 @@ void main() {
     expect(find.text('35.00 CNY'), findsOneWidget);
   });
 
-  testWidgets('响应式外壳：手机用底部导航，桌面用侧边导航，文件操作收纳进菜单',
-      (tester) async {
+  testWidgets('响应式外壳：手机用底部导航，桌面用侧边导航，文件操作收纳进菜单', (tester) async {
     final controller = LedgerController()..newLedger();
     await tester.pumpWidget(MasterBeanApp(controller: controller));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -883,8 +904,7 @@ void main() {
     expect(find.text('新建账本'), findsNothing);
   });
 
-  testWidgets('紧凑屏记账：全屏编辑器 + hero金额联动 + 实时平衡徽标',
-      (tester) async {
+  testWidgets('紧凑屏记账：全屏编辑器 + hero金额联动 + 实时平衡徽标', (tester) async {
     final controller = LedgerController()..newLedger();
     await tester.pumpWidget(MasterBeanApp(controller: controller));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -902,11 +922,12 @@ void main() {
     await tester.enterText(find.byKey(const Key('editor_amount_top')), '35');
     await tester.pumpAndSettle();
     expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('editor_amount_0')))
-            .controller!
-            .text,
-        '35');
+      tester
+          .widget<TextField>(find.byKey(const Key('editor_amount_0')))
+          .controller!
+          .text,
+      '35',
+    );
 
     // 日期：日历选择器可打开
     await ensureVisible(tester, find.byKey(const Key('editor_date_pick')));
@@ -960,8 +981,10 @@ void main() {
     // 回到交易页（全屏页关闭），交易已写入
     expect(find.byKey(const Key('editor_close')), findsNothing);
     expect(controller.doc.transactions, hasLength(1));
-    expect(checkBalance(controller.doc.transactions.single.txn).balanced,
-        isTrue);
+    expect(
+      checkBalance(controller.doc.transactions.single.txn).balanced,
+      isTrue,
+    );
   });
 
   testWidgets('设置页可开关日志并立即生效', (tester) async {
@@ -1196,10 +1219,12 @@ void main() {
 
     // 默认选中当前自然月：工具条显示 YYYY-MM，列表只剩当月交易
     expect(
-        find.descendant(
-            of: find.byKey(const Key('txn_toggle_month')),
-            matching: find.text(monthKey)),
-        findsOneWidget);
+      find.descendant(
+        of: find.byKey(const Key('txn_toggle_month')),
+        matching: find.text(monthKey),
+      ),
+      findsOneWidget,
+    );
     Finder txnRow(String text) =>
         find.descendant(of: find.byType(ListView), matching: find.text(text));
     expect(txnRow('咖啡'), findsOneWidget);
@@ -1209,16 +1234,19 @@ void main() {
     await openTxnPanel(tester, 'txn_toggle_month');
     expect(find.byKey(const Key('txn_month_all')), findsOneWidget);
     expect(
-        tester
-            .widget<ChoiceChip>(find.byKey(Key('txn_month_$monthKey')))
-            .selected,
-        isTrue);
+      tester
+          .widget<ChoiceChip>(find.byKey(Key('txn_month_$monthKey')))
+          .selected,
+      isTrue,
+    );
 
     // 手风琴：展开概览会收起时间面板；概览只统计当前月（支出 22）
     await openTxnPanel(tester, 'txn_toggle_overview');
     expect(find.byKey(const Key('txn_month_all')), findsNothing);
     Finder overview(String text) => find.descendant(
-        of: find.byType(SectionCard).first, matching: find.text(text));
+      of: find.byType(SectionCard).first,
+      matching: find.text(text),
+    );
     expect(overview('结余'), findsOneWidget);
     // 支出与结余同值（当月无收入），共两处
     expect(overview('-22.00 CNY'), findsNWidgets(2));
@@ -1240,8 +1268,7 @@ void main() {
     expect(txnRow('咖啡'), findsOneWidget);
   });
 
-  testWidgets('时间筛选默认当前月：当月无交易时显示筛选空态，chips 仍含当月',
-      (tester) async {
+  testWidgets('时间筛选默认当前月：当月无交易时显示筛选空态，chips 仍含当月', (tester) async {
     final now = DateTime.now();
     final monthKey = monthKeyOf(now);
     final controller = LedgerController(
@@ -1262,10 +1289,11 @@ void main() {
     // 展开时间面板：当月仍在 chips 中且选中
     await openTxnPanel(tester, 'txn_toggle_month');
     expect(
-        tester
-            .widget<ChoiceChip>(find.byKey(Key('txn_month_$monthKey')))
-            .selected,
-        isTrue);
+      tester
+          .widget<ChoiceChip>(find.byKey(Key('txn_month_$monthKey')))
+          .selected,
+      isTrue,
+    );
 
     // 切到全部月份后恢复
     await tester.tap(find.byKey(const Key('txn_month_all')));
@@ -1312,10 +1340,12 @@ void main() {
     expect(find.text('+5,000.00 CNY'), findsOneWidget);
     expect(find.text('Expenses:Transport'), findsNothing);
     expect(
-        find.descendant(
-            of: find.byKey(const Key('report_range')),
-            matching: find.text('${now.year}年${now.month}月')),
-        findsOneWidget);
+      find.descendant(
+        of: find.byKey(const Key('report_range')),
+        matching: find.text('${now.year}年${now.month}月'),
+      ),
+      findsOneWidget,
+    );
 
     // 菜单 → 全部时间：10 + 40 + 50 = 100（餐饮 50 + 交通 50 两行同值）
     await tester.tap(find.byKey(const Key('report_range')));
@@ -1326,10 +1356,12 @@ void main() {
     expect(find.text('50.00 CNY'), findsNWidgets(2));
     expect(find.text('Expenses:Transport'), findsOneWidget);
     expect(
-        find.descendant(
-            of: find.byKey(const Key('report_range')),
-            matching: find.text('全部时间')),
-        findsOneWidget);
+      find.descendant(
+        of: find.byKey(const Key('report_range')),
+        matching: find.text('全部时间'),
+      ),
+      findsOneWidget,
+    );
 
     // 菜单 → 本年（自然年口径：1 月起算；1 月时上月属去年）
     await tester.tap(find.byKey(const Key('report_range')));
@@ -1376,12 +1408,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('-10.00 CNY'), findsOneWidget);
     expect(
-        find.descendant(
-            of: find.byKey(const Key('report_range')),
-            matching: find.text(
-                '${isoDate(DateTime(now.year, now.month, 20))} ~ '
-                '${isoDate(DateTime(now.year, now.month, 25))}')),
-        findsOneWidget);
+      find.descendant(
+        of: find.byKey(const Key('report_range')),
+        matching: find.text(
+          '${isoDate(DateTime(now.year, now.month, 20))} ~ '
+          '${isoDate(DateTime(now.year, now.month, 25))}',
+        ),
+      ),
+      findsOneWidget,
+    );
 
     // 自定义范围内无数据 → 空态提示
     await tester.tap(find.byKey(const Key('report_range')));
@@ -1409,13 +1444,15 @@ void main() {
       ],
     );
     String? receivedInput;
-    await tester.pumpWidget(MasterBeanApp(
-      controller: controller,
-      llmParser: (input) async {
-        receivedInput = input;
-        return draft;
-      },
-    ));
+    await tester.pumpWidget(
+      MasterBeanApp(
+        controller: controller,
+        llmParser: (input) async {
+          receivedInput = input;
+          return draft;
+        },
+      ),
+    );
 
     await tester.tap(find.byKey(const Key('ai_entry')));
     await tester.pumpAndSettle();
@@ -1426,7 +1463,8 @@ void main() {
     expect(receivedInput, '午饭 35 元');
     // 自动打开编辑器并预填
     final narration = tester.widget<TextField>(
-        find.byKey(const Key('editor_narration')));
+      find.byKey(const Key('editor_narration')),
+    );
     expect(narration.controller!.text, '午饭');
 
     await tester.tap(find.byKey(const Key('editor_submit')));
@@ -1439,8 +1477,7 @@ void main() {
     expect(txn.postings.last.amount.toString(), '-35.00 CNY');
   });
 
-  testWidgets('一句话记账：脱敏失败先暂停，用户可选择修改或本次发送原文',
-      (tester) async {
+  testWidgets('一句话记账：脱敏失败先暂停，用户可选择修改或本次发送原文', (tester) async {
     final controller = LedgerController()..newLedger();
     final draft = Transaction(
       date: '2026-12-04',
@@ -1451,22 +1488,24 @@ void main() {
       ],
     );
     var calls = 0;
-    await tester.pumpWidget(MasterBeanApp(
-      controller: controller,
-      llmParser: (input) async {
-        calls++;
-        if (calls < 3) {
-          throw const LlmAmountMaskingException([
-            LlmMaskIssue(
-              kind: LlmMaskIssueKind.unsupportedAmountUnit,
-              snippet: '2万',
-              message: '金额写法“2万”暂不支持自动还原',
-            ),
-          ]);
-        }
-        return draft;
-      },
-    ));
+    await tester.pumpWidget(
+      MasterBeanApp(
+        controller: controller,
+        llmParser: (input) async {
+          calls++;
+          if (calls < 3) {
+            throw const LlmAmountMaskingException([
+              LlmMaskIssue(
+                kind: LlmMaskIssueKind.unsupportedAmountUnit,
+                snippet: '2万',
+                message: '金额写法“2万”暂不支持自动还原',
+              ),
+            ]);
+          }
+          return draft;
+        },
+      ),
+    );
 
     await tester.tap(find.byKey(const Key('ai_entry')));
     await tester.pumpAndSettle();
@@ -1496,7 +1535,8 @@ void main() {
     expect(calls, 3);
     expect(find.byKey(const Key('editor_narration')), findsOneWidget);
     expect(
-      tester.widget<TextField>(find.byKey(const Key('editor_narration')))
+      tester
+          .widget<TextField>(find.byKey(const Key('editor_narration')))
           .controller!
           .text,
       '工资',

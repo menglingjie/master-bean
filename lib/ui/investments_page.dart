@@ -331,6 +331,9 @@ class _BrokerSection extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
     final brokerOpen = controller.accountByPath(brokerAccount);
+    final cashAccounts = brokerOpen == null
+        ? const <OpenEntry>[]
+        : controller.brokerCashAccounts(brokerOpen);
     final cash = sumReportLines(
       brokerCashLines(controller.report, brokerAccount),
     );
@@ -371,6 +374,7 @@ class _BrokerSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
+              '${cashAccounts.length} 个现金账户 · '
               '现金 ${formatAmountsMap(cash)} · ${holdings.length} 只持仓',
               style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
             ),

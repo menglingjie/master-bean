@@ -417,6 +417,24 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 
   Future<void> _addAccount() async {
+    final action = await showAddAccountActionSheet(
+      context,
+      hasBrokers: controller.brokerAccounts.isNotEmpty,
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case AddAccountAction.normal:
+        await _addNormalAccount();
+      case AddAccountAction.platform:
+        await _addInvestmentPlatform();
+      case AddAccountAction.cash:
+        await _addBrokerCash();
+      case AddAccountAction.security:
+        await _addInvestmentSecurity();
+    }
+  }
+
+  Future<void> _addNormalAccount() async {
     final result = await showDialog<(String, String, String, String?)>(
       context: context,
       builder: (_) => AddAccountDialog(accounts: controller.accounts),
@@ -431,22 +449,6 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       );
     } on Object catch (e) {
       _showError('添加账户失败', e);
-    }
-  }
-
-  Future<void> _addInvestmentAccount() async {
-    final action = await showInvestmentAccountActionSheet(
-      context,
-      hasBrokers: controller.brokerAccounts.isNotEmpty,
-    );
-    if (action == null || !mounted) return;
-    switch (action) {
-      case InvestmentAccountAction.platform:
-        await _addInvestmentPlatform();
-      case InvestmentAccountAction.cash:
-        await _addBrokerCash();
-      case InvestmentAccountAction.security:
-        await _addInvestmentSecurity();
     }
   }
 
@@ -947,14 +949,6 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                 1 => Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    FloatingActionButton.small(
-                      key: const Key('add_investment_account'),
-                      heroTag: 'add_investment_account',
-                      tooltip: '添加投资账户',
-                      onPressed: _addInvestmentAccount,
-                      child: const Icon(Icons.candlestick_chart_outlined),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
                     FloatingActionButton.extended(
                       key: const Key('add_account'),
                       heroTag: 'add_account',

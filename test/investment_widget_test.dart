@@ -94,7 +94,7 @@ void main() {
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('add_investment_account')));
+    await tester.tap(find.byKey(const Key('add_account')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add_investment_platform')));
     await tester.pumpAndSettle();
@@ -156,6 +156,11 @@ void main() {
       ),
       findsOneWidget,
     );
+
+    await tester.tap(find.byKey(const Key('manage_broker_close')));
+    await tester.pumpAndSettle();
+    // 平台汇总不逐条列出子账户，但应明确显示现金账户数量。
+    expect(find.textContaining('2 个现金账户'), findsOneWidget);
   });
 
   testWidgets('账户页点击平台后投资页聚焦该平台，可恢复全部平台', (tester) async {
@@ -875,11 +880,15 @@ void main() {
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('现金 100.00 CNY · 0 只持仓'), findsOneWidget);
+    expect(find.textContaining('1 个现金账户 · 0 只持仓'), findsOneWidget);
+    expect(find.textContaining('现金 100.00 CNY'), findsOneWidget);
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('现金 100.00 CNY · 0 只持仓'), findsOneWidget);
+    expect(
+      find.textContaining('1 个现金账户 · 现金 100.00 CNY · 0 只持仓'),
+      findsOneWidget,
+    );
     expect(find.text('100.00 CNY'), findsOneWidget);
 
     await tester.tap(find.text('报表'));

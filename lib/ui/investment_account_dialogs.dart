@@ -6,49 +6,70 @@ import '../investment_accounts.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 
-/// 账户页“添加投资账户”入口可选的动作。
-enum InvestmentAccountAction { platform, cash, security }
+/// 账户页“添加账户”入口可选的动作。
+enum AddAccountAction { normal, platform, cash, security }
 
-Future<InvestmentAccountAction?> showInvestmentAccountActionSheet(
+Future<AddAccountAction?> showAddAccountActionSheet(
   BuildContext context, {
   required bool hasBrokers,
 }) {
-  return showModalBottomSheet<InvestmentAccountAction>(
+  return showModalBottomSheet<AddAccountAction>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            key: const Key('add_investment_platform'),
-            leading: const Icon(Icons.account_balance_outlined),
-            title: const Text('新增投资平台'),
-            subtitle: const Text('券商、基金销售平台等分组账户，可先建平台再初始化持仓'),
-            onTap: () =>
-                Navigator.pop(context, InvestmentAccountAction.platform),
-          ),
-          ListTile(
-            key: const Key('add_investment_cash'),
-            enabled: hasBrokers,
-            leading: const Icon(Icons.account_balance_wallet_outlined),
-            title: const Text('新增平台现金账户'),
-            subtitle: Text(hasBrokers ? '在已有投资平台下新建现金账户，可指定币种' : '请先新增投资平台'),
-            onTap: hasBrokers
-                ? () => Navigator.pop(context, InvestmentAccountAction.cash)
-                : null,
-          ),
-          ListTile(
-            key: const Key('add_investment_security'),
-            enabled: hasBrokers,
-            leading: const Icon(Icons.candlestick_chart_outlined),
-            title: const Text('新增证券账户'),
-            subtitle: Text(hasBrokers ? '先建立证券账户，稍后再买入或初始化已有份额' : '请先新增投资平台'),
-            onTap: hasBrokers
-                ? () => Navigator.pop(context, InvestmentAccountAction.security)
-                : null,
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.xs,
+                AppSpacing.lg,
+                AppSpacing.sm,
+              ),
+              child: Text(
+                '添加账户',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            ListTile(
+              key: const Key('account_add_normal'),
+              leading: const Icon(Icons.account_tree_outlined),
+              title: const Text('普通账户'),
+              subtitle: const Text('资产、负债、权益、收入、支出等账户'),
+              onTap: () => Navigator.pop(context, AddAccountAction.normal),
+            ),
+            ListTile(
+              key: const Key('add_investment_platform'),
+              leading: const Icon(Icons.account_balance_outlined),
+              title: const Text('投资平台'),
+              subtitle: const Text('券商、基金销售平台等分组账户，可先建平台再初始化持仓'),
+              onTap: () => Navigator.pop(context, AddAccountAction.platform),
+            ),
+            ListTile(
+              key: const Key('add_investment_cash'),
+              enabled: hasBrokers,
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: const Text('平台现金账户'),
+              subtitle: Text(hasBrokers ? '在已有投资平台下新建现金账户，可指定币种' : '请先新增投资平台'),
+              onTap: hasBrokers
+                  ? () => Navigator.pop(context, AddAccountAction.cash)
+                  : null,
+            ),
+            ListTile(
+              key: const Key('add_investment_security'),
+              enabled: hasBrokers,
+              leading: const Icon(Icons.candlestick_chart_outlined),
+              title: const Text('证券账户'),
+              subtitle: Text(hasBrokers ? '先建立证券账户，稍后再买入或初始化已有份额' : '请先新增投资平台'),
+              onTap: hasBrokers
+                  ? () => Navigator.pop(context, AddAccountAction.security)
+                  : null,
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -825,6 +846,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(
+          key: const Key('manage_broker_close'),
           onPressed: () => Navigator.pop(context),
           child: const Text('关闭'),
         ),

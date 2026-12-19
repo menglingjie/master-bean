@@ -165,6 +165,15 @@ class LedgerController extends ChangeNotifier {
       if (account.account.startsWith('${broker.account}:')) account,
   ];
 
+  /// 平台下的现金子账户：排除证券账户，保留 Cash、Cash-USD 等多币种账户。
+  List<OpenEntry> brokerCashAccounts(OpenEntry broker) {
+    final securities = securityCommodities(doc);
+    return [
+      for (final account in brokerDescendants(broker))
+        if (!account.currencies.any(securities.contains)) account,
+    ];
+  }
+
   /// 是否为投资账户（平台本身、平台现金或证券账户）。
   ///
   /// 平台身份来自 `type: "broker"`，关闭平台后其子账户仍按投资账户处理，
