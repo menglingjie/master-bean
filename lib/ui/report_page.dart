@@ -24,14 +24,39 @@ bool _isInvestmentCashAccount(LedgerController controller, String account) {
 class ReportPage extends StatefulWidget {
   final LedgerController controller;
 
-  const ReportPage({super.key, required this.controller});
+  /// 初始子页签（0 资产负债 / 1 收支 / 2 试算平衡）。
+  /// 从收支页跳转交易页后返回时，由上层恢复原位置。
+  final int initialTab;
+
+  /// 子页签切换回调，供上层记住当前子页签。
+  final ValueChanged<int>? onTabChanged;
+
+  /// 点击收支明细中的账户：跳转交易页并按该账户筛选。
+  final ValueChanged<String>? onOpenAccount;
+
+  const ReportPage({
+    super.key,
+    required this.controller,
+    this.initialTab = 0,
+    this.onTabChanged,
+    this.onOpenAccount,
+  });
 
   @override
   State<ReportPage> createState() => _ReportPageState();
 }
 
-class _ReportPageState extends State<ReportPage> {
+class _ReportPageState extends State<ReportPage>
+    with SingleTickerProviderStateMixin {
   LedgerController get controller => widget.controller;
+
+  late final TabController _tabs = TabController(
+    length: 3,
+    vsync: this,
+    initialIndex: widget.initialTab < 0
+        ? 0
+        : (widget.initialTab > 2 ? 2 : widget.initialTab),
+  );
 
   /// 收支表时间范围（闭区间）；null = 不限制该端（全部时间）。
   /// 默认当前自然月；当月无交易时回退全部时间（避免打开就是空报表）。
@@ -41,11 +66,23 @@ class _ReportPageState extends State<ReportPage> {
   @override
   void initState() {
     super.initState();
+    _tabs.addListener(_reportTabChanged);
     final now = DateTime.now();
     if (controller.txnMonths.contains(_monthKey(now))) {
       _from = DateTime(now.year, now.month);
       _to = DateTime(now.year, now.month + 1, 0);
     }
+  }
+
+  void _reportTabChanged() {
+    widget.onTabChanged?.call(_tabs.index);
+  }
+
+  @override
+  void dispose() {
+    _tabs.removeListener(_reportTabChanged);
+    _tabs.dispose();
+    super.dispose();
   }
 
   void _setRange(DateTime? from, DateTime? to) {
@@ -62,34 +99,34 @@ class _ReportPageState extends State<ReportPage> {
       // 资产卡片中的投资汇总行；明细在下方投资卡片中按券商展开。
       'Assets:Investments': '投资',
     };
-    return DefaultTabController(
-      length: 3,
-      child: Column(
-        children: [
-          TabBar(
-            tabs: const [
-              Tab(text: '资产负债'),
-              Tab(text: '收支'),
-              Tab(text: '试算平衡'),
+    return Column(
+      children: [
+        TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: '资产负债'),
+            Tab(text: '收支'),
+            Tab(text: '试算平衡'),
+          ],
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              _BalanceSheet(controller: controller, names: names),
+              _IncomeStatement(
+                controller: controller,
+                names: names,
+                from: _from,
+                to: _to,
+                onRangeChanged: _setRange,
+                onOpenAccount: widget.onOpenAccount,
+              ),
+              _TrialBalance(report: controller.report),
             ],
           ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _BalanceSheet(controller: controller, names: names),
-                _IncomeStatement(
-                  controller: controller,
-                  names: names,
-                  from: _from,
-                  to: _to,
-                  onRangeChanged: _setRange,
-                ),
-                _TrialBalance(report: controller.report),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -424,12 +461,16 @@ class _IncomeStatement extends StatelessWidget {
   final DateTime? to;
   final void Function(DateTime? from, DateTime? to) onRangeChanged;
 
+  /// 点击账户行：跳转交易页并按该账户筛选。
+  final ValueChanged<String>? onOpenAccount;
+
   const _IncomeStatement({
     required this.controller,
     required this.names,
     required this.from,
     required this.to,
     required this.onRangeChanged,
+    this.onOpenAccount,
   });
 
   @override
@@ -482,6 +523,7 @@ class _IncomeStatement extends StatelessWidget {
                       names: names,
                       bars: true,
                       barTone: AmountTone.expense,
+                      onTapAccount: onOpenAccount,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     _Section(
@@ -492,6 +534,7 @@ class _IncomeStatement extends StatelessWidget {
                       negated: true,
                       bars: true,
                       barTone: AmountTone.income,
+                      onTapAccount: onOpenAccount,
                     ),
                   ],
                 )
@@ -775,6 +818,9 @@ class _Section extends StatelessWidget {
   /// 占比条语义色。
   final AmountTone barTone;
 
+  /// 点击账户行回调（收支页跳转交易页）；null 时行不可点击。
+  final ValueChanged<String>? onTapAccount;
+
   const _Section({
     required this.title,
     required this.lines,
@@ -783,6 +829,7 @@ class _Section extends StatelessWidget {
     this.negated = false,
     this.bars = false,
     this.barTone = AmountTone.expense,
+    this.onTapAccount,
   });
 
   @override
@@ -821,6 +868,9 @@ class _Section extends StatelessWidget {
               bars: bars,
               barTone: barTone,
               maxAbs: maxAbs,
+              onTap: onTapAccount == null
+                  ? null
+                  : () => onTapAccount!(l.account),
             ),
             const SizedBox(height: AppSpacing.sm),
           ],
@@ -865,6 +915,9 @@ class _Line extends StatelessWidget {
   final AmountTone barTone;
   final Map<String, Decimal> maxAbs;
 
+  /// 点击整行回调；null 时仅展示不可点击。
+  final VoidCallback? onTap;
+
   const _Line({
     required this.line,
     required this.name,
@@ -872,6 +925,7 @@ class _Line extends StatelessWidget {
     required this.bars,
     required this.barTone,
     required this.maxAbs,
+    this.onTap,
   });
 
   @override
@@ -900,7 +954,7 @@ class _Line extends StatelessWidget {
       }
     }
 
-    return Column(
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -934,6 +988,11 @@ class _Line extends StatelessWidget {
               values,
               style: AppText.amountSm(theme.colorScheme.onSurface),
             ),
+            // 可点击时给出可跳转提示，明确该账户可查看对应交易。
+            if (onTap != null) ...[
+              const SizedBox(width: AppSpacing.xs),
+              Icon(Icons.chevron_right, size: 18, color: colors.muted),
+            ],
           ],
         ),
         if (bars) ...[
@@ -956,6 +1015,17 @@ class _Line extends StatelessWidget {
           ),
         ],
       ],
+    );
+
+    if (onTap == null) return content;
+    // 包一层透明 Material，让 InkWell 的水波在卡片背景上可见。
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppSpacing.sm),
+        child: content,
+      ),
     );
   }
 }

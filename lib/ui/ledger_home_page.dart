@@ -54,13 +54,26 @@ class LedgerHomePage extends StatefulWidget {
 }
 
 class _LedgerHomePageState extends State<LedgerHomePage> {
+  /// 顶部导航 tab 下标。
+  static const int _tabTransactions = 0;
+  static const int _tabAccounts = 1;
+  static const int _tabInvestments = 2;
+
   int _tab = 0;
 
   /// 从账户页点击某个投资平台后，投资页只展示该平台，避免跳转后失去上下文。
   String? _investmentFocusBroker;
 
-  /// 通过账户页平台行跳转时记录来源 tab；此时系统返回先回来源页，而非退出应用。
+  /// 跳转来源 tab；非空时系统返回先回来源页，而非退出应用。
+  /// 账户页 → 投资页、报表收支 → 交易页共用此机制。
   int? _returnTab;
+
+  /// 报表页当前子页签（0 资产负债 / 1 收支 / 2 试算平衡）。
+  /// 从收支跳转交易页后返回时恢复到收支页。
+  int _reportSubTab = 0;
+
+  /// 从报表收支页跳转交易页前保存的交易筛选，返回报表时恢复。
+  ({String? account, String? month, String query})? _savedTxnFilter;
 
   /// Android SAF 文档读写通道；其他平台仍走 file_picker / dart:io。
   final _androidFiles = const AndroidLedgerFileChannel();
@@ -528,12 +541,26 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   void _openBrokerInvestments(OpenEntry broker) {
     setState(() {
       _returnTab = _tab;
-      _tab = 2;
+      _tab = _tabInvestments;
       _investmentFocusBroker = broker.account;
     });
   }
 
-  /// 返回账户页（AppBar 返回按钮与系统返回键共用）。
+  /// 报表收支页点击账户：跳到交易页并按该账户筛选。
+  /// 记录来源 tab 与原有交易筛选，返回报表时恢复。
+  void _openTransactionsForAccount(String account) {
+    setState(() {
+      _returnTab = _tab;
+      _savedTxnFilter = (account: _account, month: _month, query: _query);
+      _tab = _tabTransactions;
+      _account = account;
+      // 展示该账户的全部交易，避免报表范围外的月份把结果挡住。
+      _month = null;
+      _query = '';
+    });
+  }
+
+  /// 返回来源页（AppBar 返回按钮与系统返回键共用）。
   void _returnToPreviousTab() {
     final target = _returnTab;
     if (target == null || !mounted) return;
@@ -541,6 +568,14 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       _tab = target;
       _returnTab = null;
       _investmentFocusBroker = null;
+      // 从收支跳转交易页时恢复原有交易筛选，避免污染交易页状态。
+      final saved = _savedTxnFilter;
+      if (saved != null) {
+        _account = saved.account;
+        _month = saved.month;
+        _query = saved.query;
+        _savedTxnFilter = null;
+      }
     });
   }
 
@@ -549,9 +584,19 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       _tab = index;
       // 手动切换导航时清空临时返回目标；再进投资页即回到总览。
       _returnTab = null;
-      if (index == 2) _investmentFocusBroker = null;
+      _savedTxnFilter = null;
+      if (index == _tabInvestments) _investmentFocusBroker = null;
     });
   }
+
+  /// 返回按钮文案：账户页 → 投资页回账户；报表收支 → 交易页回报表。
+  String get _backTooltip =>
+      _returnTab == _tabAccounts ? '返回账户' : '返回报表';
+
+  /// 返回按钮 key：区分来源，便于测试与无障碍定位。
+  Key get _backKey => _returnTab == _tabAccounts
+      ? const Key('back_to_accounts')
+      : const Key('back_to_report');
 
   Future<void> _editAccount(OpenEntry entry) async {
     final result = await showDialog<(String, String, String, String)>(
@@ -808,9 +853,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                   leading: _returnTab == null
                       ? null
                       : IconButton(
-                          key: const Key('back_to_accounts'),
+                          key: _backKey,
                           icon: const Icon(Icons.arrow_back),
-                          tooltip: '返回账户',
+                          tooltip: _backTooltip,
                           onPressed: _returnToPreviousTab,
                         ),
                   title: Row(
@@ -1113,7 +1158,13 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         onOpenDetail: _openInvestmentDetail,
         onBasisChanged: controller.setValuationBasis,
       ),
-      _ => ReportPage(controller: controller),
+      _ => ReportPage(
+        controller: controller,
+        initialTab: _reportSubTab,
+        // 记住报表子页签，从收支跳转交易页后返回仍停在收支页。
+        onTabChanged: (index) => _reportSubTab = index,
+        onOpenAccount: _openTransactionsForAccount,
+      ),
     };
   }
 }

@@ -49,6 +49,14 @@ enum _FilterPanel { none, overview, search, account, month }
 class _TransactionsPageState extends State<TransactionsPage> {
   _FilterPanel _panel = _FilterPanel.none;
 
+  @override
+  void initState() {
+    super.initState();
+    // 带账户筛选进入（如报表收支页点击账户跳转）时直接展开账户面板，
+    // 让用户清楚当前筛选条件并可一键清除。
+    if (widget.account != null) _panel = _FilterPanel.account;
+  }
+
   /// 月份 chips：账本出现过的月份 ∪ 当前选中月份，
   /// 让「当月无交易」的默认选中态在 chips 上依然可见。
   List<String> get _months {

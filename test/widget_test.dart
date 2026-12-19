@@ -1433,6 +1433,62 @@ void main() {
     expect(find.text('支出合计'), findsNothing);
   });
 
+  testWidgets('报表-收支：点击账户跳转交易页并按账户筛选，可返回收支页', (tester) async {
+    final now = DateTime.now();
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Expenses:Transport\n'
+        '2026-01-01 open Assets:Bank\n'
+        '${isoDate(DateTime(now.year, now.month, 10))} * "午餐"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank  -35.00 CNY\n'
+        '${isoDate(DateTime(now.year, now.month, 11))} * "地铁"\n'
+        '  Expenses:Transport  5.00 CNY\n'
+        '  Assets:Bank  -5.00 CNY\n',
+      ),
+    );
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收支'));
+    await tester.pumpAndSettle();
+
+    // 默认当前月：支出两项；收支页没有返回按钮。
+    expect(find.text('Expenses:Food'), findsOneWidget);
+    expect(find.text('Expenses:Transport'), findsOneWidget);
+    expect(find.byKey(const Key('back_to_report')), findsNothing);
+
+    Finder txnRow(String text) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(text));
+
+    // 点击「餐饮」账户 → 跳转交易页，账户面板展开且只显示该账户交易。
+    await tester.tap(find.text('Expenses:Food'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('txn_account_filter')), findsOneWidget);
+    expect(txnRow('午餐'), findsOneWidget);
+    expect(txnRow('地铁'), findsNothing);
+    expect(find.byKey(const Key('back_to_report')), findsOneWidget);
+
+    // 返回按钮 → 回到收支页（仍停在收支子页签）。
+    await tester.tap(find.byKey(const Key('back_to_report')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('back_to_report')), findsNothing);
+    expect(find.text('支出合计'), findsOneWidget);
+    expect(find.text('Expenses:Food'), findsOneWidget);
+
+    // 系统返回键同样先回收支页，而不是退出应用。
+    await tester.tap(find.text('Expenses:Food'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('back_to_report')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('back_to_report')), findsNothing);
+    expect(find.text('支出合计'), findsOneWidget);
+  });
+
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
     final controller = LedgerController()..newLedger();
     final draft = Transaction(
