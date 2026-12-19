@@ -49,14 +49,10 @@ class InvestmentDetailPage extends StatelessWidget {
         final info = controller.securityByCommodity[holding.commodity];
         final theme = Theme.of(context);
         final colors = AppTheme.colorsOf(context);
-        final transactions = controller.doc.transactions
-            .where(
-              (entry) =>
-                  entry.txn.postings.any((p) => p.account == holding.account),
-            )
-            .toList()
-            .reversed
-            .toList();
+        final transactions = controller.transactionsWhere(
+          (entry) =>
+              entry.txn.postings.any((p) => p.account == holding.account),
+        );
         final prices = report.prices.history(holding.commodity).toList()
           ..sort((a, b) => b.date.compareTo(a.date));
         return Scaffold(

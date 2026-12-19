@@ -1001,6 +1001,40 @@ void main() {
     expect(find.text('买入 贵州茅台（已修改）'), findsOneWidget);
   });
 
+  testWidgets('投资详情交易记录按交易日期倒序，而非录入顺序', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = investmentController();
+    controller.addTransaction(
+      buildBuy(
+        date: '2026-01-03',
+        securityAccount: securityAccount,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        commodity: commodity,
+        units: d('10'),
+        price: d('1500'),
+        currency: 'CNY',
+        narration: '较早补记买入',
+      ),
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('holding_$securityAccount')));
+    await tester.pumpAndSettle();
+
+    final later = find.text('买入 贵州茅台');
+    final earlier = find.text('较早补记买入');
+    expect(later, findsOneWidget);
+    expect(earlier, findsOneWidget);
+    expect(
+      tester.getTopLeft(later).dy,
+      lessThan(tester.getTopLeft(earlier).dy),
+    );
+  });
+
   testWidgets('编辑投资交易保留成本与买入日期', (tester) async {
     final today = LedgerController.today();
     final controller = investmentController();
