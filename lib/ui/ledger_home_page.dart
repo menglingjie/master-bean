@@ -59,6 +59,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   /// 从账户页点击某个投资平台后，投资页只展示该平台，避免跳转后失去上下文。
   String? _investmentFocusBroker;
 
+  /// 通过账户页平台行跳转时记录来源 tab；此时系统返回先回来源页，而非退出应用。
+  int? _returnTab;
+
   /// Android SAF 文档读写通道；其他平台仍走 file_picker / dart:io。
   final _androidFiles = const AndroidLedgerFileChannel();
 
@@ -524,15 +527,28 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   void _openBrokerInvestments(OpenEntry broker) {
     setState(() {
+      _returnTab = _tab;
       _tab = 2;
       _investmentFocusBroker = broker.account;
+    });
+  }
+
+  /// 返回账户页（AppBar 返回按钮与系统返回键共用）。
+  void _returnToPreviousTab() {
+    final target = _returnTab;
+    if (target == null || !mounted) return;
+    setState(() {
+      _tab = target;
+      _returnTab = null;
+      _investmentFocusBroker = null;
     });
   }
 
   void _selectTab(int index) {
     setState(() {
       _tab = index;
-      // 手动切换导航时回到投资总览；从账户页平台行进入时才保留聚焦。
+      // 手动切换导航时清空临时返回目标；再进投资页即回到总览。
+      _returnTab = null;
       if (index == 2) _investmentFocusBroker = null;
     });
   }
@@ -782,249 +798,265 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         return ListenableBuilder(
           listenable: controller,
           builder: (context, _) {
-            return Scaffold(
-              appBar: AppBar(
-                title: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _ledgerTitle(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (controller.dirty)
-                      Padding(
-                        padding: const EdgeInsets.only(left: AppSpacing.xs),
+            return PopScope<void>(
+              canPop: _returnTab == null,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop) _returnToPreviousTab();
+              },
+              child: Scaffold(
+                appBar: AppBar(
+                  leading: _returnTab == null
+                      ? null
+                      : IconButton(
+                          key: const Key('back_to_accounts'),
+                          icon: const Icon(Icons.arrow_back),
+                          tooltip: '返回账户',
+                          onPressed: _returnToPreviousTab,
+                        ),
+                  title: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
                         child: Text(
-                          '●',
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.primary,
-                            fontSize: 11,
+                          _ledgerTitle(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (controller.dirty)
+                        Padding(
+                          padding: const EdgeInsets.only(left: AppSpacing.xs),
+                          child: Text(
+                            '●',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.primary,
+                              fontSize: 11,
+                            ),
                           ),
                         ),
-                      ),
+                    ],
+                  ),
+                  actions: [
+                    IconButton(
+                      key: const Key('settings'),
+                      icon: const Icon(Icons.settings_outlined),
+                      tooltip: '设置',
+                      onPressed: _openSettings,
+                    ),
+                    PopupMenuButton<String>(
+                      key: const Key('ledger_menu'),
+                      tooltip: '账本操作',
+                      icon: const Icon(Icons.more_vert),
+                      onSelected: (value) {
+                        switch (value) {
+                          case 'new':
+                            controller.newLedger();
+                          case 'open':
+                            _open();
+                          case 'save':
+                            _save();
+                          case 'save_as':
+                            _save(saveAs: true);
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          key: Key('new_ledger'),
+                          value: 'new',
+                          child: ListTile(
+                            leading: Icon(Icons.note_add_outlined),
+                            title: Text('新建账本'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: Key('open_ledger'),
+                          value: 'open',
+                          child: ListTile(
+                            leading: Icon(Icons.folder_open_outlined),
+                            title: Text('打开账本'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: Key('save_ledger'),
+                          value: 'save',
+                          child: ListTile(
+                            leading: Icon(Icons.save_outlined),
+                            title: Text('保存'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          key: Key('save_as_ledger'),
+                          value: 'save_as',
+                          child: ListTile(
+                            leading: Icon(Icons.save_as_outlined),
+                            title: Text('另存为'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
-                actions: [
-                  IconButton(
-                    key: const Key('settings'),
-                    icon: const Icon(Icons.settings_outlined),
-                    tooltip: '设置',
-                    onPressed: _openSettings,
-                  ),
-                  PopupMenuButton<String>(
-                    key: const Key('ledger_menu'),
-                    tooltip: '账本操作',
-                    icon: const Icon(Icons.more_vert),
-                    onSelected: (value) {
-                      switch (value) {
-                        case 'new':
-                          controller.newLedger();
-                        case 'open':
-                          _open();
-                        case 'save':
-                          _save();
-                        case 'save_as':
-                          _save(saveAs: true);
-                      }
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        key: Key('new_ledger'),
-                        value: 'new',
-                        child: ListTile(
-                          leading: Icon(Icons.note_add_outlined),
-                          title: Text('新建账本'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
+                body: compact
+                    ? _buildBody(context)
+                    : Row(
+                        children: [
+                          NavigationRail(
+                            selectedIndex: _tab,
+                            onDestinationSelected: _selectTab,
+                            labelType: NavigationRailLabelType.all,
+                            destinations: const [
+                              NavigationRailDestination(
+                                icon: Icon(Icons.receipt_long_outlined),
+                                label: Text('交易'),
+                              ),
+                              NavigationRailDestination(
+                                icon: Icon(Icons.account_tree_outlined),
+                                label: Text('账户'),
+                              ),
+                              NavigationRailDestination(
+                                icon: Icon(Icons.candlestick_chart_outlined),
+                                label: Text('投资'),
+                              ),
+                              NavigationRailDestination(
+                                icon: Icon(Icons.bar_chart_outlined),
+                                label: Text('报表'),
+                              ),
+                            ],
+                          ),
+                          const VerticalDivider(width: 1),
+                          Expanded(
+                            child: constraints.maxWidth >= Breakpoints.medium
+                                ? Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 960,
+                                      ),
+                                      child: _buildBody(context),
+                                    ),
+                                  )
+                                : _buildBody(context),
+                          ),
+                        ],
                       ),
-                      PopupMenuItem(
-                        key: Key('open_ledger'),
-                        value: 'open',
-                        child: ListTile(
-                          leading: Icon(Icons.folder_open_outlined),
-                          title: Text('打开账本'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      PopupMenuItem(
-                        key: Key('save_ledger'),
-                        value: 'save',
-                        child: ListTile(
-                          leading: Icon(Icons.save_outlined),
-                          title: Text('保存'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      ),
-                      PopupMenuItem(
-                        key: Key('save_as_ledger'),
-                        value: 'save_as',
-                        child: ListTile(
-                          leading: Icon(Icons.save_as_outlined),
-                          title: Text('另存为'),
-                          contentPadding: EdgeInsets.zero,
-                        ),
+                bottomNavigationBar: compact
+                    ? NavigationBar(
+                        selectedIndex: _tab,
+                        onDestinationSelected: _selectTab,
+                        destinations: const [
+                          NavigationDestination(
+                            icon: Icon(Icons.receipt_long_outlined),
+                            selectedIcon: Icon(Icons.receipt_long),
+                            label: '交易',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.account_tree_outlined),
+                            selectedIcon: Icon(Icons.account_tree),
+                            label: '账户',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.candlestick_chart_outlined),
+                            selectedIcon: Icon(Icons.candlestick_chart),
+                            label: '投资',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.bar_chart_outlined),
+                            selectedIcon: Icon(Icons.bar_chart),
+                            label: '报表',
+                          ),
+                        ],
+                      )
+                    : null,
+                // FAB 随 tab 切换：交易页=记账入口，账户页=添加账户。
+                // 账户按钮同样放在 Row 内，避免 Scaffold 把直接传入的扩展 FAB
+                // 识别成另一种切换动画，与交易 / 投资页的按钮组保持一致。
+                floatingActionButton: switch (_tab) {
+                  0 => _entryFab(context),
+                  1 => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FloatingActionButton.extended(
+                        key: const Key('add_account'),
+                        heroTag: 'add_account',
+                        onPressed: _addAccount,
+                        icon: const Icon(Icons.add),
+                        label: const Text('添加账户'),
                       ),
                     ],
                   ),
-                ],
+                  2 => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (compact)
+                        FloatingActionButton.small(
+                          key: const Key('sell_investment'),
+                          heroTag: 'sell_investment',
+                          tooltip: '卖出证券',
+                          onPressed: () => _openInvestmentEditor(
+                            InvestmentEditorAction.sell,
+                          ),
+                          child: const Icon(Icons.remove),
+                        )
+                      else
+                        FloatingActionButton.extended(
+                          key: const Key('sell_investment'),
+                          heroTag: 'sell_investment',
+                          tooltip: '卖出证券',
+                          onPressed: () => _openInvestmentEditor(
+                            InvestmentEditorAction.sell,
+                          ),
+                          extendedTextStyle: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0,
+                          ),
+                          icon: const Icon(Icons.remove),
+                          label: const Text('卖出'),
+                        ),
+                      const SizedBox(width: AppSpacing.md),
+                      if (compact)
+                        FloatingActionButton.small(
+                          key: const Key('dividend_investment'),
+                          heroTag: 'dividend_investment',
+                          tooltip: '记录分红',
+                          onPressed: () =>
+                              _openDividendEditor(DividendEditorAction.cash),
+                          child: const Icon(Icons.payments_outlined),
+                        )
+                      else
+                        FloatingActionButton.extended(
+                          key: const Key('dividend_investment'),
+                          heroTag: 'dividend_investment',
+                          tooltip: '记录分红',
+                          onPressed: () =>
+                              _openDividendEditor(DividendEditorAction.cash),
+                          extendedTextStyle: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0,
+                          ),
+                          icon: const Icon(Icons.payments_outlined),
+                          label: const Text('分红'),
+                        ),
+                      const SizedBox(width: AppSpacing.md),
+                      FloatingActionButton.extended(
+                        key: const Key('buy_investment'),
+                        heroTag: 'buy_investment',
+                        onPressed: () =>
+                            _openInvestmentEditor(InvestmentEditorAction.buy),
+                        extendedTextStyle: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                        ),
+                        icon: const Icon(Icons.add),
+                        label: const Text('买入'),
+                      ),
+                    ],
+                  ),
+                  _ => null,
+                },
               ),
-              body: compact
-                  ? _buildBody(context)
-                  : Row(
-                      children: [
-                        NavigationRail(
-                          selectedIndex: _tab,
-                          onDestinationSelected: _selectTab,
-                          labelType: NavigationRailLabelType.all,
-                          destinations: const [
-                            NavigationRailDestination(
-                              icon: Icon(Icons.receipt_long_outlined),
-                              label: Text('交易'),
-                            ),
-                            NavigationRailDestination(
-                              icon: Icon(Icons.account_tree_outlined),
-                              label: Text('账户'),
-                            ),
-                            NavigationRailDestination(
-                              icon: Icon(Icons.candlestick_chart_outlined),
-                              label: Text('投资'),
-                            ),
-                            NavigationRailDestination(
-                              icon: Icon(Icons.bar_chart_outlined),
-                              label: Text('报表'),
-                            ),
-                          ],
-                        ),
-                        const VerticalDivider(width: 1),
-                        Expanded(
-                          child: constraints.maxWidth >= Breakpoints.medium
-                              ? Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 960,
-                                    ),
-                                    child: _buildBody(context),
-                                  ),
-                                )
-                              : _buildBody(context),
-                        ),
-                      ],
-                    ),
-              bottomNavigationBar: compact
-                  ? NavigationBar(
-                      selectedIndex: _tab,
-                      onDestinationSelected: _selectTab,
-                      destinations: const [
-                        NavigationDestination(
-                          icon: Icon(Icons.receipt_long_outlined),
-                          selectedIcon: Icon(Icons.receipt_long),
-                          label: '交易',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.account_tree_outlined),
-                          selectedIcon: Icon(Icons.account_tree),
-                          label: '账户',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.candlestick_chart_outlined),
-                          selectedIcon: Icon(Icons.candlestick_chart),
-                          label: '投资',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.bar_chart_outlined),
-                          selectedIcon: Icon(Icons.bar_chart),
-                          label: '报表',
-                        ),
-                      ],
-                    )
-                  : null,
-              // FAB 随 tab 切换：交易页=记账入口，账户页=添加账户。
-              // 账户按钮同样放在 Row 内，避免 Scaffold 把直接传入的扩展 FAB
-              // 识别成另一种切换动画，与交易 / 投资页的按钮组保持一致。
-              floatingActionButton: switch (_tab) {
-                0 => _entryFab(context),
-                1 => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FloatingActionButton.extended(
-                      key: const Key('add_account'),
-                      heroTag: 'add_account',
-                      onPressed: _addAccount,
-                      icon: const Icon(Icons.add),
-                      label: const Text('添加账户'),
-                    ),
-                  ],
-                ),
-                2 => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (compact)
-                      FloatingActionButton.small(
-                        key: const Key('sell_investment'),
-                        heroTag: 'sell_investment',
-                        tooltip: '卖出证券',
-                        onPressed: () =>
-                            _openInvestmentEditor(InvestmentEditorAction.sell),
-                        child: const Icon(Icons.remove),
-                      )
-                    else
-                      FloatingActionButton.extended(
-                        key: const Key('sell_investment'),
-                        heroTag: 'sell_investment',
-                        tooltip: '卖出证券',
-                        onPressed: () =>
-                            _openInvestmentEditor(InvestmentEditorAction.sell),
-                        extendedTextStyle: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0,
-                        ),
-                        icon: const Icon(Icons.remove),
-                        label: const Text('卖出'),
-                      ),
-                    const SizedBox(width: AppSpacing.md),
-                    if (compact)
-                      FloatingActionButton.small(
-                        key: const Key('dividend_investment'),
-                        heroTag: 'dividend_investment',
-                        tooltip: '记录分红',
-                        onPressed: () =>
-                            _openDividendEditor(DividendEditorAction.cash),
-                        child: const Icon(Icons.payments_outlined),
-                      )
-                    else
-                      FloatingActionButton.extended(
-                        key: const Key('dividend_investment'),
-                        heroTag: 'dividend_investment',
-                        tooltip: '记录分红',
-                        onPressed: () =>
-                            _openDividendEditor(DividendEditorAction.cash),
-                        extendedTextStyle: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0,
-                        ),
-                        icon: const Icon(Icons.payments_outlined),
-                        label: const Text('分红'),
-                      ),
-                    const SizedBox(width: AppSpacing.md),
-                    FloatingActionButton.extended(
-                      key: const Key('buy_investment'),
-                      heroTag: 'buy_investment',
-                      onPressed: () =>
-                          _openInvestmentEditor(InvestmentEditorAction.buy),
-                      extendedTextStyle: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0,
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('买入'),
-                    ),
-                  ],
-                ),
-                _ => null,
-              },
             );
           },
         );

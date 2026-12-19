@@ -188,6 +188,51 @@ void main() {
     expect(find.text('支付宝'), findsOneWidget);
   });
 
+  testWidgets('从账户页进入聚焦投资页后，返回按钮与系统返回都先回账户页', (tester) async {
+    final controller = LedgerController();
+    controller.addBroker(date: '2026-01-01', code: 'HTZQ', name: '华泰证券');
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    Future<void> openFocusedBroker() async {
+      await tester.tap(find.text('账户'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('open_broker_Assets:Investments:HTZQ')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('investment_focus_label')), findsOneWidget);
+      expect(find.byKey(const Key('back_to_accounts')), findsOneWidget);
+    }
+
+    Future<void> expectBackOnAccounts() async {
+      expect(find.byKey(const Key('accounts_search')), findsOneWidget);
+      expect(find.byKey(const Key('investment_focus_label')), findsNothing);
+      expect(find.byKey(const Key('back_to_accounts')), findsNothing);
+    }
+
+    await openFocusedBroker();
+    await tester.tap(find.byKey(const Key('back_to_accounts')));
+    await tester.pumpAndSettle();
+    await expectBackOnAccounts();
+
+    // 系统返回键 / 侧滑返回只回退来源 tab，不直接退出应用。
+    await openFocusedBroker();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await expectBackOnAccounts();
+
+    // 手动切换导航后清空临时返回状态，再进投资页是总览。
+    await openFocusedBroker();
+    await tester.tap(find.text('交易'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('investment_focus_label')), findsNothing);
+    expect(find.byKey(const Key('back_to_accounts')), findsNothing);
+  });
+
   testWidgets('非标准路径 broker 账户仍按完整路径归集现金和持仓', (tester) async {
     final controller = LedgerController(
       document: LedgerDocument.parse(
