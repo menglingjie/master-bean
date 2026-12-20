@@ -6,8 +6,16 @@ import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
+import 'widgets/date_range_label.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/section_card.dart';
+
+/// 点击收支账户：附带当前报表时间范围，供交易页沿用。
+typedef OpenAccountCallback = void Function(
+  String account,
+  DateTime? from,
+  DateTime? to,
+);
 
 /// 投资平台现金账户：标准 `Assets:Investments:` 旧账本路径，或账本中任何
 /// 带 `type: "broker"` 元数据的平台及其子账户（不要求固定路径层级）。
@@ -24,6 +32,12 @@ bool _isInvestmentCashAccount(LedgerController controller, String account) {
 class ReportPage extends StatefulWidget {
   final LedgerController controller;
 
+  /// 收支表时间范围（闭区间）；null = 不限制该端（全部时间）。
+  /// 由上层持有，保证离开报表页再返回时范围不丢失。
+  final DateTime? from;
+  final DateTime? to;
+  final void Function(DateTime? from, DateTime? to) onRangeChanged;
+
   /// 初始子页签（0 资产负债 / 1 收支 / 2 试算平衡）。
   /// 从收支页跳转交易页后返回时，由上层恢复原位置。
   final int initialTab;
@@ -32,11 +46,14 @@ class ReportPage extends StatefulWidget {
   final ValueChanged<int>? onTabChanged;
 
   /// 点击收支明细中的账户：跳转交易页并按该账户筛选。
-  final ValueChanged<String>? onOpenAccount;
+  final OpenAccountCallback? onOpenAccount;
 
   const ReportPage({
     super.key,
     required this.controller,
+    required this.from,
+    required this.to,
+    required this.onRangeChanged,
     this.initialTab = 0,
     this.onTabChanged,
     this.onOpenAccount,
@@ -58,20 +75,10 @@ class _ReportPageState extends State<ReportPage>
         : (widget.initialTab > 2 ? 2 : widget.initialTab),
   );
 
-  /// 收支表时间范围（闭区间）；null = 不限制该端（全部时间）。
-  /// 默认当前自然月；当月无交易时回退全部时间（避免打开就是空报表）。
-  DateTime? _from;
-  DateTime? _to;
-
   @override
   void initState() {
     super.initState();
     _tabs.addListener(_reportTabChanged);
-    final now = DateTime.now();
-    if (controller.txnMonths.contains(_monthKey(now))) {
-      _from = DateTime(now.year, now.month);
-      _to = DateTime(now.year, now.month + 1, 0);
-    }
   }
 
   void _reportTabChanged() {
@@ -83,13 +90,6 @@ class _ReportPageState extends State<ReportPage>
     _tabs.removeListener(_reportTabChanged);
     _tabs.dispose();
     super.dispose();
-  }
-
-  void _setRange(DateTime? from, DateTime? to) {
-    setState(() {
-      _from = from;
-      _to = to;
-    });
   }
 
   @override
@@ -117,10 +117,16 @@ class _ReportPageState extends State<ReportPage>
               _IncomeStatement(
                 controller: controller,
                 names: names,
-                from: _from,
-                to: _to,
-                onRangeChanged: _setRange,
-                onOpenAccount: widget.onOpenAccount,
+                from: widget.from,
+                to: widget.to,
+                onRangeChanged: widget.onRangeChanged,
+                onOpenAccount: widget.onOpenAccount == null
+                    ? null
+                    : (account) => widget.onOpenAccount!(
+                        account,
+                        widget.from,
+                        widget.to,
+                      ),
               ),
               _TrialBalance(report: controller.report),
             ],
@@ -615,7 +621,7 @@ class _RangeChipState extends State<_RangeChip> {
             const Icon(Icons.date_range, size: 18),
             const SizedBox(width: AppSpacing.xs),
             Text(
-              _rangeLabel(widget.from, widget.to),
+              formatDateRangeLabel(widget.from, widget.to),
               style: theme.textTheme.labelLarge?.copyWith(
                 color: fg,
                 fontWeight: _filtered ? FontWeight.w600 : null,
@@ -1030,40 +1036,10 @@ class _Line extends StatelessWidget {
   }
 }
 
-/// 当前自然月 key（YYYY-MM，与账本交易月份同格式）。
-String _monthKey(DateTime d) =>
-    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
-
-/// 日期 → YYYY-MM-DD。
-String _dateKey(DateTime d) =>
-    '${_monthKey(d)}-${d.day.toString().padLeft(2, '0')}';
-
 /// 月份 key（YYYY-MM）→ `2026年12月`。
 String _monthLabel(String month) {
   final p = month.split('-');
   if (p.length != 2) return month;
   final m = int.tryParse(p[1]);
   return m == null ? month : '${p[0]}年$m月';
-}
-
-/// 范围标签：整月 → `2026年12月`；整年 → `2026年`；
-/// 其余 → `起 ~ 止`（同日只显示一天）；无范围 → `全部时间`。
-String _rangeLabel(DateTime? from, DateTime? to) {
-  if (from == null || to == null) return '全部时间';
-  final fullMonth =
-      from.day == 1 &&
-      to.day == DateUtils.getDaysInMonth(to.year, to.month) &&
-      from.year == to.year &&
-      from.month == to.month;
-  if (fullMonth) return '${from.year}年${from.month}月';
-  final fullYear =
-      from.day == 1 &&
-      from.month == 1 &&
-      to.day == 31 &&
-      to.month == 12 &&
-      from.year == to.year;
-  if (fullYear) return '${from.year}年';
-  final f = _dateKey(from);
-  final t = _dateKey(to);
-  return f == t ? f : '$f ~ $t';
 }

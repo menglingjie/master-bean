@@ -1489,6 +1489,69 @@ void main() {
     expect(find.text('支出合计'), findsOneWidget);
   });
 
+  testWidgets('报表-收支：跳转交易页带上时间范围，返回后范围保留', (tester) async {
+    final now = DateTime.now();
+    final lastYear = now.year - 1;
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n'
+        '${isoDate(DateTime(lastYear, 6, 1))} * "去年午餐"\n'
+        '  Expenses:Food  20.00 CNY\n'
+        '  Assets:Bank  -20.00 CNY\n'
+        '${isoDate(DateTime(now.year, now.month, 10))} * "今年午餐"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank  -35.00 CNY\n',
+      ),
+    );
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('报表'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收支'));
+    await tester.pumpAndSettle();
+
+    // 时间范围切到「本年」。
+    await tester.tap(find.byKey(const Key('report_range')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本年 · ${now.year}年'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('report_range')),
+        matching: find.text('${now.year}年'),
+      ),
+      findsOneWidget,
+    );
+
+    // 点击账户 → 交易页沿用「本年」范围，只显示今年交易。
+    await tester.tap(find.text('Expenses:Food'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('txn_toggle_month')),
+        matching: find.text('${now.year}年'),
+      ),
+      findsOneWidget,
+    );
+    Finder txnRow(String text) =>
+        find.descendant(of: find.byType(ListView), matching: find.text(text));
+    expect(txnRow('今年午餐'), findsOneWidget);
+    expect(txnRow('去年午餐'), findsNothing);
+
+    // 返回收支页：时间范围仍是「本年」。
+    await tester.tap(find.byKey(const Key('back_to_report')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('report_range')),
+        matching: find.text('${now.year}年'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('一句话记账：LLM 草稿预填编辑器并保存', (tester) async {
     final controller = LedgerController()..newLedger();
     final draft = Transaction(

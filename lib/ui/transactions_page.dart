@@ -5,6 +5,7 @@ import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/account_picker_field.dart';
 import 'widgets/amount_text.dart';
+import 'widgets/date_range_label.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/section_card.dart';
 
@@ -16,6 +17,10 @@ import 'widgets/section_card.dart';
 class TransactionsPage extends StatefulWidget {
   final LedgerController controller;
   final String? month;
+
+  /// 显式日期范围（闭区间），优先级高于 [month]；来自报表收支页的时间范围。
+  final DateTime? rangeFrom;
+  final DateTime? rangeTo;
   final String query;
   final String? account;
   final ValueChanged<String?> onMonthChanged;
@@ -29,6 +34,8 @@ class TransactionsPage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.month,
+    this.rangeFrom,
+    this.rangeTo,
     required this.query,
     required this.account,
     required this.onMonthChanged,
@@ -94,11 +101,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
       widget.month,
       widget.query,
       account: widget.account,
+      from: widget.rangeFrom,
+      to: widget.rangeTo,
     );
     return Column(
       children: [
         _FilterBar(
           month: widget.month,
+          rangeFrom: widget.rangeFrom,
+          rangeTo: widget.rangeTo,
           query: widget.query,
           account: widget.account,
           openPanel: _panel,
@@ -153,6 +164,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   child: _MonthChips(
                     months: _months,
                     month: widget.month,
+                    rangeActive:
+                        widget.rangeFrom != null || widget.rangeTo != null,
                     onChanged: widget.onMonthChanged,
                   ),
                 ),
@@ -180,24 +193,35 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 }
 
-/// 月份 + 关键词 + 账户过滤（沿用原有谓词，来源 ledger_home_page）。
+/// 时间（月份或日期范围）+ 关键词 + 账户过滤（来源 ledger_home_page）。
 List<TransactionEntry> filterTransactions(
   LedgerController controller,
   String? month,
   String query, {
   String? account,
+  DateTime? from,
+  DateTime? to,
 }) {
+  final fromKey = from == null ? null : isoDateOf(from);
+  final toKey = to == null ? null : isoDateOf(to);
+  final hasRange = fromKey != null || toKey != null;
   // 无筛选时直接用已缓存的全量排序结果。
-  if (month == null && query.isEmpty && account == null) {
+  if (month == null && query.isEmpty && account == null && !hasRange) {
     return controller.transactions;
   }
 
   final accountNames = {for (final a in controller.accounts) a.account: a.name};
   final needle = query.toLowerCase();
-  // 先按月份/关键词/账户过滤，再只对命中结果排序。
+  // 先按时间/关键词/账户过滤，再只对命中结果排序。
   return controller.transactionsWhere((e) {
     final t = e.txn;
-    if (month != null && !t.date.startsWith(month)) return false;
+    // 显式日期范围（来自报表收支页）优先于月份筛选。
+    if (hasRange) {
+      if (fromKey != null && t.date.compareTo(fromKey) < 0) return false;
+      if (toKey != null && t.date.compareTo(toKey) > 0) return false;
+    } else if (month != null && !t.date.startsWith(month)) {
+      return false;
+    }
     if (account != null && !t.postings.any((p) => p.account == account)) {
       return false;
     }
@@ -226,6 +250,8 @@ List<TransactionEntry> filterTransactions(
 /// 工具条：概览 / 搜索 / 账户 / 时间筛选四枚开关，默认收起。
 class _FilterBar extends StatelessWidget {
   final String? month;
+  final DateTime? rangeFrom;
+  final DateTime? rangeTo;
   final String query;
   final String? account;
   final _FilterPanel openPanel;
@@ -233,11 +259,18 @@ class _FilterBar extends StatelessWidget {
 
   const _FilterBar({
     required this.month,
+    required this.rangeFrom,
+    required this.rangeTo,
     required this.query,
     required this.account,
     required this.openPanel,
     required this.onToggle,
   });
+
+  /// 时间筛选标签：显式范围优先，其次月份，最后全部月份。
+  String get _timeLabel => rangeFrom != null || rangeTo != null
+      ? formatDateRangeLabel(rangeFrom, rangeTo)
+      : (month ?? '全部月份');
 
   @override
   Widget build(BuildContext context) {
@@ -282,14 +315,14 @@ class _FilterBar extends StatelessWidget {
               ),
             ],
           ),
-          // 右侧：时间筛选（当前选中月），超窄屏时才允许省略标签。
+          // 右侧：时间筛选（月份或日期范围），超窄屏时才允许省略标签。
           Expanded(
             child: Align(
               alignment: Alignment.centerRight,
               child: _FilterToggle(
                 key: const Key('txn_toggle_month'),
                 icon: Icons.calendar_today_outlined,
-                label: month ?? '全部月份',
+                label: _timeLabel,
                 active: openPanel == _FilterPanel.month,
                 chevron: true,
                 onTap: () => onToggle(_FilterPanel.month),
@@ -596,11 +629,15 @@ class _AccountFilterDropdown extends StatelessWidget {
 class _MonthChips extends StatelessWidget {
   final List<String> months;
   final String? month;
+
+  /// 是否处于显式日期范围筛选；此时不选中任何月份 chip。
+  final bool rangeActive;
   final ValueChanged<String?> onChanged;
 
   const _MonthChips({
     required this.months,
     required this.month,
+    required this.rangeActive,
     required this.onChanged,
   });
 
@@ -636,7 +673,8 @@ class _MonthChips extends StatelessWidget {
             ChoiceChip(
               key: const Key('txn_month_all'),
               label: const Text('全部月份'),
-              selected: month == null,
+              // 显式日期范围生效时，月份筛选并未选中。
+              selected: month == null && !rangeActive,
               onSelected: (_) => onChanged(null),
             ),
             for (final m in months) ...[

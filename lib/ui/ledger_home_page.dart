@@ -25,6 +25,7 @@ import 'transaction_editor_page.dart';
 import 'transactions_page.dart';
 import 'update_available_dialog.dart';
 import 'update_prices_dialog.dart';
+import 'widgets/date_range_label.dart';
 
 const _ledgerFileExtensions = ['bean', 'beancount', 'txt'];
 
@@ -72,8 +73,27 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   /// 从收支跳转交易页后返回时恢复到收支页。
   int _reportSubTab = 0;
 
+  /// 报表收支页时间范围（闭区间），由上层持有：
+  /// 离开报表页再返回、或跳转交易页后返回时都不丢失。
+  DateTime? _reportFrom;
+  DateTime? _reportTo;
+
+  /// 交易页显式日期范围（来自报表收支页）；非空时优先于月份筛选。
+  DateTime? _txnFrom;
+  DateTime? _txnTo;
+
   /// 从报表收支页跳转交易页前保存的交易筛选，返回报表时恢复。
-  ({String? account, String? month, String query})? _savedTxnFilter;
+  ({
+    String? account,
+    String? month,
+    String query,
+    DateTime? from,
+    DateTime? to,
+  })?
+  _savedTxnFilter;
+
+  /// 用于识别账本切换（新文档实例）后重置报表默认范围。
+  LedgerDocument? _trackedDoc;
 
   /// Android SAF 文档读写通道；其他平台仍走 file_picker / dart:io。
   final _androidFiles = const AndroidLedgerFileChannel();
@@ -91,12 +111,40 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     // 自动保存写回：Android SAF 文档没有本地路径，需经平台通道异步写入；
     // 其他平台 saveExternal 保持 null（本地路径由控制器同步写盘）。
     controller.saveExternal = _writeBackAndroidDocument;
+    _resetReportRangeToDefault();
+    _trackedDoc = controller.doc;
+    controller.addListener(_onLedgerChanged);
     if (widget.updateChecker != null) {
       // 首帧后异步检查，网络状况不会拖延应用启动或账本恢复。
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _checkForUpdate();
       });
     }
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_onLedgerChanged);
+    super.dispose();
+  }
+
+  /// 报表默认范围：当前自然月有交易则选当月，否则不限（全部时间）。
+  void _resetReportRangeToDefault() {
+    final now = DateTime.now();
+    if (controller.txnMonths.contains(_currentMonth())) {
+      _reportFrom = DateTime(now.year, now.month);
+      _reportTo = DateTime(now.year, now.month + 1, 0);
+    } else {
+      _reportFrom = null;
+      _reportTo = null;
+    }
+  }
+
+  /// 账本切换到新文档（新建/打开）时重置报表范围，避免沿用旧账本的月份。
+  void _onLedgerChanged() {
+    if (identical(_trackedDoc, controller.doc)) return;
+    _trackedDoc = controller.doc;
+    setState(_resetReportRangeToDefault);
   }
 
   Future<void> _checkForUpdate() async {
@@ -546,16 +594,30 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     });
   }
 
-  /// 报表收支页点击账户：跳到交易页并按该账户筛选。
+  /// 报表收支页点击账户：跳到交易页并按该账户 + 报表时间范围筛选。
   /// 记录来源 tab 与原有交易筛选，返回报表时恢复。
-  void _openTransactionsForAccount(String account) {
+  void _openTransactionsForAccount(
+    String account,
+    DateTime? from,
+    DateTime? to,
+  ) {
+    // 整月范围映射到月份筛选，让月份 chip 保持选中、交互一致；
+    // 整年/自定义范围则用显式日期范围（月份 chip 不选中）。
+    final month = fullMonthKeyOf(from, to);
     setState(() {
       _returnTab = _tab;
-      _savedTxnFilter = (account: _account, month: _month, query: _query);
+      _savedTxnFilter = (
+        account: _account,
+        month: _month,
+        query: _query,
+        from: _txnFrom,
+        to: _txnTo,
+      );
       _tab = _tabTransactions;
       _account = account;
-      // 展示该账户的全部交易，避免报表范围外的月份把结果挡住。
-      _month = null;
+      _month = month;
+      _txnFrom = month == null ? from : null;
+      _txnTo = month == null ? to : null;
       _query = '';
     });
   }
@@ -574,6 +636,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         _account = saved.account;
         _month = saved.month;
         _query = saved.query;
+        _txnFrom = saved.from;
+        _txnTo = saved.to;
         _savedTxnFilter = null;
       }
     });
@@ -590,8 +654,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 
   /// 返回按钮文案：账户页 → 投资页回账户；报表收支 → 交易页回报表。
-  String get _backTooltip =>
-      _returnTab == _tabAccounts ? '返回账户' : '返回报表';
+  String get _backTooltip => _returnTab == _tabAccounts ? '返回账户' : '返回报表';
 
   /// 返回按钮 key：区分来源，便于测试与无障碍定位。
   Key get _backKey => _returnTab == _tabAccounts
@@ -1115,9 +1178,16 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       0 => TransactionsPage(
         controller: controller,
         month: _month,
+        rangeFrom: _txnFrom,
+        rangeTo: _txnTo,
         query: _query,
         account: _account,
-        onMonthChanged: (m) => setState(() => _month = m),
+        // 手动选择月份时退出显式范围筛选。
+        onMonthChanged: (m) => setState(() {
+          _month = m;
+          _txnFrom = null;
+          _txnTo = null;
+        }),
         onQueryChanged: (q) => setState(() => _query = q),
         onAccountChanged: (a) => setState(() => _account = a),
         onEdit: _editTransaction,
@@ -1160,6 +1230,13 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       ),
       _ => ReportPage(
         controller: controller,
+        // 报表范围由上层持有：跳转交易页/切换 tab 再返回都不丢失。
+        from: _reportFrom,
+        to: _reportTo,
+        onRangeChanged: (from, to) => setState(() {
+          _reportFrom = from;
+          _reportTo = to;
+        }),
         initialTab: _reportSubTab,
         // 记住报表子页签，从收支跳转交易页后返回仍停在收支页。
         onTabChanged: (index) => _reportSubTab = index,
