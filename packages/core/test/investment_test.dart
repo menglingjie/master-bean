@@ -412,6 +412,97 @@ void main() {
       expect(plan.transaction.postings[1].cost!.date, '2026-02-10');
     });
 
+    test('同日不同成本批次按录入顺序 FIFO 结转，预览与入账一致', () {
+      final doc = LedgerDocument.parse('');
+      for (final (narration, price) in [('买入 A', '100'), ('买入 B', '120')]) {
+        doc.appendTransaction(
+          buildBuy(
+            date: '2026-01-05',
+            securityAccount: securityAccount,
+            cashAccount: cashAccount,
+            feeAccount: feeAccount,
+            commodity: commodity,
+            units: d('10'),
+            price: d(price),
+            currency: 'CNY',
+            narration: narration,
+          ),
+        );
+      }
+
+      SellPlan sell() => planSell(
+        doc,
+        date: '2026-01-06',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d('10'),
+        price: d('150'),
+        currency: 'CNY',
+      );
+
+      final preview = sell();
+      expect(preview.lots, hasLength(1));
+      expect(preview.lots.single.lot.costPerUnit, d('100'));
+      expect(preview.lots.single.units.toPlainString(), '10');
+      expect(preview.costBasis.toPlainString(), '1000');
+      expect(preview.gain.toPlainString(), '500');
+      expect(preview.transaction.postings.first.cost!.number, d('100'));
+
+      // 多次运行必须选择同一批次，不依赖 List.sort 的稳定性。
+      for (var i = 0; i < 5; i++) {
+        final again = sell();
+        expect(again.lots.single.lot.costPerUnit, d('100'));
+        expect(again.costBasis.toPlainString(), '1000');
+      }
+
+      doc.appendTransaction(preview.transaction);
+      final report = InvestmentReport.build(doc);
+      expect(report.warnings, isEmpty);
+      expect(report.realizedGain['CNY']!.toPlainString(), '500');
+      expect(report.holdings.single.units.toPlainString(), '10');
+      // 首批 100 已结转，剩余为同日第二批 120。
+      expect(report.holdings.single.costBasis.toPlainString(), '1200');
+      expect(report.holdings.single.averageCost.toPlainString(), '120.000000');
+    });
+
+    test('同日批次按录入顺序而非成本高低结转', () {
+      final doc = LedgerDocument.parse('');
+      for (final (narration, price) in [('买入 B', '120'), ('买入 A', '100')]) {
+        doc.appendTransaction(
+          buildBuy(
+            date: '2026-01-05',
+            securityAccount: securityAccount,
+            cashAccount: cashAccount,
+            feeAccount: feeAccount,
+            commodity: commodity,
+            units: d('10'),
+            price: d(price),
+            currency: 'CNY',
+            narration: narration,
+          ),
+        );
+      }
+
+      final sale = planSell(
+        doc,
+        date: '2026-01-06',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d('10'),
+        price: d('150'),
+        currency: 'CNY',
+      );
+      expect(sale.lots.single.lot.costPerUnit, d('120'));
+      expect(sale.costBasis.toPlainString(), '1200');
+      expect(sale.gain.toPlainString(), '300');
+    });
+
     test('剩余持仓、成本/市值、已实现盈亏与费用', () {
       final doc = buildTwoBuys();
       doc.appendTransaction(

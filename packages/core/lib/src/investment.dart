@@ -88,6 +88,12 @@ final class Lot {
   final Decimal costPerUnit;
   final String currency;
 
+  /// 批次在账本中的原始录入顺序，用于同日批次的稳定 FIFO tie-break。
+  ///
+  /// 同一取得日期可能存在多个不同成本批次；只按日期排序会依赖
+  /// `List.sort` 的稳定性（Dart 不保证），导致结转成本不确定。
+  final int sequence;
+
   const Lot({
     required this.account,
     required this.commodity,
@@ -95,6 +101,7 @@ final class Lot {
     required this.units,
     required this.costPerUnit,
     required this.currency,
+    this.sequence = 0,
   });
 
   Decimal get costBasis => units * costPerUnit;
@@ -106,7 +113,18 @@ final class Lot {
     units: units ?? this.units,
     costPerUnit: costPerUnit,
     currency: currency,
+    sequence: sequence,
   );
+}
+
+/// FIFO 排序：先按取得日期，再按批次原始录入顺序。
+///
+/// 买入、卖出扣减和卖出预览必须共用这一规则，保证同日多个成本批次
+/// 始终按录入顺序结转，预览与最终入账结果一致。
+int _compareLotsByFifo(Lot a, Lot b) {
+  final byDate = a.acquiredDate.compareTo(b.acquiredDate);
+  if (byDate != 0) return byDate;
+  return a.sequence.compareTo(b.sequence);
 }
 
 /// 一个证券账户的当前持仓。
@@ -353,6 +371,7 @@ final class _LotChange {
   final String acquiredDate;
   final Decimal costPerUnit;
   final String currency;
+  final int sequence;
   final Decimal delta;
 
   const _LotChange({
@@ -362,6 +381,7 @@ final class _LotChange {
     required this.acquiredDate,
     required this.costPerUnit,
     required this.currency,
+    required this.sequence,
     required this.delta,
   });
 
@@ -370,7 +390,8 @@ final class _LotChange {
       lot.commodity == commodity &&
       lot.acquiredDate == acquiredDate &&
       lot.costPerUnit == costPerUnit &&
-      lot.currency == currency;
+      lot.currency == currency &&
+      lot.sequence == sequence;
 
   _LotChange inverse() => _LotChange(
     key: key,
@@ -379,6 +400,7 @@ final class _LotChange {
     acquiredDate: acquiredDate,
     costPerUnit: costPerUnit,
     currency: currency,
+    sequence: sequence,
     delta: -delta,
   );
 
@@ -389,6 +411,7 @@ final class _LotChange {
     units: units,
     costPerUnit: costPerUnit,
     currency: currency,
+    sequence: sequence,
   );
 }
 
@@ -557,6 +580,8 @@ final class _Inventory {
         final byDate = a.$2.txn.date.compareTo(b.$2.txn.date);
         return byDate != 0 ? byDate : a.$1.compareTo(b.$1);
       });
+    // 批次录入顺序：同日多批次 FIFO 的稳定 tie-break，必须跨多次构建保持一致。
+    var nextSequence = 0;
 
     void accumulate(Map<String, Decimal> map, String currency, Decimal value) {
       map.update(currency, (v) => v + value, ifAbsent: () => value);
@@ -640,12 +665,15 @@ final class _Inventory {
                   lot.currency == cost.currency &&
                   lot.units.compareTo(Decimal.fromInt(0)) > 0,
             );
+            final int sequence;
             if (existingIndex >= 0) {
               final existing = accountLots[existingIndex];
+              sequence = existing.sequence;
               accountLots[existingIndex] = existing.copyWith(
                 units: existing.units + units,
               );
             } else {
+              sequence = nextSequence++;
               accountLots.add(
                 Lot(
                   account: posting.account,
@@ -654,6 +682,7 @@ final class _Inventory {
                   units: units,
                   costPerUnit: cost.number,
                   currency: cost.currency,
+                  sequence: sequence,
                 ),
               );
             }
@@ -665,6 +694,7 @@ final class _Inventory {
                 acquiredDate: acquiredDate,
                 costPerUnit: cost.number,
                 currency: cost.currency,
+                sequence: sequence,
                 delta: units,
               ),
             );
@@ -691,7 +721,7 @@ final class _Inventory {
           var remaining = -units;
           var removedCost = Decimal.fromInt(0);
           var removedUnits = Decimal.fromInt(0);
-          accountLots.sort((a, b) => a.acquiredDate.compareTo(b.acquiredDate));
+          accountLots.sort(_compareLotsByFifo);
           for (var i = 0; i < accountLots.length && !remaining.isZero; i++) {
             final lot = accountLots[i];
             if (lot.units.compareTo(Decimal.fromInt(0)) <= 0 ||
@@ -716,6 +746,7 @@ final class _Inventory {
                 acquiredDate: lot.acquiredDate,
                 costPerUnit: lot.costPerUnit,
                 currency: lot.currency,
+                sequence: lot.sequence,
                 delta: -take,
               ),
             );
@@ -739,6 +770,7 @@ final class _Inventory {
               units: -remaining,
               costPerUnit: cost.number,
               currency: cost.currency,
+              sequence: nextSequence++,
             );
             accountLots.add(negativeLot);
             lotChanges.add(
@@ -749,6 +781,7 @@ final class _Inventory {
                 acquiredDate: negativeLot.acquiredDate,
                 costPerUnit: negativeLot.costPerUnit,
                 currency: negativeLot.currency,
+                sequence: negativeLot.sequence,
                 delta: -remaining,
               ),
             );
@@ -1058,7 +1091,7 @@ SellPlan planSell(
         in inventory.lots[_LotKey.of(securityAccount, commodity)] ??
             const <Lot>[])
       if (lot.units.compareTo(zero) > 0 && lot.currency == currency) lot,
-  ]..sort((a, b) => a.acquiredDate.compareTo(b.acquiredDate));
+  ]..sort(_compareLotsByFifo);
   final available = availableLots.fold<Decimal>(
     zero,
     (sum, lot) => sum + lot.units,
