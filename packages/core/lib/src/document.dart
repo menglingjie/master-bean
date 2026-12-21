@@ -153,9 +153,21 @@ final class LedgerDocument {
 
   /// 更新账户备注名称：替换/新增/删除 `name` meta 行，其他行原样保留。
   /// [name] 为 null 或空字符串时删除别名。
-  void updateOpenName(OpenEntry entry, String? name) {
+  ///
+  /// 本方法会替换 [entry] 对应的 [OpenEntry] 对象并返回新对象；旧引用随即失效，
+  /// 调用方应更新引用后再做后续编辑，否则会抛出 StateError('账户条目不存在')。
+  OpenEntry updateOpenName(OpenEntry entry, String? name) {
     final index = entries.indexOf(entry);
     if (index < 0) throw StateError('账户条目不存在');
+    final result = _updateOpenNameAt(index, name);
+    _markChanged();
+    return result;
+  }
+
+  /// 就地更新 [entries][index] 处 OpenEntry 的别名行，返回新对象；不推进 revision，
+  /// 供 [updateOpenName] 与 [editAccount] 组合复用，保证一次逻辑编辑只推进一次版本。
+  OpenEntry _updateOpenNameAt(int index, String? name) {
+    final entry = entries[index] as OpenEntry;
     final effective = (name == null || name.isEmpty) ? null : name;
     final lines = <String>[entry.rawLines.first];
     var replaced = false;
@@ -187,7 +199,7 @@ final class LedgerDocument {
       metadata: metadata,
       bookingMethod: entry.bookingMethod,
     );
-    _markChanged();
+    return entries[index] as OpenEntry;
   }
 
   /// 追加 close 指令；账户未 open 或已关闭时抛异常。
@@ -220,7 +232,15 @@ final class LedgerDocument {
 
   /// 编辑账户：开户日期/货币/别名，以及账户名（级联更新所有历史引用）。
   /// 参数为 null 表示该项不变；[name] 传空字符串表示删除别名。
-  void editAccount(
+  ///
+  /// 全部参数校验通过后才修改文档，且只推进一次 [revision]；任一校验失败
+  /// （非法日期/账户/币种、metadata key 非法、目标账户已存在、条目已失效）时
+  /// 文档保持不变、[revision] 不变，并抛出 [ArgumentError]/[StateError]。
+  ///
+  /// 本方法会替换 [entry] 对应的 [OpenEntry] 对象（账户名变更时还会替换引用它的
+  /// 交易/指令对象），返回新的 [OpenEntry]；旧引用随即失效，调用方应更新引用后再
+  /// 继续编辑，否则会抛出 StateError('账户条目不存在')。
+  OpenEntry editAccount(
     OpenEntry entry, {
     String? date,
     String? account,
@@ -229,11 +249,11 @@ final class LedgerDocument {
   }) {
     final index = entries.indexOf(entry);
     if (index < 0) throw StateError('账户条目不存在');
-    _markChanged();
     final oldAccount = entry.account;
     final newAccount = account ?? oldAccount;
     final newDate = date ?? entry.date;
     final newCurrencies = currencies ?? entry.currencies;
+    // 先做全部校验：任何非法输入都不改动文档、不推进 revision。
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(newDate)) {
       throw ArgumentError('非法日期: $newDate');
     }
@@ -250,6 +270,7 @@ final class LedgerDocument {
         openDirectives.any((e) => e.account == newAccount)) {
       throw StateError('目标账户已存在: $newAccount');
     }
+    // 校验通过，替换条目对象（旧引用在此失效）。
     final firstLine =
         '$newDate open $newAccount'
         '${newCurrencies.isEmpty ? '' : ' ${newCurrencies.join(',')}'}'
@@ -264,7 +285,8 @@ final class LedgerDocument {
       bookingMethod: entry.bookingMethod,
     );
     if (name != null) {
-      updateOpenName(entries[index] as OpenEntry, name);
+      // 别名变更复用内部实现，避免二次推进 revision。
+      _updateOpenNameAt(index, name);
     }
     if (newAccount != oldAccount) {
       // 券商是分组账户，重命名时必须连同现金和证券子账户一起迁移。
@@ -274,20 +296,30 @@ final class LedgerDocument {
                 .where((name) => name.startsWith('$oldAccount:'))
                 .toList()
           : const <String>[];
-      renameAccount(oldAccount, newAccount);
+      _renameAccountAt(oldAccount, newAccount);
       for (final descendant in descendants) {
-        renameAccount(
+        _renameAccountAt(
           descendant,
           '$newAccount${descendant.substring(oldAccount.length)}',
         );
       }
     }
+    _markChanged();
+    return entries[index] as OpenEntry;
   }
 
   /// 级联重命名账户：只替换账户引用位置（open/close/balance 的账户列、
   /// 交易 posting 的账户列），摘要、收款方、metadata 与注释保持原文。
   /// 账户 token 必须完整匹配，不会误伤更长账户名的前缀；[RawEntry] 不替换。
+  /// 本方法会替换引用该账户的条目对象，原账户对应的 [OpenEntry] 引用失效。
   void renameAccount(String oldAccount, String newAccount) {
+    _renameAccountAt(oldAccount, newAccount);
+    _markChanged();
+  }
+
+  /// [renameAccount] 的核心实现：替换账户引用位置，不推进 revision，
+  /// 供 [editAccount] 组合复用，保证一次逻辑编辑只推进一次版本。
+  void _renameAccountAt(String oldAccount, String newAccount) {
     if (!Account.isValid(newAccount)) {
       throw ArgumentError('非法账户: $newAccount');
     }
@@ -313,7 +345,6 @@ final class LedgerDocument {
         entries[i] = parseSingleEntry(newLines);
       }
     }
-    _markChanged();
   }
 
   /// 追加证券/商品主数据。名称、代码、市场、类型等以 meta 保存。

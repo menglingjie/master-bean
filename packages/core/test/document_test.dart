@@ -349,6 +349,112 @@ void main() {
       expect(reparsed.openDirectives.length, 2);
     });
 
+    test('editAccount 失败时 revision 不变且不修改文档', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Bank CNY\n'
+        '2026-01-01 open Assets:Cash CNY\n',
+      );
+      final entry = doc.openDirectives.first;
+      final before = doc.revision;
+      final beforeText = doc.toText();
+
+      // 非法日期
+      expect(
+        () => doc.editAccount(entry, date: '2026/01/01'),
+        throwsArgumentError,
+      );
+      expect(doc.revision, before);
+      expect(doc.toText(), beforeText);
+
+      // 非法账户
+      expect(
+        () => doc.editAccount(entry, account: 'Foo:Bar'),
+        throwsArgumentError,
+      );
+      expect(doc.revision, before);
+      expect(doc.toText(), beforeText);
+
+      // 非法币种
+      expect(
+        () => doc.editAccount(entry, currencies: ['cny']),
+        throwsArgumentError,
+      );
+      expect(doc.revision, before);
+      expect(doc.toText(), beforeText);
+
+      // 目标账户已存在
+      expect(
+        () => doc.editAccount(entry, account: 'Assets:Cash'),
+        throwsStateError,
+      );
+      expect(doc.revision, before);
+      expect(doc.toText(), beforeText);
+
+      // 所有失败都不替换条目，旧引用仍可继续使用
+      expect(doc.openDirectives.first, same(entry));
+    });
+
+    test('editAccount 成功编辑只推进一次 revision 并返回新条目', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Bank CNY\n'
+        '  name: "银行卡"\n',
+      );
+      final entry = doc.openDirectives.single;
+      final before = doc.revision;
+
+      final updated = doc.editAccount(
+        entry,
+        date: '2025-06-01',
+        account: 'Assets:Bank:CMB',
+        currencies: ['CNY', 'USD'],
+        name: '招行卡',
+      );
+
+      // 组合修改（日期 + 账户名级联 + 币种 + 别名）只产生一次版本变更
+      expect(doc.revision, before + 1);
+      expect(updated.date, '2025-06-01');
+      expect(updated.account, 'Assets:Bank:CMB');
+      expect(updated.currencies, ['CNY', 'USD']);
+      expect(updated.name, '招行卡');
+      // 返回的对象就是文档中的当前条目
+      expect(doc.openDirectives.single, same(updated));
+    });
+
+    test('editAccount 连续编辑可复用返回的新引用', () {
+      final doc = LedgerDocument.parse('2026-01-01 open Assets:Bank CNY\n');
+      final first = doc.openDirectives.single;
+
+      final updated = doc.editAccount(first, date: '2026-01-02');
+      // 用返回的新引用继续编辑，不会因旧引用失效而失败
+      final again = doc.editAccount(updated, name: '新别名');
+      expect(again.date, '2026-01-02');
+      expect(again.name, '新别名');
+      expect(doc.openDirectives.single.name, '新别名');
+
+      // 继续使用已失效的旧引用会明确报错，提示调用方更新引用
+      expect(() => doc.editAccount(first, name: '旧引用'), throwsStateError);
+    });
+
+    test('updateOpenName 返回新条目且只推进一次 revision', () {
+      final doc = LedgerDocument.parse('2026-01-01 open Assets:Bank CNY\n');
+      final entry = doc.openDirectives.single;
+      final before = doc.revision;
+
+      final updated = doc.updateOpenName(entry, '银行卡');
+      expect(doc.revision, before + 1);
+      expect(updated.name, '银行卡');
+      expect(doc.openDirectives.single, same(updated));
+
+      // 删除别名同样返回新条目并只推进一次
+      final removed = doc.updateOpenName(updated, null);
+      expect(doc.revision, before + 2);
+      expect(removed.name, isNull);
+      expect(doc.openDirectives.single, same(removed));
+
+      // 旧引用失效后继续编辑会报错
+      expect(() => doc.updateOpenName(entry, '旧引用'), throwsStateError);
+    });
+
     test('metadata key 非法时拒绝写入', () {
       final doc = LedgerDocument.parse('');
       expect(

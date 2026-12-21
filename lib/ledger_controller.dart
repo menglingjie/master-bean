@@ -646,14 +646,14 @@ class LedgerController extends ChangeNotifier {
     _notifyChanged();
   }
 
-  void editAccount(
+  OpenEntry editAccount(
     OpenEntry entry, {
     String? date,
     String? account,
     List<String>? currencies,
     String? name,
   }) {
-    doc.editAccount(
+    final updated = doc.editAccount(
       entry,
       date: date,
       account: account,
@@ -669,6 +669,7 @@ class LedgerController extends ChangeNotifier {
     });
     dirty = true;
     _notifyChanged();
+    return updated;
   }
 
   /// 关闭账户；投资平台会连同现金、证券子账户一起关闭，避免平台关闭后
@@ -776,11 +777,12 @@ class LedgerController extends ChangeNotifier {
     return months;
   }
 
-  void updateAccountName(OpenEntry entry, String? name) {
-    doc.updateOpenName(entry, name);
+  OpenEntry updateAccountName(OpenEntry entry, String? name) {
+    final updated = doc.updateOpenName(entry, name);
     logger.info('account.rename', {'account': entry.account, 'name': name});
     dirty = true;
     _notifyChanged();
+    return updated;
   }
 
   void deleteTransaction(TransactionEntry entry) {
