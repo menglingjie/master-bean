@@ -358,13 +358,16 @@ name 是简洁中文别名；无法确定时使用 null。
         throw FormatException('LLM 使用了未 open 的账户: $account');
       }
       final amountText = p['amount']?.toString().trim() ?? '';
-      postings.add(Posting(
+      final postingCurrency = (p['currency'] as String? ?? currency).trim();
+      final posting = Posting(
         account,
         amountText.isEmpty
             ? null
-            : Amount(Decimal.parse(amountText),
-                (p['currency'] as String? ?? currency).trim()),
-      ));
+            : Amount(Decimal.parse(amountText), postingCurrency),
+      );
+      final currencyError = postingAmountCurrencyError(posting);
+      if (currencyError != null) throw FormatException(currencyError);
+      postings.add(posting);
     }
     final date = (draft['date'] as String? ?? today).trim();
     final payee = (draft['payee'] as String? ?? '').trim();

@@ -43,6 +43,17 @@ final class Posting {
   }
 }
 
+/// 校验 posting 金额币种，返回含账户与币种的错误描述；合法时返回 null。
+///
+/// 金额留空是合法的（等待自动平衡补全）；空字符串、小写币种和货币符号等
+/// 无法被解析器识别的写法一律拒绝，避免写入后重开账本变成 complex 交易。
+String? postingAmountCurrencyError(Posting posting) {
+  final amount = posting.amount;
+  if (amount == null || Amount.isValidCurrency(amount.currency)) return null;
+  final currency = amount.currency.isEmpty ? '空字符串' : '"${amount.currency}"';
+  return '非法金额币种: $currency（账户 ${posting.account}）';
+}
+
 final class Transaction {
   /// YYYY-MM-DD，保持字符串避免时区问题。
   final String date;

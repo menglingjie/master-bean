@@ -144,6 +144,77 @@ void main() {
     expect(checkBalance(doc.transactions.single.txn).balanced, isTrue);
   });
 
+  testWidgets('交易编辑器拒绝非法币种并保留表单内容', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.byKey(const Key('add_txn')));
+    await tester.pumpAndSettle();
+
+    await ensureVisible(tester, find.byKey(const Key('editor_narration')));
+    await tester.enterText(find.byKey(const Key('editor_narration')), '午餐');
+
+    await ensureVisible(tester, find.byKey(const Key('editor_account_0')));
+    await tester.tap(find.byKey(const Key('editor_account_0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '餐饮',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）'));
+    await tester.pumpAndSettle();
+    await ensureVisible(tester, find.byKey(const Key('editor_amount_0')));
+    await tester.enterText(find.byKey(const Key('editor_amount_0')), '35');
+    await ensureVisible(tester, find.byKey(const Key('editor_currency_0')));
+    await tester.enterText(find.byKey(const Key('editor_currency_0')), 'cny');
+
+    await ensureVisible(tester, find.byKey(const Key('editor_account_1')));
+    await tester.tap(find.byKey(const Key('editor_account_1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '银行卡',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('银行卡（Assets:Bank）'));
+    await tester.pumpAndSettle();
+
+    await ensureVisible(tester, find.byKey(const Key('editor_submit')));
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+
+    // 未写入账本，编辑器仍打开，表单内容与错误提示均保留
+    expect(controller.doc.transactions, isEmpty);
+    expect(find.byKey(const Key('editor_submit')), findsOneWidget);
+    expect(find.textContaining('非法金额币种'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('editor_narration')))
+          .controller!
+          .text,
+      '午餐',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('editor_currency_0')))
+          .controller!
+          .text,
+      'cny',
+    );
+
+    // 修正币种后可正常入账，重新解析不是 complex
+    await tester.enterText(find.byKey(const Key('editor_currency_0')), 'CNY');
+    await ensureVisible(tester, find.byKey(const Key('editor_submit')));
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(controller.doc.transactions, hasLength(1));
+    expect(controller.doc.transactions.single.hasComplexPostings, isFalse);
+    final reparsed = LedgerDocument.parse(controller.doc.toText());
+    expect(reparsed.transactions.single.hasComplexPostings, isFalse);
+  });
+
   testWidgets('账户页展示 open 账户与关闭标记', (tester) async {
     final controller = LedgerController(
       document: LedgerDocument.parse(

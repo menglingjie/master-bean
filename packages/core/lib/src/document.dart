@@ -72,6 +72,8 @@ final class LedgerDocument {
       if (!Account.isValid(p.account)) {
         throw ArgumentError('非法账户: ${p.account}');
       }
+      final currencyError = postingAmountCurrencyError(p);
+      if (currencyError != null) throw ArgumentError(currencyError);
       final cost = p.cost;
       if (cost != null) {
         if (!Amount.isValidCurrency(cost.currency) ||

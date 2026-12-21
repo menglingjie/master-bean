@@ -228,7 +228,12 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
       throw const FormatException('填写成本日期前请先填写成本价');
     }
     final price = parseAmount(row.priceAmount.text, row.priceCurrency.text);
-    return Posting(row.account!, amount, cost, price);
+    final posting = Posting(row.account!, amount, cost, price);
+    if (strict) {
+      final currencyError = postingAmountCurrencyError(posting);
+      if (currencyError != null) throw FormatException(currencyError);
+    }
+    return posting;
   }
 
   void _submit() {

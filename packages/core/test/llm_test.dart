@@ -163,6 +163,32 @@ void main() {
       );
     });
 
+    test('拒绝非法 posting 金额币种并指出账户与币种', () {
+      for (final currency in ['cny', '', '¥']) {
+        expect(
+          () => LlmClient.parseDraft(
+            '{"postings":[{"account":"Expenses:Food","amount":"35",'
+            '"currency":"$currency"},'
+            '{"account":"Assets:Bank","amount":null,"currency":"CNY"}]}',
+            accounts: accounts,
+            currency: 'CNY',
+            today: '2026-12-04',
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('Expenses:Food'),
+                contains(currency.isEmpty ? '空字符串' : currency),
+              ),
+            ),
+          ),
+          reason: '币种 "$currency" 应被拒绝',
+        );
+      }
+    });
+
     test('posting 不足两条或无 JSON 时抛错', () {
       expect(
         () => LlmClient.parseDraft('{"postings":[]}',

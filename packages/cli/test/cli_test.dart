@@ -33,6 +33,19 @@ void main() {
       expect(parsePostingArg('Assets:Bank').amount, isNull);
       expect(() => parsePostingArg('Assets:Bank 35'), throwsFormatException);
     });
+
+    test('拒绝非法金额币种', () {
+      for (final currency in ['cny', '', '¥']) {
+        final input = currency.isEmpty
+            ? 'Expenses:Food 35'
+            : 'Expenses:Food 35 $currency';
+        expect(
+          () => parsePostingArg(input),
+          throwsFormatException,
+          reason: '币种 "$currency" 应被拒绝',
+        );
+      }
+    });
   });
 
   group('add + check', () {
@@ -125,6 +138,44 @@ void main() {
         'Expenses:Food 35 CNY',
       ]);
       expect(code, 64);
+    });
+
+    test('非法币种返回非 0 且不修改账本文件', () async {
+      final file = path('main.bean');
+      const original = '2026-01-01 open Expenses:Food\n';
+      File(file).writeAsStringSync(original);
+
+      final (code, _) = await run([
+        'add',
+        file,
+        '--date',
+        '2026-12-04',
+        '--posting',
+        'Expenses:Food 35 cny',
+        '--posting',
+        'Assets:Bank',
+      ]);
+      expect(code, isNot(0));
+      expect(File(file).readAsStringSync(), original);
+      expect(
+        LedgerDocument.parse(File(file).readAsStringSync()).transactions,
+        isEmpty,
+      );
+
+      // 新文件也不会因非法币种被创建
+      final missing = path('missing.bean');
+      final (missingCode, _) = await run([
+        'add',
+        missing,
+        '--date',
+        '2026-12-04',
+        '--posting',
+        'Expenses:Food 35 ¥',
+        '--posting',
+        'Assets:Bank',
+      ]);
+      expect(missingCode, isNot(0));
+      expect(File(missing).existsSync(), isFalse);
     });
 
     test('默认日期为今天', () async {

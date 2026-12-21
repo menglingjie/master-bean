@@ -41,7 +41,13 @@ Posting parsePostingArg(String input) {
     return Posting(parts.first);
   }
   if (parts.length == 3) {
-    return Posting(parts[0], Amount(Decimal.parse(parts[1]), parts[2]));
+    final posting = Posting(
+      parts[0],
+      Amount(Decimal.parse(parts[1]), parts[2]),
+    );
+    final currencyError = postingAmountCurrencyError(posting);
+    if (currencyError != null) throw FormatException(currencyError);
+    return posting;
   }
   throw FormatException('posting 应为 "Account amount CUR" 或 "Account": $input');
 }

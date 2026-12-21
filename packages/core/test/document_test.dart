@@ -389,5 +389,52 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('非法 posting 金额币种抛 ArgumentError 并指出账户与币种', () {
+      final doc = LedgerDocument.parse('');
+      for (final currency in ['cny', '', '¥']) {
+        expect(
+          () => doc.appendTransaction(
+            Transaction(
+              date: '2026-01-02',
+              postings: [
+                Posting('Expenses:Food', Amount(Decimal.parse('35'), currency)),
+                const Posting('Assets:Bank'),
+              ],
+            ),
+          ),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('Expenses:Food'),
+                contains(currency.isEmpty ? '空字符串' : currency),
+              ),
+            ),
+          ),
+          reason: '币种 "$currency" 应被拒绝',
+        );
+      }
+      // 校验失败不写入任何交易
+      expect(doc.transactions, isEmpty);
+    });
+
+    test('合法币种交易保存后重新解析不是 complex', () {
+      final doc = LedgerDocument.parse('');
+      doc.appendTransaction(
+        Transaction(
+          date: '2026-01-02',
+          narration: '午餐',
+          postings: [
+            Posting('Expenses:Food', Amount(Decimal.parse('35'), 'CNY')),
+            const Posting('Assets:Bank'),
+          ],
+        ),
+      );
+      final reparsed = LedgerDocument.parse(doc.toText());
+      expect(reparsed.transactions.single.hasComplexPostings, isFalse);
+      expect(checkBalance(reparsed.transactions.single.txn).balanced, isTrue);
+    });
   });
 }
