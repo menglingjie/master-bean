@@ -8,19 +8,52 @@ import 'transaction.dart';
 /// 投资统计口径。
 enum ValuationBasis { cost, market }
 
+/// 投资账户根路径：`Assets:Investments` 下的账户按证券账户处理。
+const _investmentRoot = 'Assets:Investments';
+
+/// 账本中声明的券商/投资平台分组账户。
+List<String> _brokerAccounts(LedgerDocument doc) => [
+  for (final open in doc.openDirectives)
+    if (open.isBroker) open.account,
+];
+
+/// 是否为投资/证券账户：标准 `Assets:Investments` 路径，或已声明券商分组之下。
+///
+/// 只有这类账户上的 `@` 才按成交价处理；普通资产账户（如 `Assets:Cash`、
+/// `Assets:USDCash`）上的 `@` 是外币兑换汇率，不能据此把货币误判为证券。
+bool _isSecurityAccount(String account, List<String> brokerAccounts) {
+  if (account == _investmentRoot || account.startsWith('$_investmentRoot:')) {
+    return true;
+  }
+  for (final broker in brokerAccounts) {
+    if (account == broker || account.startsWith('$broker:')) return true;
+  }
+  return false;
+}
+
 /// 账本中的证券 commodity：显式声明类型，或出现在带成本/成交价格的 posting 中。
 ///
 /// 独立 `price` 指令不参与证券识别：它既可能记录净值，也可能只是汇率
 /// （如 `price USD 7.2 CNY`），不能据此把 commodity 从货币资产中排除。
+///
+/// 显式成本 `{}` 只用于证券批次，因此任何带成本的 posting 都按证券识别。
+/// 仅有 `@` 成交价的 posting 需要位于证券账户（投资平台/券商之下）或对应
+/// commodity 已显式声明，否则视为普通资产账户上的外币兑换：例如
+/// `Assets:USDCash 100 USD @ 7.2 CNY` 中的 `USD` 是货币，不是证券。
 Set<String> securityCommodities(LedgerDocument doc) {
   final result = <String>{
     for (final commodity in doc.commodities)
       if (commodity.isSecurity) commodity.currency,
   };
+  final brokerAccounts = _brokerAccounts(doc);
   for (final entry in doc.transactions) {
     for (final posting in entry.txn.postings) {
       final amount = posting.amount;
-      if (amount != null && (posting.cost != null || posting.price != null)) {
+      if (amount == null) continue;
+      if (posting.cost != null) {
+        result.add(amount.currency);
+      } else if (posting.price != null &&
+          _isSecurityAccount(posting.account, brokerAccounts)) {
         result.add(amount.currency);
       }
     }
@@ -510,6 +543,11 @@ final class _Inventory {
     final otherIncome = <String, Decimal>{};
     final fees = <String, Decimal>{};
     final warnings = <String>[];
+    final brokerAccounts = _brokerAccounts(doc);
+    final declaredSecurities = {
+      for (final commodity in doc.commodities)
+        if (commodity.isSecurity) commodity.currency,
+    };
     final effectsBySignature = <String, List<_TransactionEffect>>{};
     final transactions = doc.transactions.toList().indexed.toList()
       // 同日交易保持文件顺序，与 beancount 一致；显式记录索引避免依赖
@@ -574,6 +612,13 @@ final class _Inventory {
           final explicitCost = posting.cost;
           final price = posting.price;
           if (amount == null || (explicitCost == null && price == null)) {
+            continue;
+          }
+          // 仅有 `@` 的 posting 只有在证券账户或已声明证券时才作为成交价批次；
+          // 普通资产账户上的 `@` 是外币兑换汇率，不能把换汇当成买入。
+          if (explicitCost == null &&
+              !_isSecurityAccount(posting.account, brokerAccounts) &&
+              !declaredSecurities.contains(amount.currency)) {
             continue;
           }
           final units = amount.number;

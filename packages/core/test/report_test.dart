@@ -74,6 +74,8 @@ void main() {
 
     test('仅有 @ 价格的证券不计入货币余额并形成投资持仓', () {
       final doc = LedgerDocument.parse(
+        '2026-01-01 commodity AAPL\n'
+        '  type: "stock"\n'
         '2026-01-01 * "带价格的股票"\n'
         '  Assets:Stock   2 AAPL @ 50 USD\n'
         '  Assets:Cash  -100 USD\n',
@@ -118,6 +120,90 @@ void main() {
     test('取负用于负债/收入展示', () {
       final neg = LedgerReport.negate(report.totalUnder('Income'));
       expect(neg['CNY']!.toPlainString(), '20000');
+    });
+  });
+
+  group('外币兑换与证券识别', () {
+    test('USD @ CNY 换汇不把 USD 误判为证券', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Cash CNY\n'
+        '2026-01-01 open Assets:USDCash USD\n'
+        '2026-01-01 * "换汇"\n'
+        '  Assets:Cash     -720 CNY\n'
+        '  Assets:USDCash   100 USD @ 7.2 CNY\n',
+      );
+
+      expect(securityCommodities(doc), isEmpty);
+      expect(InvestmentReport.build(doc).holdings, isEmpty);
+
+      final report = LedgerReport.build(doc);
+      expect(report.totalUnder('Assets')['USD']!.toPlainString(), '100');
+      expect(report.totalUnder('Assets')['CNY']!.toPlainString(), '-720');
+      expect(
+        report.lines
+            .firstWhere((l) => l.account == 'Assets:USDCash')
+            .amounts['USD']!
+            .toPlainString(),
+        '100',
+      );
+      // 换汇按 weight 参与试算：100 USD × 7.2 = 720 CNY，与现金腿平衡。
+      expect(report.trialResiduals['CNY']!.isZero, isTrue);
+    });
+
+    test('CNY @ USD 反向换汇同样不把 CNY 误判为证券', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-02 open Assets:USDCash USD\n'
+        '2026-01-02 open Assets:CNYCash CNY\n'
+        '2026-01-02 * "反向换汇"\n'
+        '  Assets:USDCash   -100 USD\n'
+        '  Assets:CNYCash    800 CNY @ 0.125 USD\n',
+      );
+
+      expect(securityCommodities(doc), isEmpty);
+      expect(InvestmentReport.build(doc).holdings, isEmpty);
+
+      final report = LedgerReport.build(doc);
+      expect(report.totalUnder('Assets')['CNY']!.toPlainString(), '800');
+      expect(report.totalUnder('Assets')['USD']!.toPlainString(), '-100');
+      expect(report.trialResiduals['USD']!.isZero, isTrue);
+    });
+
+    test('显式声明的股票/基金/ETF 仍识别为证券并形成持仓', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 commodity AAPL\n'
+        '  type: "stock"\n'
+        '2026-01-01 commodity FUND-005827\n'
+        '  type: "fund"\n'
+        '2026-01-01 commodity SPY\n'
+        '  type: "etf"\n'
+        '2026-01-01 * "买入股票"\n'
+        '  Assets:Stock   2 AAPL @ 50 USD\n'
+        '  Assets:Cash  -100 USD\n'
+        '2026-01-02 * "买入基金"\n'
+        '  Assets:Fund   10 FUND-005827 @ 2 CNY\n'
+        '  Assets:Cash  -20 CNY\n'
+        '2026-01-03 * "买入ETF"\n'
+        '  Assets:ETF   1 SPY @ 400 USD\n'
+        '  Assets:Cash  -400 USD\n',
+      );
+
+      expect(
+        securityCommodities(doc),
+        containsAll(['AAPL', 'FUND-005827', 'SPY']),
+      );
+      expect(securityCommodities(doc), isNot(contains('USD')));
+      expect(securityCommodities(doc), isNot(contains('CNY')));
+
+      final holdings = InvestmentReport.build(doc).holdings;
+      expect(
+        holdings.map((h) => h.commodity),
+        containsAll(['AAPL', 'FUND-005827', 'SPY']),
+      );
+
+      // 证券份额不计入货币余额，但现金腿的 USD/CNY 余额保留。
+      final report = LedgerReport.build(doc);
+      expect(report.totalUnder('Assets')['USD']!.toPlainString(), '-500');
+      expect(report.totalUnder('Assets')['CNY']!.toPlainString(), '-20');
     });
   });
 

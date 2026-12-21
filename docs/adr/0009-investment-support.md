@@ -258,21 +258,22 @@ Assets:Investments:ALIPAY:FUND-005827     在支付宝持有的易方达蓝筹�
 - **不使用 `balance` / `pad` 代替**：`balance` 只是余额断言，不会生成交易或成本批次；`pad` 无法可靠补出成本，二者都不能让持仓参与卖出与成本核算；
 - core 提供 `planInitialPosition` / `buildInitialPosition`，GUI 在投资页提供“初始化已有持仓”，持仓菜单提供“补记期初批次”。
 
-### 12. 仅含 `@` 成交价的证券（2026-12-15 补充）
+### 12. 仅含 `@` 成交价的证券（2026-12-15 补充，2026-12-22 修订）
 
 部分 beancount 账本只用 `@` 记录证券成交价，没有 `commodity type` 元数据，也没有显式成本批次。此类 posting 不能再被当成普通货币余额：
 
 ```beancount
 2026-01-01 * "带价格的股票"
-  Assets:Stock   2 AAPL @ 50 USD
-  Assets:Cash  -100 USD
+  Assets:Investments:IB:AAPL   2 AAPL @ 50 USD
+  Assets:Cash                 -100 USD
 ```
 
-- transaction posting 上的 `@` 表示该 commodity 的每份成交价，因此 `securityCommodities` 同时识别带成本或成交价的 posting；`LedgerReport` 不再把 `2 AAPL` 计入货币资产；
+- transaction posting 上的 `@` 表示该 commodity 的每份成交价；`LedgerReport` 不再把 `2 AAPL` 计入货币资产；
 - 只有 `@` 的正数买入按成交价补出成本批次，交易日作为取得日期；负数卖出按相同报价币种、FIFO 结转已有批次并计算已实现收益；
 - 显式 `{成本}` 仍优先于 `@`，不会改变已有的显式批次与 FIFO 语义；
 - 独立的 `price` 指令只进入价格库用于估值，不单独作为证券识别的依据，避免把 `price USD 7.2 CNY` 这类汇率误判为证券；
-- 如果一笔交易只是纯换汇，应优先通过 `price` 指令记录汇率，避免在 posting 上使用 `@` 让换出货币被当作证券。
+- **证券识别口径（2026-12-22 修订）**：`{}` 显式成本只用于证券批次，带成本的 posting 始终按证券识别；仅有 `@` 的 posting 只有在**证券账户**（`Assets:Investments` 路径或已声明券商分组之下）或对应 commodity 已显式声明为 `stock/fund/etf` 时才视为证券。普通资产账户上的 `@` 是外币兑换汇率，例如 `Assets:USDCash 100 USD @ 7.2 CNY` 中的 `USD` 仍是货币，参与余额统计且不形成投资持仓；
+- 因此换汇交易可以直接用 `@` 记录汇率，无需额外改用 `price` 指令；把证券账户放在 `Assets:Investments`（或声明券商分组）下即可继续使用仅有 `@` 的证券账本。
 
 ### 13. 投资收益事实来源与完整红冲（2026-12-16 补充）
 

@@ -205,4 +205,26 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('外币兑换 @ 不把货币当证券，现金账户仍可记账与付款', () {
+    final controller = LedgerController(
+      document: LedgerDocument.parse(
+        '2026-01-01 open Assets:Cash CNY\n'
+        '2026-01-01 open Assets:USDCash USD\n'
+        '2026-01-01 * "换汇"\n'
+        '  Assets:Cash     -720 CNY\n'
+        '  Assets:USDCash   100 USD @ 7.2 CNY\n',
+      ),
+    );
+
+    expect(controller.investmentReport.holdings, isEmpty);
+    expect(
+      controller.postingAccounts.map((a) => a.account),
+      containsAll(['Assets:Cash', 'Assets:USDCash']),
+    );
+    expect(
+      controller.investmentCashAccounts.map((a) => a.account),
+      containsAll(['Assets:Cash', 'Assets:USDCash']),
+    );
+  });
 }
