@@ -569,6 +569,8 @@ class LedgerController extends ChangeNotifier {
     _autoSaving = true;
     try {
       while (dirty && saveExternal != null) {
+        final savedDoc = doc;
+        final savedRevision = doc.revision;
         final text = doc.toText();
         bool written;
         try {
@@ -580,7 +582,11 @@ class LedgerController extends ChangeNotifier {
         }
         // 无写回目标（未命名账本等）：保持未保存标记，等用户手动保存
         if (!written) return;
-        dirty = false;
+        // 写盘期间若又有改动（revision 变化或切换了文档），不能清掉 dirty，
+        // 否则后续改动只会停留在内存里，关闭重开后就丢失了。
+        if (identical(doc, savedDoc) && doc.revision == savedRevision) {
+          dirty = false;
+        }
         logger.info('ledger.autosave', {'chars': text.length});
         notifyListeners();
       }

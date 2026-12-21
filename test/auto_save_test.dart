@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -119,6 +120,77 @@ void main() {
 
       expect(attempts, 1);
       expect(controller.dirty, isTrue);
+    });
+
+    test('余额调整自动补建权益账户时，交易不能被前一次异步写回吞掉', () async {
+      final written = <String>[];
+      final controller = LedgerController(
+        document: LedgerDocument.parse(
+          '2026-01-01 open Assets:Bank\n'
+          '2026-01-02 * "" "工资"\n'
+          '  Assets:Bank  20000 CNY\n'
+          '  Equity:Opening-Balances  -20000 CNY\n',
+        ),
+        logger: AppLogger(enabled: false),
+      )..saveExternal = (text) async {
+          written.add(text);
+          return true;
+        };
+
+      controller.adjustBalance(
+        account: 'Assets:Bank',
+        date: '2026-02-01',
+        actualAmounts: {'CNY': Decimal.parse('19950')},
+      );
+      await Future.delayed(Duration.zero);
+
+      expect(written, isNotEmpty);
+      expect(written.last, contains('Equity:Balance-Adjustments'));
+      expect(written.last, contains('余额调整'));
+      expect(written.last, contains('Assets:Bank  -50.00 CNY'));
+      expect(controller.dirty, isFalse);
+    });
+
+    test('外部写回期间的新改动保留 dirty 并继续写回最新内容', () async {
+      final writeCompleters = <Completer<bool>>[];
+      final written = <String>[];
+      final controller = LedgerController(logger: AppLogger(enabled: false))
+        ..saveExternal = (text) {
+          written.add(text);
+          final completer = Completer<bool>();
+          writeCompleters.add(completer);
+          return completer.future;
+        };
+
+      controller.addTransaction(lunchTxn());
+      await Future.delayed(Duration.zero);
+      expect(written, hasLength(1));
+      expect(written.single, contains('午餐'));
+      expect(written.single, isNot(contains('晚餐')));
+
+      // 第一次写回尚未完成时继续记账。
+      controller.addTransaction(
+        Transaction(
+          date: '2026-01-03',
+          narration: '晚餐',
+          postings: [
+            Posting('Expenses:Food', Amount(Decimal.parse('60'), 'CNY')),
+            const Posting('Assets:Bank'),
+          ],
+        ),
+      );
+      expect(controller.dirty, isTrue);
+
+      writeCompleters.first.complete(true);
+      await Future.delayed(Duration.zero);
+      expect(written, hasLength(2));
+      expect(written.last, contains('午餐'));
+      expect(written.last, contains('晚餐'));
+      expect(controller.dirty, isTrue);
+
+      writeCompleters.last.complete(true);
+      await Future.delayed(Duration.zero);
+      expect(controller.dirty, isFalse);
     });
   });
 
