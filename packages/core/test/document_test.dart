@@ -437,6 +437,73 @@ void main() {
       expect(checkBalance(sale.txn).balanced, isTrue);
     });
 
+    test('renameAccount 只更新账户引用，保留摘要、metadata 与注释', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Bank\n'
+        '  name: "工资卡"\n'
+        '  memo: "Assets:Bank 是主账户"\n'
+        '2026-01-01 open Assets:Bank:ICBC CNY\n'
+        '2026-01-02 * "Assets:Bank" "从 Assets:Bank 取款"\n'
+        '  Assets:Bank  -100 CNY ; Assets:Bank 行内备注\n'
+        '  Assets:Cash   100 CNY\n'
+        '  memo: "Assets:Bank 转账"\n'
+        '2026-01-03 balance Assets:Bank  900 CNY ; Assets:Bank 余额\n'
+        '2026-01-04 close Assets:Bank\n'
+        '; 备注：Assets:Bank 已停用\n',
+      );
+
+      doc.renameAccount('Assets:Bank', 'Assets:CMB');
+
+      // 账户指令与 posting 的账户引用更新
+      expect(doc.openDirectives.map((e) => e.account), [
+        'Assets:CMB',
+        'Assets:Bank:ICBC',
+      ]);
+      final open = doc.openDirectives.first;
+      expect(open.metadata['name'], '工资卡');
+      expect(open.metadata['memo'], 'Assets:Bank 是主账户');
+      final txn = doc.transactions.single.txn;
+      expect(txn.postings.first.account, 'Assets:CMB');
+      expect(txn.postings.last.account, 'Assets:Cash');
+      expect(
+        doc.entries.whereType<BalanceEntry>().single.account,
+        'Assets:CMB',
+      );
+      expect(doc.entries.whereType<CloseEntry>().single.account, 'Assets:CMB');
+
+      // 摘要、收款方、metadata、注释原文保持不变
+      expect(txn.payee, 'Assets:Bank');
+      expect(txn.narration, '从 Assets:Bank 取款');
+      expect(doc.toText(), contains('  memo: "Assets:Bank 是主账户"'));
+      expect(doc.toText(), contains('  memo: "Assets:Bank 转账"'));
+      expect(doc.toText(), contains('; Assets:Bank 行内备注'));
+      expect(doc.toText(), contains('; Assets:Bank 余额'));
+      expect(doc.toText(), contains('; 备注：Assets:Bank 已停用'));
+      // 更长账户名不受影响
+      expect(doc.toText(), contains('open Assets:Bank:ICBC CNY'));
+
+      // 重新解析后结构一致
+      final reparsed = LedgerDocument.parse(doc.toText());
+      expect(reparsed.openDirectives.map((e) => e.account), [
+        'Assets:CMB',
+        'Assets:Bank:ICBC',
+      ]);
+      expect(
+        reparsed.transactions.single.txn.postings.first.account,
+        'Assets:CMB',
+      );
+    });
+
+    test('renameAccount 不修改 RawEntry 中的旧账户文本', () {
+      final doc = LedgerDocument.parse(
+        'option "title" "Assets:Bank"\n'
+        '2026-01-01 open Assets:Bank CNY\n',
+      );
+      doc.renameAccount('Assets:Bank', 'Assets:CMB');
+      expect(doc.toText(), contains('option "title" "Assets:Bank"'));
+      expect(doc.toText(), contains('open Assets:CMB CNY'));
+    });
+
     test('不平衡且无法补全时抛 StateError', () {
       final doc = LedgerDocument.parse('');
       expect(

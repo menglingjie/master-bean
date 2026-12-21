@@ -284,25 +284,34 @@ final class LedgerDocument {
     }
   }
 
-  /// 级联重命名账户：open/close/balance/交易 posting 中的完整账户名 token
-  /// 全部替换并重新解析（不会误伤更长账户名的前缀匹配）。
+  /// 级联重命名账户：只替换账户引用位置（open/close/balance 的账户列、
+  /// 交易 posting 的账户列），摘要、收款方、metadata 与注释保持原文。
+  /// 账户 token 必须完整匹配，不会误伤更长账户名的前缀；[RawEntry] 不替换。
   void renameAccount(String oldAccount, String newAccount) {
     if (!Account.isValid(newAccount)) {
       throw ArgumentError('非法账户: $newAccount');
     }
     for (var i = 0; i < entries.length; i++) {
-      final e = entries[i];
-      final newLines = [
-        for (final line in e.rawLines)
-          line.replaceAllMapped(
-            RegExp(
-              '(?<![A-Za-z0-9:-])${RegExp.escape(oldAccount)}'
-              '(?![A-Za-z0-9:-])',
-            ),
-            (_) => newAccount,
+      final entry = entries[i];
+      final newLines = switch (entry) {
+        OpenEntry() || CloseEntry() || BalanceEntry() => [
+          _replaceDirectiveAccount(
+            entry.rawLines.first,
+            oldAccount,
+            newAccount,
           ),
-      ];
-      entries[i] = parseSingleEntry(newLines);
+          ...entry.rawLines.skip(1),
+        ],
+        TransactionEntry() => [
+          entry.rawLines.first,
+          for (final line in entry.rawLines.skip(1))
+            _replacePostingAccount(line, oldAccount, newAccount),
+        ],
+        _ => entry.rawLines,
+      };
+      if (!_sameLines(newLines, entry.rawLines)) {
+        entries[i] = parseSingleEntry(newLines);
+      }
     }
     _markChanged();
   }
@@ -392,4 +401,35 @@ final class LedgerDocument {
     entries.add(const RawEntry(['']));
     _markChanged();
   }
+}
+
+/// 替换日期指令首行的账户列（`YYYY-MM-DD <directive> <account> ...`）。
+/// 仅当账户 token 完整匹配时替换，其余原文（货币、备注、行内注释）保持不变。
+String _replaceDirectiveAccount(
+  String line,
+  String oldAccount,
+  String newAccount,
+) {
+  final match = RegExp(r'^(\s*\S+\s+\S+\s+)(\S+)(.*)$').firstMatch(line);
+  if (match == null || match[2] != oldAccount) return line;
+  return '${match[1]}$newAccount${match[3]}';
+}
+
+/// 替换交易 posting 行的账户列；摘要、收款方、metadata 与行内注释不动。
+String _replacePostingAccount(
+  String line,
+  String oldAccount,
+  String newAccount,
+) {
+  final match = RegExp(r'^(\s+)([A-Za-z0-9:-]+)(.*)$').firstMatch(line);
+  if (match == null || match[2] != oldAccount) return line;
+  return '${match[1]}$newAccount${match[3]}';
+}
+
+bool _sameLines(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
