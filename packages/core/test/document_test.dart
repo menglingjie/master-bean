@@ -138,6 +138,43 @@ void main() {
       expect(reparsed.openDirectives.single.date, '2026-01-01');
     });
 
+    test('别名含特殊字符时不破坏 open 指令且可还原', () {
+      final doc = LedgerDocument.parse('');
+      doc.appendOpen(
+        date: '2026-01-01',
+        account: 'Assets:Cash',
+        name: '现金\n2026-01-02 open Assets:Fake',
+      );
+      final text = doc.toText();
+      expect(
+        text,
+        r'2026-01-01 open Assets:Cash'
+        '\n'
+        r'  name: "现金\n2026-01-02 open Assets:Fake"'
+        '\n',
+      );
+      // 换行被转义，open 指令只有一行，不会生成伪造条目
+      expect(text.split('\n').where((l) => l.isNotEmpty), hasLength(2));
+
+      final reparsed = LedgerDocument.parse(text);
+      expect(reparsed.openDirectives, hasLength(1));
+      expect(
+        reparsed.openDirectives.single.name,
+        '现金\n2026-01-02 open Assets:Fake',
+      );
+    });
+
+    test('updateOpenName 支持含特殊字符的别名', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Bank CNY\n  name: "银行卡"\n',
+      );
+      final entry = doc.openDirectives.single;
+      doc.updateOpenName(entry, '他说"你好"\n第二行');
+      final reparsed = LedgerDocument.parse(doc.toText());
+      expect(reparsed.openDirectives.single.name, '他说"你好"\n第二行');
+      expect(reparsed.openDirectives, hasLength(1));
+    });
+
     test('updateOpenName 新增/修改/删除别名并保留其他 meta', () {
       final doc = LedgerDocument.parse(
         '2026-01-01 open Assets:Bank CNY\n'
@@ -310,6 +347,60 @@ void main() {
       // 重命名后重新解析一致
       final reparsed = LedgerDocument.parse(doc.toText());
       expect(reparsed.openDirectives.length, 2);
+    });
+
+    test('metadata key 非法时拒绝写入', () {
+      final doc = LedgerDocument.parse('');
+      expect(
+        () => doc.appendOpen(
+          date: '2026-01-01',
+          account: 'Assets:Bank',
+          metadata: {'Type': 'broker'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => doc.appendCommodity(
+          date: '2026-01-01',
+          currency: 'AAPL',
+          metadata: {'type': 'stock', 'bad key': 'x'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => doc.appendPrice(
+          date: '2026-01-01',
+          commodity: 'AAPL',
+          amount: Amount(Decimal.parse('1.5'), 'USD'),
+          metadata: {'source': 'manual'},
+        ),
+        returnsNormally,
+      );
+      // 非法 key 不写入任何条目
+      expect(doc.commodities, isEmpty);
+      expect(doc.prices, hasLength(1));
+    });
+
+    test('commodity 与 price 的 metadata 含特殊字符可往返', () {
+      final doc = LedgerDocument.parse('');
+      doc.appendCommodity(
+        date: '2026-01-01',
+        currency: 'AAPL',
+        metadata: {'name': '苹果\n公司', 'code': 'AAPL"US'},
+      );
+      doc.appendPrice(
+        date: '2026-01-02',
+        commodity: 'AAPL',
+        amount: Amount(Decimal.parse('150.00'), 'USD'),
+        metadata: {'source': '报价\n"API"'},
+      );
+
+      final reparsed = LedgerDocument.parse(doc.toText());
+      final commodity = reparsed.commodities.single;
+      expect(commodity.metadata, {'name': '苹果\n公司', 'code': 'AAPL"US'});
+      final price = reparsed.prices.single;
+      expect(price.metadata, {'source': '报价\n"API"'});
+      expect(price.amount.toString(), '150.00 USD');
     });
 
     test('券商分组重命名级联现金、证券账户与历史交易', () {

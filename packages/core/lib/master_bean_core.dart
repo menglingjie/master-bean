@@ -8,6 +8,7 @@ export 'src/app_config.dart';
 export 'src/amount.dart';
 export 'src/autosave.dart';
 export 'src/balance_adjustment.dart';
+export 'src/beancount_string.dart';
 export 'src/decimal.dart';
 export 'src/document.dart';
 export 'src/entries.dart';

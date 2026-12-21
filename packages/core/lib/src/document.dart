@@ -1,5 +1,6 @@
 import 'account.dart';
 import 'amount.dart';
+import 'beancount_string.dart';
 import 'decimal.dart';
 import 'entries.dart';
 import 'formatter.dart';
@@ -126,15 +127,20 @@ final class LedgerDocument {
     if (openDirectives.any((e) => e.account == account)) {
       throw StateError('账户已存在: $account');
     }
+    _validateMetadata(metadata);
     final line =
         '$date open $account'
         '${currencies.isEmpty ? '' : ' ${currencies.join(',')}'}'
-        '${bookingMethod == null ? '' : ' "$bookingMethod"'}';
+        '${bookingMethod == null ? '' : ' "${encodeBeancountString(bookingMethod)}"'}';
     final meta = <String, String>{...metadata};
     if (name != null && name.isNotEmpty) meta['name'] = name;
     _append(
       OpenEntry(
-        [line, for (final e in meta.entries) '  ${e.key}: "${e.value}"'],
+        [
+          line,
+          for (final e in meta.entries)
+            formatBeancountMetadataLine(e.key, e.value),
+        ],
         date: date,
         account: account,
         currencies: currencies,
@@ -156,12 +162,16 @@ final class LedgerDocument {
     for (final line in entry.rawLines.skip(1)) {
       if (RegExp(r'^\s+name:\s*').hasMatch(line)) {
         replaced = true;
-        if (effective != null) lines.add('  name: "$effective"');
+        if (effective != null) {
+          lines.add(formatBeancountMetadataLine('name', effective));
+        }
       } else {
         lines.add(line);
       }
     }
-    if (!replaced && effective != null) lines.add('  name: "$effective"');
+    if (!replaced && effective != null) {
+      lines.add(formatBeancountMetadataLine('name', effective));
+    }
     final metadata = <String, String>{...entry.metadata};
     if (effective == null) {
       metadata.remove('name');
@@ -235,6 +245,7 @@ final class LedgerDocument {
         throw ArgumentError('非法货币: $c');
       }
     }
+    _validateMetadata(entry.metadata);
     if (newAccount != oldAccount &&
         openDirectives.any((e) => e.account == newAccount)) {
       throw StateError('目标账户已存在: $newAccount');
@@ -242,7 +253,7 @@ final class LedgerDocument {
     final firstLine =
         '$newDate open $newAccount'
         '${newCurrencies.isEmpty ? '' : ' ${newCurrencies.join(',')}'}'
-        '${entry.bookingMethod == null ? '' : ' "${entry.bookingMethod}"'}';
+        '${entry.bookingMethod == null ? '' : ' "${encodeBeancountString(entry.bookingMethod!)}"'}';
     entries[index] = OpenEntry(
       [firstLine, ...entry.rawLines.skip(1)],
       date: newDate,
@@ -311,11 +322,13 @@ final class LedgerDocument {
     if (commodities.any((e) => e.currency == currency)) {
       throw StateError('商品已存在: $currency');
     }
+    _validateMetadata(metadata);
     _append(
       CommodityEntry(
         [
           '$date commodity $currency',
-          for (final e in metadata.entries) '  ${e.key}: "${e.value}"',
+          for (final e in metadata.entries)
+            formatBeancountMetadataLine(e.key, e.value),
         ],
         date: date,
         currency: currency,
@@ -341,10 +354,12 @@ final class LedgerDocument {
     if (amount.number.compareTo(Decimal.fromInt(0)) <= 0) {
       throw ArgumentError('价格必须大于零');
     }
+    _validateMetadata(metadata);
     final entry = PriceEntry(
       [
         '$date price $commodity $amount',
-        for (final e in metadata.entries) '  ${e.key}: "${e.value}"',
+        for (final e in metadata.entries)
+          formatBeancountMetadataLine(e.key, e.value),
       ],
       date: date,
       commodity: commodity,
@@ -353,6 +368,15 @@ final class LedgerDocument {
     );
     _append(entry);
     return entry;
+  }
+
+  /// 校验 metadata key 可被解析器识别；非法 key 会被静默丢弃，因此直接拒绝。
+  void _validateMetadata(Map<String, String> metadata) {
+    for (final key in metadata.keys) {
+      if (!isValidMetadataKey(key)) {
+        throw ArgumentError('非法 metadata key: $key');
+      }
+    }
   }
 
   void _append(LedgerEntry entry) {

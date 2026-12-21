@@ -1,4 +1,5 @@
 import 'amount.dart';
+import 'beancount_string.dart';
 import 'transaction.dart';
 
 /// 序列化本软件新写入的交易（格式约定见 ADR-0002）。
@@ -7,8 +8,9 @@ import 'transaction.dart';
 /// 该位置并写空串（`2026-12-04 * "" "买早餐"`），使写入形状统一：
 /// 之后补写收款方不必改动整行结构，解析时也能按位置区分收款方与摘要。
 List<String> formatTransaction(Transaction txn) {
-  final payee = txn.payee ?? '';
-  final header = '${txn.date} * "$payee" "${txn.narration}"';
+  final payee = encodeBeancountString(txn.payee ?? '');
+  final narration = encodeBeancountString(txn.narration);
+  final header = '${txn.date} * "$payee" "$narration"';
   return [header, for (final p in txn.postings) '  ${formatPosting(p)}'];
 }
 
@@ -21,7 +23,9 @@ String formatPosting(Posting p) {
   if (cost != null) {
     buffer.write(' {${Amount(cost.number, cost.currency)}');
     if (cost.date != null) buffer.write(', ${cost.date}');
-    if (cost.label != null) buffer.write(', "${cost.label}"');
+    if (cost.label != null) {
+      buffer.write(', "${encodeBeancountString(cost.label!)}"');
+    }
     buffer.write('}');
   }
   final price = p.price;
