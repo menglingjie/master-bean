@@ -91,6 +91,17 @@ void main() {
       expect(result.errors, {'SH-600519': 'parse_error'});
     });
 
+    test('非法日历日期按坏数据处理', () async {
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async =>
+            jsonEncode(payload(date: '2026-02-30')),
+      );
+      final result = await client.fetch(['SH-600519']);
+      expect(result.quotes, isEmpty);
+      expect(result.errors, {'SH-600519': 'parse_error'});
+    });
+
     test('超过 50 个代码自动分批并合并，asOf 取最大值', () async {
       final symbols = List.generate(
         60,

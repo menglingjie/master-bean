@@ -131,11 +131,9 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
                         key: const Key('edit_account_date'),
                         controller: _date,
                         decoration: const InputDecoration(labelText: '开户日期'),
-                        validator: (value) =>
-                            RegExp(r'^\d{4}-\d{2}-\d{2}$')
-                                .hasMatch(value?.trim() ?? '')
+                        validator: (value) => isValidIsoDate(value?.trim())
                             ? null
-                            : '请输入 YYYY-MM-DD 格式日期',
+                            : '请输入有效的 YYYY-MM-DD 日期',
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),

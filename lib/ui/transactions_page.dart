@@ -1056,7 +1056,7 @@ Posting? _primaryPosting(Transaction t) {
 
 /// 日期分组头：`12月06日 周六`。
 String _dateLabel(String date) {
-  final d = DateTime.tryParse(date);
+  final d = tryParseIsoDate(date);
   if (d == null) return date;
   const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
   final md =

@@ -215,6 +215,9 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
 
   void _submit() {
     try {
+      if (!isValidIsoDate(_date.text.trim())) {
+        throw const FormatException('日期应为有效的 YYYY-MM-DD');
+      }
       if (_selectedHolding == null) {
         throw const FormatException('请选择分红持仓');
       }
@@ -243,7 +246,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: DateTime.tryParse(_date.text) ?? DateTime.now(),
+      initialDate: tryParseIsoDate(_date.text) ?? DateTime.now(),
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );

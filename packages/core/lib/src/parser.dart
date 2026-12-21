@@ -3,12 +3,17 @@ import 'amount.dart';
 import 'beancount_string.dart';
 import 'decimal.dart';
 import 'entries.dart';
+import 'iso_date.dart';
 import 'transaction.dart';
 
-final RegExp _dateLine = RegExp(r'^\d{4}-\d{2}-\d{2}\s');
+final RegExp _dateLinePrefix = RegExp(r'^(\d{4}-\d{2}-\d{2})\s');
 final RegExp _indented = RegExp(r'^\s+\S');
 final RegExp _number = RegExp(r'^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$');
-final RegExp _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+bool _isDateLine(String line) {
+  final match = _dateLinePrefix.firstMatch(line);
+  return match != null && isValidIsoDate(match[1]);
+}
 
 /// 把账本行切分并解析为条目；无法识别的内容一律 [RawEntry] 原样保留。
 List<LedgerEntry> parseEntries(List<String> lines) {
@@ -17,7 +22,7 @@ List<LedgerEntry> parseEntries(List<String> lines) {
   var currentIsDated = false;
 
   for (final line in lines) {
-    if (_dateLine.hasMatch(line)) {
+    if (_isDateLine(line)) {
       current = [line];
       currentIsDated = true;
       groups.add(current);
@@ -46,7 +51,7 @@ Map<String, String> _parseMetadata(List<String> lines) {
 
 LedgerEntry _parseEntry(List<String> lines) {
   final first = lines.first;
-  if (!_dateLine.hasMatch(first)) return RawEntry(lines);
+  if (!_isDateLine(first)) return RawEntry(lines);
   final tokens = first.trim().split(RegExp(r'\s+'));
   if (tokens.length < 2) return RawEntry(lines);
   final date = tokens[0];
@@ -232,7 +237,7 @@ Cost? _parseCost(String content) {
   String? date;
   String? label;
   for (final part in parts.skip(1)) {
-    if (_isoDate.hasMatch(part) && date == null) {
+    if (isValidIsoDate(part) && date == null) {
       date = part;
       continue;
     }

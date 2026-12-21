@@ -2,6 +2,7 @@ import 'account.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'document.dart';
+import 'iso_date.dart';
 import 'report.dart';
 import 'transaction.dart';
 
@@ -101,8 +102,7 @@ BalanceAdjustmentPlan planBalanceAdjustment({
   required Map<String, Decimal> actualAmounts,
   bool negated = false,
 }) {
-  final datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
-  if (!datePattern.hasMatch(date)) throw ArgumentError('非法日期: $date');
+  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
   if (!Account.isValid(account)) throw ArgumentError('非法账户: $account');
   if (!doc.openDirectives.any((e) => e.account == account)) {
     throw StateError('账户未 open: $account');
@@ -124,7 +124,7 @@ BalanceAdjustmentPlan planBalanceAdjustment({
   });
 
   final book = <String, Decimal>{};
-  final asOf = LedgerReport.build(doc, to: DateTime.parse(date));
+  final asOf = LedgerReport.build(doc, to: tryParseIsoDate(date));
   for (final line in asOf.lines) {
     if (line.account == account) book.addAll(line.amounts);
   }

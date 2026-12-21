@@ -856,7 +856,5 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
 }
 
 String? _validateDate(String? value) {
-  return RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value?.trim() ?? '')
-      ? null
-      : '请输入 YYYY-MM-DD 格式日期';
+  return isValidIsoDate(value?.trim()) ? null : '请输入有效的 YYYY-MM-DD 日期';
 }

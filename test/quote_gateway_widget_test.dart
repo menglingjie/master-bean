@@ -109,6 +109,39 @@ void main() {
     expect(find.byKey(const Key('price_fetch_online')), findsNothing);
   });
 
+  testWidgets('非法日历日期不能保存，合法闰年日期通过', (tester) async {
+    final previous = QuoteGatewayConfig.configPathOverride;
+    QuoteGatewayConfig.configPathOverride =
+        '/tmp/master-bean-test-missing/quotes.json';
+    addTearDown(() => QuoteGatewayConfig.configPathOverride = previous);
+    final controller = buildController();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await openUpdatePrices(tester);
+
+    await tester.enterText(
+      find.byKey(const Key('price_input_$commodity')),
+      '1600',
+    );
+    await tester.enterText(
+      find.byKey(const Key('price_update_date')),
+      '2026-02-30',
+    );
+    await tester.tap(find.byKey(const Key('price_update_save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('日期应为有效的 YYYY-MM-DD'), findsOneWidget);
+    expect(controller.doc.prices, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('price_update_date')),
+      '2024-02-29',
+    );
+    await tester.tap(find.byKey(const Key('price_update_save')));
+    await tester.pumpAndSettle();
+
+    expect(controller.doc.prices.single.date, '2024-02-29');
+  });
+
   testWidgets('网关失败时只提示错误，仍可手动保存', (tester) async {
     final controller = buildController();
     final gateway = QuoteGatewayClient(

@@ -27,8 +27,6 @@ class BalanceAdjustmentDialog extends StatefulWidget {
 }
 
 class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
-  static final _datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
-
   late final _date = TextEditingController(text: _today());
   final Map<String, TextEditingController> _inputs = {};
 
@@ -96,13 +94,13 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
     final colors = AppTheme.colorsOf(context);
 
     final date = _date.text.trim();
-    final dateValid = _datePattern.hasMatch(date);
+    final dateValid = isValidIsoDate(date);
 
     LedgerReport? book;
     BalanceAdjustmentPlan? plan;
     String? error;
     if (dateValid) {
-      book = LedgerReport.build(widget.doc, to: DateTime.parse(date));
+      book = LedgerReport.build(widget.doc, to: tryParseIsoDate(date));
       final parsed = _actualAmounts(_currencies(book));
       if (parsed.error != null) {
         error = parsed.error;
@@ -120,7 +118,7 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
         }
       }
     } else {
-      error = '日期格式应为 YYYY-MM-DD';
+      error = '日期应为有效的 YYYY-MM-DD';
     }
 
     final currencies = _currencies(book);

@@ -97,5 +97,18 @@ void main() {
       final doc = LedgerDocument.parse(text);
       expect(doc.toText(), text);
     });
+
+    test('非法日历日期保留为 RawEntry，不解析成交易', () {
+      const text =
+          '2026-02-30 open Assets:Bank\n'
+          '2026-02-30 * "非法日期"\n'
+          '  Expenses:Food  35.00 CNY\n'
+          '  Assets:Bank  -35.00 CNY\n';
+      final doc = LedgerDocument.parse(text);
+      expect(doc.transactions, isEmpty);
+      expect(doc.openDirectives, isEmpty);
+      expect(doc.entries.whereType<RawEntry>(), isNotEmpty);
+      expect(doc.toText(), text);
+    });
   });
 }

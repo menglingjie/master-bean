@@ -184,6 +184,38 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('非法日历日期被拒绝', () {
+      expect(
+        () => planBalanceAdjustment(
+          doc: LedgerDocument.parse(book),
+          account: 'Assets:Bank',
+          date: '2026-02-30',
+          actualAmounts: const {},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planBalanceAdjustment(
+          doc: LedgerDocument.parse(book),
+          account: 'Assets:Bank',
+          date: '2026-13-01',
+          actualAmounts: const {},
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('合法闰年日期通过', () {
+      final plan = planBalanceAdjustment(
+        doc: LedgerDocument.parse(book),
+        account: 'Assets:Bank',
+        date: '2024-02-29',
+        actualAmounts: {'CNY': Decimal.fromInt(1000)},
+      );
+      expect(plan.transaction, isNotNull);
+      expect(plan.transaction!.date, '2024-02-29');
+    });
   });
 
   test('生成的交易可直接入账且试算平衡', () {

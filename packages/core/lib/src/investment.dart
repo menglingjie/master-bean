@@ -2,6 +2,7 @@ import 'account.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'document.dart';
+import 'iso_date.dart';
 import 'price.dart';
 import 'transaction.dart';
 
@@ -818,6 +819,7 @@ BuyPlan planBuy({
 }) {
   final zero = Decimal.fromInt(0);
   final actualFee = fee ?? zero;
+  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
   if (units.compareTo(zero) <= 0) throw ArgumentError('买入份额必须大于零');
   if (price.compareTo(zero) <= 0) throw ArgumentError('买入价格必须大于零');
   if (actualFee.compareTo(zero) < 0) throw ArgumentError('手续费不能为负数');
@@ -915,9 +917,8 @@ InitialPositionPlan planInitialPosition({
   if (!Amount.isValidCurrency(commodity) || !Amount.isValidCurrency(currency)) {
     throw ArgumentError('非法货币代码');
   }
-  final datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
-  if (!datePattern.hasMatch(date)) throw ArgumentError('非法日期: $date');
-  if (!datePattern.hasMatch(effectiveAcquiredDate)) {
+  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
+  if (!isValidIsoDate(effectiveAcquiredDate)) {
     throw ArgumentError('非法取得日期: $effectiveAcquiredDate');
   }
   if (effectiveAcquiredDate.compareTo(date) > 0) {
@@ -1047,6 +1048,7 @@ SellPlan planSell(
 }) {
   final zero = Decimal.fromInt(0);
   final actualFee = fee ?? zero;
+  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
   if (units.compareTo(zero) <= 0) throw ArgumentError('卖出份额必须大于零');
   if (price.compareTo(zero) <= 0) throw ArgumentError('卖出价格必须大于零');
   if (actualFee.compareTo(zero) < 0) throw ArgumentError('手续费不能为负数');
@@ -1170,6 +1172,7 @@ CashDividendPlan planCashDividend({
   String narration = '',
 }) {
   final zero = Decimal.fromInt(0);
+  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
   if (amount.compareTo(zero) <= 0) throw ArgumentError('分红金额必须大于零');
   if (!Amount.isValidCurrency(currency)) throw ArgumentError('非法货币代码');
   return CashDividendPlan(
@@ -1238,6 +1241,7 @@ ReinvestDividendPlan planReinvestDividend({
   String narration = '',
 }) {
   final zero = Decimal.fromInt(0);
+  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
   if (units.compareTo(zero) <= 0) throw ArgumentError('再投份额必须大于零');
   if (price.compareTo(zero) <= 0) throw ArgumentError('再投价格必须大于零');
   if (!Amount.isValidCurrency(commodity) || !Amount.isValidCurrency(currency)) {

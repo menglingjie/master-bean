@@ -899,4 +899,58 @@ void main() {
     );
     expect(report.holdingsUnderBroker('HTZQ'), hasLength(1));
   });
+
+  group('投资交易严格日期校验', () {
+    test('非法日历日期被拒绝', () {
+      expect(
+        () => planBuy(
+          date: '2026-02-30',
+          securityAccount: securityAccount,
+          cashAccount: cashAccount,
+          feeAccount: feeAccount,
+          commodity: commodity,
+          units: d('1'),
+          price: d('10'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planCashDividend(
+          date: '2026-13-01',
+          cashAccount: cashAccount,
+          incomeAccount: dividendAccount,
+          amount: d('10'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planReinvestDividend(
+          date: '2026-00-10',
+          securityAccount: securityAccount,
+          incomeAccount: dividendAccount,
+          commodity: commodity,
+          units: d('1'),
+          price: d('10'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('合法闰年日期通过', () {
+      final plan = planBuy(
+        date: '2024-02-29',
+        securityAccount: securityAccount,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        commodity: commodity,
+        units: d('1'),
+        price: d('10'),
+        currency: 'CNY',
+      );
+      expect(plan.transaction.date, '2024-02-29');
+    });
+  });
 }

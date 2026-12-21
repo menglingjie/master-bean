@@ -209,8 +209,8 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     final costText = row.costAmount.text.trim();
     if (costText.isNotEmpty) {
       final date = row.costDate.text.trim();
-      if (date.isNotEmpty && !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
-        if (strict) throw const FormatException('成本日期应为 YYYY-MM-DD');
+      if (date.isNotEmpty && !isValidIsoDate(date)) {
+        if (strict) throw const FormatException('成本日期应为有效的 YYYY-MM-DD');
       } else {
         try {
           cost = Cost(
@@ -237,6 +237,11 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   }
 
   void _submit() {
+    final date = _date.text.trim();
+    if (!isValidIsoDate(date)) {
+      setState(() => _amountError = '日期应为有效的 YYYY-MM-DD');
+      return;
+    }
     final postings = <Posting>[];
     try {
       for (final r in _rows) {
@@ -263,7 +268,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   }
 
   Future<void> _pickDate() async {
-    final current = DateTime.tryParse(_date.text.trim()) ?? DateTime.now();
+    final current = tryParseIsoDate(_date.text.trim()) ?? DateTime.now();
     final picked = await showDatePicker(
       context: context,
       initialDate: current,

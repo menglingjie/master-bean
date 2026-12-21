@@ -95,4 +95,51 @@ void main() {
 
     expect(find.text('差额：100.00 CNY'), findsOneWidget);
   });
+
+  testWidgets('非法日历日期不能提交，合法闰年日期通过', (tester) async {
+    final doc = LedgerDocument.parse('2020-01-01 open Assets:Cash\n');
+    final entry = entryOf(doc);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: BalanceAdjustmentDialog(entry: entry, doc: doc),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('balance_adjust_date')),
+      '2026-02-30',
+    );
+    await tester.enterText(
+      find.byKey(const Key('balance_adjust_actual_CNY')),
+      '1000',
+    );
+    await tester.pump();
+
+    expect(find.text('日期应为有效的 YYYY-MM-DD'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('balance_adjust_submit')))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('balance_adjust_date')),
+      '2024-02-29',
+    );
+    await tester.pump();
+
+    expect(find.text('差额：1,000.00 CNY'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('balance_adjust_submit')))
+          .onPressed,
+      isNotNull,
+    );
+  });
 }

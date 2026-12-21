@@ -7,6 +7,7 @@ import 'app_config.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'entries.dart';
+import 'iso_date.dart';
 import 'llm_amount_mask.dart';
 import 'logging.dart';
 import 'transaction.dart';
@@ -370,9 +371,13 @@ name 是简洁中文别名；无法确定时使用 null。
       postings.add(posting);
     }
     final date = (draft['date'] as String? ?? today).trim();
+    final resolvedDate = date.isEmpty ? today : date;
+    if (!isValidIsoDate(resolvedDate)) {
+      throw FormatException('LLM 返回非法日期: $resolvedDate');
+    }
     final payee = (draft['payee'] as String? ?? '').trim();
     return Transaction(
-      date: date.isEmpty ? today : date,
+      date: resolvedDate,
       payee: payee.isEmpty ? null : payee,
       narration: (draft['narration'] as String? ?? '').trim(),
       postings: postings,

@@ -150,6 +150,22 @@ void main() {
       expect(txn.postings.first.amount, isNull);
     });
 
+    test('拒绝非法日历日期', () {
+      for (final date in ['2026-02-30', '2026-13-01', '2026-00-10']) {
+        expect(
+          () => LlmClient.parseDraft(
+            '{"date":"$date","postings":['
+            '{"account":"Expenses:Food","amount":"35"},'
+            '{"account":"Assets:Bank","amount":null}]}',
+            accounts: accounts,
+            currency: 'CNY',
+            today: '2026-12-04',
+          ),
+          throwsFormatException,
+        );
+      }
+    });
+
     test('拒绝未 open 的账户', () {
       expect(
         () => LlmClient.parseDraft(

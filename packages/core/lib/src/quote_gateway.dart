@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'app_config.dart';
 import 'decimal.dart';
+import 'iso_date.dart';
 
 /// 行情网关配置（可选）。
 ///
@@ -134,7 +135,7 @@ final class GatewayQuote {
     if (symbol.isEmpty || priceText.isEmpty || currency.isEmpty) {
       throw const FormatException('quote 缺少 symbol/price/currency');
     }
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+    if (!isValidIsoDate(date)) {
       throw FormatException('quote 日期非法: $date');
     }
     final price = Decimal.parse(priceText);

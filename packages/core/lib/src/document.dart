@@ -4,6 +4,7 @@ import 'beancount_string.dart';
 import 'decimal.dart';
 import 'entries.dart';
 import 'formatter.dart';
+import 'iso_date.dart';
 import 'parser.dart';
 import 'transaction.dart';
 
@@ -73,7 +74,7 @@ final class LedgerDocument {
     if (txn.postings.length < 2) {
       throw ArgumentError('交易至少需要两条 posting');
     }
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(txn.date)) {
+    if (!isValidIsoDate(txn.date)) {
       throw ArgumentError('非法日期: ${txn.date}');
     }
     for (final p in txn.postings) {
@@ -88,8 +89,7 @@ final class LedgerDocument {
             cost.number.compareTo(Decimal.fromInt(0)) <= 0) {
           throw ArgumentError('非法成本: ${cost.number} ${cost.currency}');
         }
-        if (cost.date != null &&
-            !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(cost.date!)) {
+        if (cost.date != null && !isValidIsoDate(cost.date)) {
           throw ArgumentError('非法成本日期: ${cost.date}');
         }
       }
@@ -120,7 +120,7 @@ final class LedgerDocument {
     List<String> currencies = const [],
     Map<String, String> metadata = const {},
   }) {
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+    if (!isValidIsoDate(date)) {
       throw ArgumentError('非法日期: $date');
     }
     if (!Account.isValid(account)) {
@@ -229,7 +229,7 @@ final class LedgerDocument {
 
   /// 追加 close 指令；账户未 open 或已关闭时抛异常。
   void appendClose({required String date, required String account}) {
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+    if (!isValidIsoDate(date)) {
       throw ArgumentError('非法日期: $date');
     }
     if (!openDirectives.any((e) => e.account == account)) {
@@ -279,7 +279,7 @@ final class LedgerDocument {
     final newDate = date ?? entry.date;
     final newCurrencies = currencies ?? entry.currencies;
     // 先做全部校验：任何非法输入都不改动文档、不推进 revision。
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(newDate)) {
+    if (!isValidIsoDate(newDate)) {
       throw ArgumentError('非法日期: $newDate');
     }
     if (!Account.isValid(newAccount)) {
@@ -378,7 +378,7 @@ final class LedgerDocument {
     required String currency,
     Map<String, String> metadata = const {},
   }) {
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+    if (!isValidIsoDate(date)) {
       throw ArgumentError('非法日期: $date');
     }
     if (!Amount.isValidCurrency(currency)) {
@@ -411,7 +411,7 @@ final class LedgerDocument {
     required Amount amount,
     Map<String, String> metadata = const {},
   }) {
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
+    if (!isValidIsoDate(date)) {
       throw ArgumentError('非法日期: $date');
     }
     if (!Amount.isValidCurrency(commodity) ||

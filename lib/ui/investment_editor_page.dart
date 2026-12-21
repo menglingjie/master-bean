@@ -512,6 +512,13 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
 
   void _submit() {
     try {
+      if (!isValidIsoDate(_date.text.trim())) {
+        throw const FormatException('日期应为有效的 YYYY-MM-DD');
+      }
+      if (_acquiredDate.text.trim().isNotEmpty &&
+          !isValidIsoDate(_acquiredDate.text.trim())) {
+        throw const FormatException('取得日期应为有效的 YYYY-MM-DD');
+      }
       if (_canCreateTarget) {
         if (_effectiveBrokerAccount == null) {
           throw const FormatException('请选择或新建投资平台');
@@ -600,7 +607,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: DateTime.tryParse(_date.text) ?? DateTime.now(),
+      initialDate: tryParseIsoDate(_date.text) ?? DateTime.now(),
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );
@@ -613,8 +620,8 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     final picked = await showDatePicker(
       context: context,
       initialDate:
-          DateTime.tryParse(_acquiredDate.text) ??
-          DateTime.tryParse(_date.text) ??
+          tryParseIsoDate(_acquiredDate.text) ??
+          tryParseIsoDate(_date.text) ??
           DateTime.now(),
       firstDate: DateTime(1900),
       lastDate: DateTime(2100),

@@ -48,8 +48,6 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
   String? _fetchSummary;
   String? _error;
 
-  static final _datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
-
   @override
   void initState() {
     super.initState();
@@ -153,15 +151,15 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
       final needsManualDate = changed.keys.any(
         (commodity) => !online.containsKey(commodity),
       );
-      if (needsManualDate && !_datePattern.hasMatch(_date.text.trim())) {
-        throw const FormatException('日期应为 YYYY-MM-DD');
+      if (needsManualDate && !isValidIsoDate(_date.text.trim())) {
+        throw const FormatException('日期应为有效的 YYYY-MM-DD');
       }
     } on FormatException catch (e) {
       setState(() => _error = e.message);
       return;
     }
     var date = _date.text.trim();
-    if (!_datePattern.hasMatch(date)) {
+    if (!isValidIsoDate(date)) {
       date = online.values.isEmpty
           ? LedgerController.today()
           : online.values.first.date;

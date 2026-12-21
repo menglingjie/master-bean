@@ -15,6 +15,7 @@ export 'src/entries.dart';
 export 'src/formatter.dart';
 export 'src/investment.dart';
 export 'src/investment_config.dart';
+export 'src/iso_date.dart';
 export 'src/llm.dart';
 export 'src/llm_amount_mask.dart';
 export 'src/logging.dart';
