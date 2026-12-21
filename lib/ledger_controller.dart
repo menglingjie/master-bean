@@ -246,17 +246,29 @@ class LedgerController extends ChangeNotifier {
       throw ArgumentError('非法现金货币: $cashCurrency');
     }
     final account = brokerAccountForCode(normalized);
+    final brokerName = name.trim();
+    // 先校验全部待追加指令：任一失败都不改动文档，避免留下半个平台账户。
+    doc.validateOpen(
+      date: date,
+      account: account,
+      metadata: const {'type': 'broker'},
+    );
+    doc.validateOpen(
+      date: date,
+      account: '$account:Cash',
+      currencies: [cashCurrency],
+    );
     doc.appendOpen(
       date: date,
       account: account,
-      name: name.trim(),
+      name: brokerName,
       metadata: const {'type': 'broker'},
     );
     doc.appendOpen(
       date: date,
       account: '$account:Cash',
       currencies: [cashCurrency],
-      name: '${name.trim()}现金',
+      name: '$brokerName现金',
     );
     ensureInvestmentAccounts(date: date);
     logger.info('investment.broker_add', {'account': account, 'name': name});
@@ -324,52 +336,32 @@ class LedgerController extends ChangeNotifier {
     return account;
   }
 
-  /// 确保默认投资费用、收益、分红与利息账户存在。
-  void ensureInvestmentAccounts({String? date}) {
+  /// 确保默认投资费用、收益、分红与利息账户存在；返回是否新增。
+  ///
+  /// 不自行通知界面：单独调用时只标记未保存，组合写操作（新增平台/证券等）
+  /// 由上层在全部写入完成后统一通知一次，避免自动保存落到中间文档。
+  bool ensureInvestmentAccounts({String? date}) {
     final openDate = date ?? today();
-    if (!doc.openDirectives.any(
-      (a) => a.account == 'Expenses:Investments:Fees',
-    )) {
-      doc.appendOpen(
-        date: openDate,
-        account: 'Expenses:Investments:Fees',
-        // 不限制币种，允许 CNY/USD/HKD 等费用与收益。
-        name: '投资费用',
-      );
+    var changed = false;
+    void ensure(String account, String name) {
+      if (doc.openDirectives.any((a) => a.account == account)) return;
+      doc.appendOpen(date: openDate, account: account, name: name);
+      changed = true;
     }
-    if (!doc.openDirectives.any(
-      (a) => a.account == 'Income:Investments:Gains',
-    )) {
-      doc.appendOpen(
-        date: openDate,
-        account: 'Income:Investments:Gains',
-        name: '投资收益',
-      );
-    }
-    if (!doc.openDirectives.any(
-      (a) => a.account == 'Income:Investments:Dividends',
-    )) {
-      doc.appendOpen(
-        date: openDate,
-        account: 'Income:Investments:Dividends',
-        name: '分红收入',
-      );
-    }
-    if (!doc.openDirectives.any(
-      (a) => a.account == 'Income:Investments:Interest',
-    )) {
-      doc.appendOpen(
-        date: openDate,
-        account: 'Income:Investments:Interest',
-        name: '利息收入',
-      );
-    }
+
+    ensure('Expenses:Investments:Fees', '投资费用');
+    ensure('Income:Investments:Gains', '投资收益');
+    ensure('Income:Investments:Dividends', '分红收入');
+    ensure('Income:Investments:Interest', '利息收入');
+    if (changed) dirty = true;
+    return changed;
   }
 
   /// 确保期初权益账户存在；旧账本首次初始化持仓时自动补建。
-  void ensureOpeningBalancesAccount({String? date}) {
+  /// 返回是否新增，不自行通知，由上层统一通知一次。
+  bool ensureOpeningBalancesAccount({String? date}) {
     if (doc.openDirectives.any((a) => a.account == 'Equity:Opening-Balances')) {
-      return;
+      return false;
     }
     doc.appendOpen(
       date: date ?? today(),
@@ -377,16 +369,17 @@ class LedgerController extends ChangeNotifier {
       name: '期初余额',
     );
     dirty = true;
-    _notifyChanged();
+    return true;
   }
 
   /// 对账差额的对方权益账户：来路不明的差额走权益，不污染收支统计。
   static const balanceAdjustmentsAccount = 'Equity:Balance-Adjustments';
 
   /// 确保对账差额账户存在；首次对账时自动补建 open 指令。
-  void ensureBalanceAdjustmentsAccount({String? date}) {
+  /// 返回是否新增，不自行通知，由上层统一通知一次。
+  bool ensureBalanceAdjustmentsAccount({String? date}) {
     if (doc.openDirectives.any((a) => a.account == balanceAdjustmentsAccount)) {
-      return;
+      return false;
     }
     doc.appendOpen(
       date: date ?? today(),
@@ -394,7 +387,7 @@ class LedgerController extends ChangeNotifier {
       name: '余额调整',
     );
     dirty = true;
-    _notifyChanged();
+    return true;
   }
 
   /// 补记余额调整交易：期初（账户无余额）走期初权益，日常对账差额走余额调整权益。
@@ -420,6 +413,8 @@ class LedgerController extends ChangeNotifier {
       narration: narration,
     );
     if (txn == null) return;
+    // 先校验交易，再补建权益账户，确保校验失败时文档完全不变。
+    doc.validateTransaction(txn);
     if (plan.isOpening) {
       ensureOpeningBalancesAccount(date: date);
     } else {
@@ -515,12 +510,22 @@ class LedgerController extends ChangeNotifier {
 
   /// 批量更新净值，只有一次 dirty/自动保存/界面通知。
   /// [metadataByCommodity] 按 commodity 记录 price 指令来源，缺省为 manual。
+  ///
+  /// 先校验全部价格，再统一追加：任一价格非法时文档保持不变、dirty 不变。
   void updatePrices({
     required String date,
     required Map<String, Amount> prices,
     Map<String, Map<String, String>> metadataByCommodity = const {},
   }) {
     if (prices.isEmpty) return;
+    for (final entry in prices.entries) {
+      doc.validatePrice(
+        date: date,
+        commodity: entry.key,
+        amount: entry.value,
+        metadata: metadataByCommodity[entry.key] ?? const {'source': 'manual'},
+      );
+    }
     for (final entry in prices.entries) {
       final metadata =
           metadataByCommodity[entry.key] ?? const {'source': 'manual'};
@@ -549,7 +554,8 @@ class LedgerController extends ChangeNotifier {
     if (!autoSave || !dirty) return;
     if (filePath != null) {
       try {
-        save();
+        // 自动保存走不通知的写盘入口，统一由 _notifyChanged 通知一次。
+        _saveLocal();
       } on Object catch (e, st) {
         logger.error(
           'ledger.autosave_failed',
@@ -833,6 +839,12 @@ class LedgerController extends ChangeNotifier {
   }
 
   void save({String? path}) {
+    _saveLocal(path: path);
+    notifyListeners();
+  }
+
+  /// 写盘并同步保存状态，不通知界面；自动保存由统一出口只通知一次。
+  void _saveLocal({String? path}) {
     final target = path ?? filePath;
     if (target == null) {
       throw StateError('未指定保存路径');
@@ -854,7 +866,6 @@ class LedgerController extends ChangeNotifier {
     displayName = null;
     dirty = false;
     logger.info('ledger.save', {'path': target, 'chars': text.length});
-    notifyListeners();
   }
 
   /// 文件已由外部（如原生保存对话框 / SAF 内容通道）写入后，同步状态。
@@ -868,7 +879,14 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addTransaction(Transaction txn) {
+  /// 追加交易。投资分红等场景可传 [withInvestmentAccounts]，在同一写操作内
+  /// 补齐默认投资账户并只通知一次。
+  void addTransaction(Transaction txn, {bool withInvestmentAccounts = false}) {
+    if (withInvestmentAccounts) {
+      // 先校验交易，避免交易非法时留下补建的账户 open。
+      doc.validateTransaction(txn);
+      ensureInvestmentAccounts(date: txn.date);
+    }
     doc.appendTransaction(txn);
     logger.info('transaction.add', {'txn': formatTransaction(txn).join('\n')});
     dirty = true;

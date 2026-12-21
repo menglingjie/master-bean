@@ -48,6 +48,9 @@ final class LedgerDocument {
     _append(TransactionEntry(formatTransaction(t), txn: t));
   }
 
+  /// 校验交易可入账但不写入文档；供组合写入前预检，避免部分修改。
+  void validateTransaction(Transaction txn) => _prepare(txn);
+
   /// 删除已有交易，其他条目不受影响。
   void deleteTransaction(TransactionEntry entry) {
     final removed = entries.remove(entry);
@@ -107,15 +110,15 @@ final class LedgerDocument {
     return t;
   }
 
-  /// 追加 open 账户指令；账户重复或非法时抛异常。
-  /// [name] 为账户备注名称（中文别名），以 `name` meta 行写入，beancount 兼容。
-  void appendOpen({
+  /// 校验 open 指令参数；不修改文档、不推进 revision。
+  ///
+  /// 供需要连续追加多条指令的调用方先完成全部校验，避免后面的指令失败时
+  /// 留下部分修改。
+  void validateOpen({
     required String date,
     required String account,
     List<String> currencies = const [],
-    String? name,
     Map<String, String> metadata = const {},
-    String? bookingMethod,
   }) {
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
       throw ArgumentError('非法日期: $date');
@@ -132,6 +135,24 @@ final class LedgerDocument {
       throw StateError('账户已存在: $account');
     }
     _validateMetadata(metadata);
+  }
+
+  /// 追加 open 账户指令；账户重复或非法时抛异常。
+  /// [name] 为账户备注名称（中文别名），以 `name` meta 行写入，beancount 兼容。
+  void appendOpen({
+    required String date,
+    required String account,
+    List<String> currencies = const [],
+    String? name,
+    Map<String, String> metadata = const {},
+    String? bookingMethod,
+  }) {
+    validateOpen(
+      date: date,
+      account: account,
+      currencies: currencies,
+      metadata: metadata,
+    );
     final line =
         '$date open $account'
         '${currencies.isEmpty ? '' : ' ${currencies.join(',')}'}'
@@ -381,8 +402,10 @@ final class LedgerDocument {
     );
   }
 
-  /// 追加价格/净值指令。同一天重复更新时保留多条，最后一条生效。
-  PriceEntry appendPrice({
+  /// 校验 price 指令参数；不修改文档、不推进 revision。
+  ///
+  /// 批量更新价格前先逐条校验，保证任一价格非法时不会产生部分写入。
+  void validatePrice({
     required String date,
     required String commodity,
     required Amount amount,
@@ -399,6 +422,21 @@ final class LedgerDocument {
       throw ArgumentError('价格必须大于零');
     }
     _validateMetadata(metadata);
+  }
+
+  /// 追加价格/净值指令。同一天重复更新时保留多条，最后一条生效。
+  PriceEntry appendPrice({
+    required String date,
+    required String commodity,
+    required Amount amount,
+    Map<String, String> metadata = const {},
+  }) {
+    validatePrice(
+      date: date,
+      commodity: commodity,
+      amount: amount,
+      metadata: metadata,
+    );
     final entry = PriceEntry(
       [
         '$date price $commodity $amount',

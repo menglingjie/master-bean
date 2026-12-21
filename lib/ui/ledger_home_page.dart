@@ -367,8 +367,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     );
     if (txn == null || !mounted) return;
     try {
-      controller.ensureInvestmentAccounts(date: txn.date);
-      controller.addTransaction(txn);
+      controller.addTransaction(txn, withInvestmentAccounts: true);
     } on Object catch (e) {
       _showError('分红入账失败', e);
     }
