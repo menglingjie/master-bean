@@ -149,13 +149,17 @@ BalanceAdjustmentPlan planBalanceAdjustment({
 }
 
 /// 直接构造余额调整交易（无差额时抛 [StateError]）。
+///
+/// [equityAccount] 为空时按 [plan.isOpening] 自动选择：期初用
+/// [openingEquityAccount]、日常对账用 [adjustmentEquityAccount]；
+/// 显式传入时以传入值为准。
 Transaction buildBalanceAdjustment({
   required LedgerDocument doc,
   required String account,
   required String date,
   required Map<String, Decimal> actualAmounts,
   bool negated = false,
-  String equityAccount = openingEquityAccount,
+  String? equityAccount,
   String? narration,
 }) {
   final plan = planBalanceAdjustment(
@@ -166,7 +170,9 @@ Transaction buildBalanceAdjustment({
     negated: negated,
   );
   final txn = plan.buildTransaction(
-    equityAccount: equityAccount,
+    equityAccount:
+        equityAccount ??
+        (plan.isOpening ? openingEquityAccount : adjustmentEquityAccount),
     narration: narration,
   );
   if (txn == null) throw StateError('账面与实际一致，无需调整');

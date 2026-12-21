@@ -193,14 +193,18 @@ void main() {
       account: adjustmentEquityAccount,
       name: '余额调整',
     );
-    doc.appendTransaction(
-      buildBalanceAdjustment(
-        doc: doc,
-        account: 'Assets:Bank',
-        date: '2026-02-01',
-        actualAmounts: {'CNY': Decimal.fromInt(20020)},
-      ),
+    final txn = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(20020)},
     );
+    // 非期初对账默认落到 Balance-Adjustments，而非 Opening-Balances。
+    expect(
+      txn.postings.firstWhere((p) => p.account != 'Assets:Bank').account,
+      adjustmentEquityAccount,
+    );
+    doc.appendTransaction(txn);
     final report = LedgerReport.build(doc);
     expect(report.trialResiduals['CNY']!.toPlainString(), '0');
     expect(
@@ -209,6 +213,60 @@ void main() {
           .amounts['CNY']!
           .toPlainString(),
       '20020',
+    );
+  });
+
+  test('buildBalanceAdjustment 默认权益账户按场景自动选择', () {
+    final doc = LedgerDocument.parse(book);
+    doc.appendOpen(
+      date: '2026-02-01',
+      account: adjustmentEquityAccount,
+      name: '余额调整',
+    );
+
+    // 期初（账户在调整日前无余额）→ Opening-Balances。
+    doc.appendOpen(date: '2026-01-01', account: 'Assets:NewAccount');
+    final openingTxn = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:NewAccount',
+      date: '2026-01-01',
+      actualAmounts: {'CNY': Decimal.fromInt(500)},
+    );
+    expect(
+      openingTxn.postings
+          .firstWhere((p) => p.account != 'Assets:NewAccount')
+          .account,
+      openingEquityAccount,
+    );
+
+    // 对账（账户已有余额）→ Balance-Adjustments。
+    final adjustmentTxn = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(20020)},
+    );
+    expect(
+      adjustmentTxn.postings
+          .firstWhere((p) => p.account != 'Assets:Bank')
+          .account,
+      adjustmentEquityAccount,
+    );
+
+    // 显式传入时以传入值为准。
+    const explicit = 'Equity:Custom';
+    final explicitTxn = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(20020)},
+      equityAccount: explicit,
+    );
+    expect(
+      explicitTxn.postings
+          .firstWhere((p) => p.account != 'Assets:Bank')
+          .account,
+      explicit,
     );
   });
 }
