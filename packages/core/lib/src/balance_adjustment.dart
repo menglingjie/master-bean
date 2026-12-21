@@ -38,6 +38,11 @@ final class BalanceAdjustmentPlan {
   final Map<String, Decimal> bookBalances;
 
   /// 用户输入的实际余额（界面展示口径，按货币分列）。
+  ///
+  /// **契约：这是「部分更新」而非完整快照**——只有其中列出的币种会被对账到
+  /// 目标余额并产生差额；未列出的币种按「保持不变」处理，不会生成差额。
+  /// 若账户账面仍有某币种余额但此处未提供，说明该币种被跳过未对齐，调用方
+  /// （UI）应据此提示用户，而不是宣称「账面与实际一致」。见 [unadjustedBalances]。
   final Map<String, Decimal> actualAmounts;
 
   /// 需要入账的差额（beancount 符号；资产为正表示要补钱，负债为正表示要补欠债）。
@@ -63,6 +68,24 @@ final class BalanceAdjustmentPlan {
 
   /// 差额（界面展示口径）。
   Map<String, Decimal> get displayDifferences => _display(differences);
+
+  /// 账面有非零余额、但调用方未在 [actualAmounts] 中提供实际值的币种及其
+  /// 账面余额（beancount 符号）。
+  ///
+  /// 用于提示「哪些币种被留空、保持不变、尚未对齐」。当此 Map 非空时，
+  /// [hasAdjustment] 只反映已填写币种的对账结果，并不代表全部币种都已对齐，
+  /// 调用方不应据此显示「账面与实际一致」。
+  Map<String, Decimal> get unadjustedBalances => {
+        for (final e in bookBalances.entries)
+          if (!actualAmounts.containsKey(e.key) && !e.value.isZero) e.key: e.value,
+      };
+
+  /// 界面展示口径的 [unadjustedBalances]（负债/收入取正，与账面展示一致）。
+  Map<String, Decimal> get displayUnadjustedBalances =>
+      _display(unadjustedBalances);
+
+  /// 是否仍有账面币种被留空、未被调整（[unadjustedBalances] 非空）。
+  bool get hasUnadjustedBalances => unadjustedBalances.isNotEmpty;
 
   Map<String, Decimal> _display(Map<String, Decimal> values) =>
       negated ? {for (final e in values.entries) e.key: -e.value} : values;
@@ -92,6 +115,12 @@ final class BalanceAdjustmentPlan {
 }
 
 /// 计算余额调整：[actualAmounts] 为用户填写的实际余额（界面展示口径）。
+///
+/// **多币种语义：`actualAmounts` 是部分更新，不是完整快照。** 只有其中出现的
+/// 币种会被对账到目标余额并产生差额；未出现的币种按「保持不变」处理。若账户
+/// 账面仍有某币种余额但未在此提供，该币种不会被调整，其差额不会生成——调用方
+/// 应通过 [BalanceAdjustmentPlan.unadjustedBalances] 提示用户仍有币种未对齐，
+/// 避免误以为全部币种已完成对账。
 ///
 /// 账面余额按 `to: date` 的闭区间统计，因此填写历史日期时只算该日期之前的
 /// 流水；之后补记的交易不会影响本次调整。

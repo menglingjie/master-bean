@@ -124,6 +124,10 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
     final currencies = _currencies(book);
     final opening = plan?.isOpening ?? false;
     final hasAdjustment = plan?.hasAdjustment ?? false;
+    final hasUnadjusted = plan?.hasUnadjustedBalances ?? false;
+    final unadjustedText = plan == null
+        ? ''
+        : formatAmountsMap(plan.displayUnadjustedBalances);
     final equityAccount = opening
         ? openingEquityAccount
         : adjustmentEquityAccount;
@@ -209,18 +213,33 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
                     color: theme.colorScheme.error,
                   ),
                 )
-              else if (plan != null)
-                Text(
-                  hasAdjustment
-                      ? '差额：${formatAmountsMap(plan.displayDifferences)}'
-                      : '账面与实际一致，无需调整',
-                  key: const Key('balance_adjust_preview'),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: hasAdjustment
-                        ? theme.colorScheme.onSurface
-                        : colors.muted,
+              else ...[
+                if (plan != null && hasAdjustment)
+                  Text(
+                    '差额：${formatAmountsMap(plan.displayDifferences)}',
+                    key: const Key('balance_adjust_preview'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                    ),
                   ),
-                ),
+                if (hasUnadjusted)
+                  Text(
+                    '未调整（留空、账面余额保持不变）：$unadjustedText。'
+                    '仍有币种未对齐，请在上方逐币种填写实际余额。',
+                    key: const Key('balance_adjust_unadjusted'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.muted,
+                    ),
+                  ),
+                if (plan != null && !hasAdjustment && !hasUnadjusted)
+                  Text(
+                    '账面与实际一致，无需调整',
+                    key: const Key('balance_adjust_preview'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.muted,
+                    ),
+                  ),
+              ],
               const SizedBox(height: AppSpacing.sm),
               Text(
                 '对方账户：$equityAccount',

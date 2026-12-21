@@ -96,6 +96,60 @@ void main() {
     expect(find.text('差额：100.00 CNY'), findsOneWidget);
   });
 
+  testWidgets('多币种只填部分币种时提示未调整币种，不显示“全部一致”', (tester) async {
+    final doc = LedgerDocument.parse(
+      '2020-01-01 open Assets:Alipay\n'
+      '2020-01-05 * "消费"\n'
+      '  Expenses:Food  10 CNY\n'
+      '  Assets:Alipay  -10 CNY\n'
+      '2020-01-06 * "买美股"\n'
+      '  Assets:Alipay  5.00 USD\n'
+      '  Expenses:Travel  -5.00 USD\n',
+    );
+    final entry = doc.openDirectives.firstWhere((e) => e.account == 'Assets:Alipay');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: BalanceAdjustmentDialog(entry: entry, doc: doc),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 初始：CNY 与 USD 都有账面余额，都未填写 → 提示未调整，且不显示“全部一致”。
+    expect(find.text('账面与实际一致，无需调整'), findsNothing);
+    expect(find.byKey(const Key('balance_adjust_unadjusted')), findsOneWidget);
+
+    // 只填 CNY，USD 留空。
+    await tester.enterText(
+      find.byKey(const Key('balance_adjust_actual_CNY')),
+      '90',
+    );
+    await tester.pump();
+
+    // CNY 有差额、USD 仍未调整。
+    expect(find.text('差额：100.00 CNY'), findsOneWidget);
+    expect(find.byKey(const Key('balance_adjust_unadjusted')), findsOneWidget);
+    expect(find.text('账面与实际一致，无需调整'), findsNothing);
+
+    // 补上 USD 后，未调整提示消失。
+    await tester.enterText(
+      find.byKey(const Key('balance_adjust_actual_USD')),
+      '6',
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('balance_adjust_unadjusted')), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('balance_adjust_submit')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
   testWidgets('非法日历日期不能提交，合法闰年日期通过', (tester) async {
     final doc = LedgerDocument.parse('2020-01-01 open Assets:Cash\n');
     final entry = entryOf(doc);

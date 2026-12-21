@@ -101,6 +101,58 @@ void main() {
       );
     });
 
+    test('多币种部分填写：未填写币种保持不变，且可被识别为未调整', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Alipay\n'
+        '2026-02-01 * "消费"\n'
+        '  Expenses:Food  10 CNY\n'
+        '  Assets:Alipay  -10 CNY\n'
+        '2026-02-02 * "买美股"\n'
+        '  Assets:Alipay  5.00 USD\n'
+        '  Expenses:Travel  -5.00 USD\n',
+      );
+      // 只填 CNY，USD 留空。
+      final plan = planBalanceAdjustment(
+        doc: doc,
+        account: 'Assets:Alipay',
+        date: '2026-03-01',
+        actualAmounts: {'CNY': Decimal.parse('90')},
+      );
+      // 只有 CNY 产生差额，USD 不产生差额（保持不变）。
+      expect(plan.differences.keys, contains('CNY'));
+      expect(plan.differences.containsKey('USD'), isFalse);
+      // USD 账面余额非零且未填写，被识别为未调整币种。
+      expect(plan.hasUnadjustedBalances, isTrue);
+      expect(plan.unadjustedBalances['USD']!.toPlainString(), '5.00');
+      // 交易里不含 USD posting。
+      expect(
+        formatTransaction(plan.transaction!).join('\n'),
+        '2026-03-01 * "" "余额调整"\n'
+        '  Assets:Alipay  100.00 CNY\n'
+        '  Equity:Balance-Adjustments  -100.00 CNY',
+      );
+    });
+
+    test('账面余额为零的币种即便未填写也不算未调整', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Assets:Alipay\n'
+        '2026-01-05 * "买入又卖出"\n'
+        '  Assets:Alipay  5.00 USD\n'
+        '  Assets:Alipay  -5.00 USD\n'
+        '  Expenses:Travel  -5.00 USD\n'
+        '  Income:Refund  5.00 USD\n',
+      );
+      // USD 账面净额为 0，未填写。
+      final plan = planBalanceAdjustment(
+        doc: doc,
+        account: 'Assets:Alipay',
+        date: '2026-03-01',
+        actualAmounts: const {},
+      );
+      expect(plan.unadjustedBalances, isEmpty);
+      expect(plan.hasUnadjustedBalances, isFalse);
+    });
+
     test('指定日期只统计该日期之前的流水', () {
       final plan = planBalanceAdjustment(
         doc: LedgerDocument.parse(book),
