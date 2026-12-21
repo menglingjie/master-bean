@@ -166,7 +166,77 @@ void main() {
       expect(result.asOf, '2026-12-11');
     });
 
-    test('非 2xx 响应向上抛出网关异常', () async {
+    test('港股短代码补零上传并映射回原 commodity', () async {
+      Uri? requested;
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async {
+          requested = uri;
+          final batch = uri.queryParameters['symbols']!.split(',');
+          return jsonEncode({
+            'asOf': '2026-12-11',
+            'quotes': [
+              for (final symbol in batch)
+                {
+                  'symbol': symbol,
+                  'name': '小米集团-W',
+                  'price': '40.00',
+                  'currency': 'CNY',
+                  'date': '2026-12-11',
+                  'source': 'tencent',
+                },
+            ],
+            'errors': [],
+          });
+        },
+      );
+      final result = await client.fetch([
+        'HK-1810',
+        'SH-510300',
+        'FUND-005827',
+      ]);
+      expect(
+        requested!.queryParameters['symbols'],
+        'HK-01810,SH-510300,FUND-005827',
+      );
+      expect(
+        result.quotes.keys,
+        containsAll(['HK-1810', 'SH-510300', 'FUND-005827']),
+      );
+    });
+
+    test('非 2xx 响应向上抛出网关异常并保留服务端错误详情', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        request.response.statusCode = 400;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'error': {
+              'reason': 'bad_request',
+              'message': 'Invalid HK symbol: HK-1810',
+            },
+          }),
+        );
+        await request.response.close();
+      });
+      final client = QuoteGatewayClient(
+        config: QuoteGatewayConfig(
+          enabled: true,
+          endpoint: 'http://${server.address.host}:${server.port}',
+        ),
+      );
+      try {
+        await client.fetch(['HK-1810']);
+        fail('应抛出 QuoteGatewayException');
+      } on QuoteGatewayException catch (error) {
+        expect(error.statusCode, 400);
+        expect(error.message, contains('Invalid HK symbol: HK-1810'));
+      }
+    });
+
+    test('自定义 httpGet 的网关异常原样向上抛出', () async {
       final client = QuoteGatewayClient(
         config: config(),
         httpGet: (uri, headers) async =>

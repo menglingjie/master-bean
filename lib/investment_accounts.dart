@@ -35,8 +35,12 @@ String brokerCodeOfAccount(String account) {
 
 /// 按市场与原始代码生成 commodity 名称，与投资表单保持一致。
 String securityCommodityCode({required String market, required String code}) {
-  final normalized = code.trim().toUpperCase();
+  var normalized = code.trim().toUpperCase();
   if (normalized.isEmpty) return '';
+  // 港股行情接口要求 5 位代码；用户常只输入 1810，这里补齐前导零。
+  if (market == 'HK' && RegExp(r'^\d{1,4}$').hasMatch(normalized)) {
+    normalized = normalized.padLeft(5, '0');
+  }
   final prefix = switch (market) {
     'HK' => 'HK',
     'US' => 'US',

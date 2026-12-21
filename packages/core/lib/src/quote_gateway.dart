@@ -101,15 +101,15 @@ final class QuoteGatewayConfig {
     }, path: path ?? defaultConfigPath());
   }
 
-  String get normalizedEndpoint => endpoint.trim().replaceAll(RegExp(r'/+$'), '');
+  String get normalizedEndpoint =>
+      endpoint.trim().replaceAll(RegExp(r'/+$'), '');
 
   Uri quotesUri(Iterable<String> symbols) {
     if (!isConfigured) {
       throw const QuoteGatewayException('行情网关未配置或已关闭');
     }
-    return Uri.parse('$normalizedEndpoint/v1/quotes').replace(
-      queryParameters: {'symbols': symbols.join(',')},
-    );
+    return Uri.parse('$normalizedEndpoint/v1/quotes')
+        .replace(queryParameters: {'symbols': symbols.join(',')});
   }
 }
 
@@ -192,8 +192,19 @@ final class QuoteGatewayException implements Exception {
       statusCode == null ? message : '$message (HTTP $statusCode)';
 }
 
-typedef QuoteHttpGetter =
-    Future<String> Function(Uri uri, Map<String, String> headers);
+typedef QuoteHttpGetter = Future<String> Function(
+  Uri uri,
+  Map<String, String> headers,
+);
+
+/// 把旧账本或用户输入中不合法的港股位数补齐为网关要求的 5 位，
+/// 其他代码只做大小写/空白归一化。
+String _normalizeGatewaySymbol(String symbol) {
+  final normalized = symbol.trim().toUpperCase();
+  final hk = RegExp(r'^HK-(\d{1,4})$').firstMatch(normalized);
+  if (hk != null) return 'HK-${hk.group(1)!.padLeft(5, '0')}';
+  return normalized;
+}
 
 /// 行情网关客户端：只负责取数与解析，不写入账本。
 ///
@@ -232,9 +243,29 @@ final class QuoteGatewayClient {
     var hasLatency = false;
     for (var i = 0; i < list.length; i += batchSize) {
       final end = i + batchSize > list.length ? list.length : i + batchSize;
-      final partial = await _fetchBatch(list.sublist(i, end));
-      quotes.addAll(partial.quotes);
-      errors.addAll(partial.errors);
+      final requestSymbols = <String>[];
+      final originalsByRequest = <String, List<String>>{};
+      for (final original in list.sublist(i, end)) {
+        final requestSymbol = _normalizeGatewaySymbol(original);
+        final originals = originalsByRequest.putIfAbsent(requestSymbol, () {
+          requestSymbols.add(requestSymbol);
+          return <String>[];
+        });
+        originals.add(original);
+      }
+      final partial = await _fetchBatch(requestSymbols);
+      for (final entry in partial.quotes.entries) {
+        final originals = originalsByRequest[entry.key] ?? [entry.key];
+        for (final original in originals) {
+          quotes[original] = entry.value;
+        }
+      }
+      for (final entry in partial.errors.entries) {
+        final originals = originalsByRequest[entry.key] ?? [entry.key];
+        for (final original in originals) {
+          errors[original] = entry.value;
+        }
+      }
       if (partial.latencyMs != null) {
         latency += partial.latencyMs!;
         hasLatency = true;
@@ -325,10 +356,20 @@ final class QuoteGatewayClient {
           .join()
           .timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw QuoteGatewayException(
-          '行情网关请求失败',
-          statusCode: response.statusCode,
-        );
+        var message = '行情网关请求失败';
+        try {
+          final decoded = jsonDecode(text);
+          if (decoded is Map) {
+            final error = decoded['error'];
+            final detail = error is Map ? error['message'] : null;
+            if (detail is String && detail.trim().isNotEmpty) {
+              message = '$message：${detail.trim()}';
+            }
+          }
+        } on Object {
+          // 错误响应不是 JSON 时，仍保留状态码。
+        }
+        throw QuoteGatewayException(message, statusCode: response.statusCode);
       }
       return text;
     } finally {
