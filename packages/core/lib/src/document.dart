@@ -66,6 +66,10 @@ final class LedgerDocument {
 
   /// 校验账户与日期，必要时自动补全空 posting，返回可入账的交易。
   Transaction _prepare(Transaction txn) {
+    // 交易至少需要两条 posting，避免生成只有交易头的空交易。
+    if (txn.postings.length < 2) {
+      throw ArgumentError('交易至少需要两条 posting');
+    }
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(txn.date)) {
       throw ArgumentError('非法日期: ${txn.date}');
     }

@@ -610,6 +610,71 @@ void main() {
       expect(doc.toText(), contains('open Assets:CMB CNY'));
     });
 
+    test('少于两条 posting 抛 ArgumentError（拒绝空交易）', () {
+      final doc = LedgerDocument.parse('');
+      // 零条 posting
+      expect(
+        () => doc.appendTransaction(
+          Transaction(date: '2026-01-02', postings: const []),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('至少需要两条'),
+          ),
+        ),
+      );
+      // 一条 posting
+      expect(
+        () => doc.appendTransaction(
+          Transaction(
+            date: '2026-01-02',
+            postings: [
+              Posting('Expenses:Food', Amount(Decimal.parse('35'), 'CNY')),
+            ],
+          ),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('至少需要两条'),
+          ),
+        ),
+      );
+      // 被拒绝后账本未产生空交易
+      expect(doc.transactions, isEmpty);
+      expect(doc.toText(), isEmpty);
+    });
+
+    test('replaceTransaction 同样拒绝少于两条 posting', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-01 open Expenses:Food CNY\n'
+        '2026-01-01 open Assets:Bank CNY\n'
+        '2026-01-02 * "午餐"\n'
+        '  Expenses:Food  35 CNY\n'
+        '  Assets:Bank  -35 CNY\n',
+      );
+      final entry = doc.transactions.single;
+      expect(
+        () => doc.replaceTransaction(
+          entry,
+          Transaction(date: '2026-01-03', postings: const []),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('至少需要两条'),
+          ),
+        ),
+      );
+      // 原交易保持不变
+      expect(doc.transactions, hasLength(1));
+      expect(doc.transactions.single.txn.postings, hasLength(2));
+    });
+
     test('不平衡且无法补全时抛 StateError', () {
       final doc = LedgerDocument.parse('');
       expect(

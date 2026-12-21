@@ -215,6 +215,59 @@ void main() {
     expect(reparsed.transactions.single.hasComplexPostings, isFalse);
   });
 
+  testWidgets('交易编辑器拒绝提交少于两条分录的空交易', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.byKey(const Key('add_txn')));
+    await tester.pumpAndSettle();
+
+    await ensureVisible(tester, find.byKey(const Key('editor_narration')));
+    await tester.enterText(find.byKey(const Key('editor_narration')), '午餐');
+
+    // 不选择任何账户，直接入账：应被拒绝并给出提示，账本不新增空交易。
+    await ensureVisible(tester, find.byKey(const Key('editor_submit')));
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(controller.doc.transactions, isEmpty);
+    expect(find.byKey(const Key('editor_submit')), findsOneWidget);
+    expect(find.textContaining('请至少选择两条分录'), findsOneWidget);
+
+    // 补充第二行账户后可正常入账，验证正常交易不受影响。
+    await tester.tap(find.byKey(const Key('editor_account_0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '餐饮',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮（Expenses:Food）'));
+    await tester.pumpAndSettle();
+    await ensureVisible(tester, find.byKey(const Key('editor_amount_0')));
+    await tester.enterText(find.byKey(const Key('editor_amount_0')), '35');
+
+    await tester.tap(find.byKey(const Key('editor_account_1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('account_picker_search')),
+      '银行卡',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('银行卡（Assets:Bank）'));
+    await tester.pumpAndSettle();
+
+    await ensureVisible(tester, find.byKey(const Key('editor_submit')));
+    await tester.tap(find.byKey(const Key('editor_submit')));
+    await tester.pumpAndSettle();
+
+    expect(controller.doc.transactions, hasLength(1));
+    expect(
+      checkBalance(controller.doc.transactions.single.txn).balanced,
+      isTrue,
+    );
+  });
+
   testWidgets('账户页展示 open 账户与关闭标记', (tester) async {
     final controller = LedgerController(
       document: LedgerDocument.parse(

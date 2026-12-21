@@ -247,6 +247,10 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
       setState(() => _amountError = e.message);
       return;
     }
+    if (postings.length < 2) {
+      setState(() => _amountError = '请至少选择两条分录（账户）后再入账');
+      return;
+    }
     Navigator.pop(
       context,
       Transaction(
