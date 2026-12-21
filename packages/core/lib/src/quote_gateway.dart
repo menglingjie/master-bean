@@ -26,13 +26,21 @@ final class QuoteGatewayConfig {
 
   bool get isConfigured => enabled && endpoint.trim().isNotEmpty;
 
-  factory QuoteGatewayConfig.fromJson(Map<String, dynamic> json) =>
-      QuoteGatewayConfig(
-        enabled: json['enabled'] == true,
-        endpoint: (json['endpoint'] as String? ?? '').trim(),
-        apiKey: (json['apiKey'] as String? ?? '').trim(),
-        timeoutMs: (json['timeoutMs'] as num?)?.toInt() ?? 8000,
-      );
+  /// 逐字段容错：单个字段类型错误只回退该字段，不影响其他配置。
+  factory QuoteGatewayConfig.fromJson(Map<String, dynamic> json) {
+    String stringField(String key) {
+      final value = json[key];
+      return value is String ? value.trim() : '';
+    }
+
+    final timeoutMs = json['timeoutMs'];
+    return QuoteGatewayConfig(
+      enabled: json['enabled'] is bool ? json['enabled'] as bool : false,
+      endpoint: stringField('endpoint'),
+      apiKey: stringField('apiKey'),
+      timeoutMs: timeoutMs is num ? timeoutMs.toInt() : 8000,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'enabled': enabled,

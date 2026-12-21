@@ -44,6 +44,9 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _autoSave = true;
   bool _quoteEnabled = false;
 
+  /// 行情网关超时（UI 暂未暴露）；加载后原样保留，避免保存时被重置。
+  int _quoteTimeoutMs = 8000;
+
   @override
   void initState() {
     super.initState();
@@ -64,6 +67,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _quoteEnabled = quoteConfig.enabled;
     _quoteEndpoint.text = quoteConfig.endpoint;
     _quoteApiKey.text = quoteConfig.apiKey;
+    _quoteTimeoutMs = quoteConfig.timeoutMs;
   }
 
   @override
@@ -100,6 +104,7 @@ class _SettingsPageState extends State<SettingsPage> {
         enabled: _quoteEnabled,
         endpoint: _quoteEndpoint.text.trim(),
         apiKey: _quoteApiKey.text.trim(),
+        timeoutMs: _quoteTimeoutMs,
       ).save();
     } on Object catch (e) {
       // 某个配置写盘失败时也不能让页面卡死：提示错误后照常关闭设置页。

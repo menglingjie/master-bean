@@ -1230,6 +1230,37 @@ void main() {
     expect(LlmConfig.load(path: path)!.maskAmounts, isFalse);
   });
 
+  testWidgets('设置页保存保留行情网关自定义 timeoutMs', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('master_bean_quote_ui');
+    final oldPath = LlmConfig.configPathOverride;
+    final path = '${tmp.path}/config.json';
+    LlmConfig.configPathOverride = path;
+    File(path).writeAsStringSync(
+      '{"quoteGateway":{"enabled":true,'
+      '"endpoint":"https://quote.example.com","apiKey":"qk",'
+      '"timeoutMs":1500}}',
+    );
+    addTearDown(() {
+      LlmConfig.configPathOverride = oldPath;
+      tmp.deleteSync(recursive: true);
+    });
+
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+
+    await ensureVisible(tester, find.byKey(const Key('llm_settings_save')));
+    await tester.tap(find.byKey(const Key('llm_settings_save')));
+    await tester.pumpAndSettle();
+
+    final loaded = QuoteGatewayConfig.load(path: path);
+    expect(loaded.enabled, isTrue);
+    expect(loaded.endpoint, 'https://quote.example.com');
+    expect(loaded.apiKey, 'qk');
+    expect(loaded.timeoutMs, 1500);
+  });
+
   testWidgets('设置页保存后弹出「设置已保存」提示并关闭页面（紧凑屏）', (tester) async {
     final tmp = Directory.systemTemp.createTempSync('master_bean_save_toast');
     final oldLlmPath = LlmConfig.configPathOverride;

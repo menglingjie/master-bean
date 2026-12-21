@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:master_bean_core/master_bean_core.dart';
 import 'package:test/test.dart';
@@ -46,6 +47,35 @@ void main() {
       expect(uri.path, '/v1/quotes');
       expect(uri.queryParameters['symbols'], 'SH-600519,FUND-000001');
       expect(uri.host, 'quote.test');
+    });
+
+    test('单个字段类型错误只回退该字段', () {
+      final loaded = QuoteGatewayConfig.fromJson(const {
+        'enabled': 'yes',
+        'endpoint': 123,
+        'apiKey': false,
+        'timeoutMs': 'slow',
+      });
+      expect(loaded.enabled, isFalse);
+      expect(loaded.endpoint, '');
+      expect(loaded.apiKey, '');
+      expect(loaded.timeoutMs, 8000);
+    });
+
+    test('配置文件单个字段损坏时其余字段与 timeoutMs 仍能加载', () {
+      final tmp = Directory.systemTemp.createTempSync('quote_cfg_bad_field');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final path = '${tmp.path}/config.json';
+      File(path).writeAsStringSync(
+        '{"quoteGateway":{"enabled":true,'
+        '"endpoint":"https://quote.example.com","apiKey":123,'
+        '"timeoutMs":1500}}',
+      );
+      final loaded = QuoteGatewayConfig.load(path: path);
+      expect(loaded.enabled, isTrue);
+      expect(loaded.endpoint, 'https://quote.example.com');
+      expect(loaded.apiKey, '');
+      expect(loaded.timeoutMs, 1500);
     });
   });
 

@@ -515,6 +515,39 @@ void main() {
       expect(loaded.maskAmounts, isTrue);
     });
 
+    test('单个字段类型错误只回退该字段', () {
+      final loaded = LlmConfig.fromJson(const {
+        'baseUrl': 'https://api.example.com',
+        'apiKey': 123,
+        'model': 'gpt-4o',
+        'defaultPaymentAccount': 123,
+        'maskAmounts': 'no',
+      });
+      expect(loaded.baseUrl, 'https://api.example.com');
+      expect(loaded.apiKey, '');
+      expect(loaded.model, 'gpt-4o');
+      expect(loaded.defaultPaymentAccount, isNull);
+      expect(loaded.maskAmounts, isTrue);
+    });
+
+    test('配置文件中单个字段损坏时其余字段仍能加载', () {
+      final tmp = Directory.systemTemp.createTempSync('llm_cfg_bad_field');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final path = '${tmp.path}/config.json';
+      File(path).writeAsStringSync(
+        '{"llm":{"baseUrl":"https://api.example.com/v1",'
+        '"apiKey":"sk-test","model":"gpt-4o",'
+        '"defaultPaymentAccount":123,"maskAmounts":"yes"}}',
+      );
+      final loaded = LlmConfig.load(path: path);
+      expect(loaded, isNotNull);
+      expect(loaded!.baseUrl, 'https://api.example.com/v1');
+      expect(loaded.apiKey, 'sk-test');
+      expect(loaded.model, 'gpt-4o');
+      expect(loaded.defaultPaymentAccount, isNull);
+      expect(loaded.maskAmounts, isTrue);
+    });
+
     test('无配置返回 null', () {
       final tmp = Directory.systemTemp.createTempSync('llm_cfg_empty');
       addTearDown(() => tmp.deleteSync(recursive: true));

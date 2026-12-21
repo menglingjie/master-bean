@@ -35,16 +35,24 @@ class LlmConfig {
 
   bool get isConfigured => baseUrl.isNotEmpty && model.isNotEmpty;
 
-  factory LlmConfig.fromJson(Map<String, dynamic> json) => LlmConfig(
-        baseUrl: (json['baseUrl'] as String? ?? '').trim(),
-        apiKey: (json['apiKey'] as String? ?? '').trim(),
-        model: (json['model'] as String? ?? '').trim(),
-        defaultPaymentAccount:
-            (json['defaultPaymentAccount'] as String? ?? '').trim().isEmpty
-                ? null
-                : (json['defaultPaymentAccount'] as String).trim(),
-        maskAmounts: json['maskAmounts'] as bool? ?? true,
-      );
+  /// 逐字段容错：单个字段类型错误只回退该字段，不影响其他配置。
+  factory LlmConfig.fromJson(Map<String, dynamic> json) {
+    String stringField(String key) {
+      final value = json[key];
+      return value is String ? value.trim() : '';
+    }
+
+    final defaultPaymentAccount = stringField('defaultPaymentAccount');
+    final maskAmounts = json['maskAmounts'];
+    return LlmConfig(
+      baseUrl: stringField('baseUrl'),
+      apiKey: stringField('apiKey'),
+      model: stringField('model'),
+      defaultPaymentAccount:
+          defaultPaymentAccount.isEmpty ? null : defaultPaymentAccount,
+      maskAmounts: maskAmounts is bool ? maskAmounts : true,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'baseUrl': baseUrl,
