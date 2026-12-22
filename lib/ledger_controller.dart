@@ -352,7 +352,7 @@ class LedgerController extends ChangeNotifier {
     ensure('Expenses:Investments:Fees', '投资费用');
     ensure('Income:Investments:Gains', '投资收益');
     ensure('Income:Investments:Dividends', '分红收入');
-    ensure('Income:Investments:Interest', '利息收入');
+    ensure('Income:Investments:Interest', '投资利息');
     if (changed) dirty = true;
     return changed;
   }

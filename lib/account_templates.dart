@@ -62,7 +62,7 @@ const accountCategoryPresets = <String, List<AccountCategory>>{
     AccountCategory('Salary', '工资'),
     AccountCategory('Bonus', '奖金'),
     AccountCategory('Investments', '投资收益'),
-    AccountCategory('Interest', '利息收入'),
+    AccountCategory('Interest', '存款利息'),
     AccountCategory('Gifts', '礼金'),
     AccountCategory('Other', '其他收入'),
   ],

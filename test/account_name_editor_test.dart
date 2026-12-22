@@ -79,6 +79,21 @@ void main() {
     expect(find.byKey(const Key('account_segment_4')), findsNothing);
   });
 
+  testWidgets('收入二级模板区分存款利息与投资收益', (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await pumpEditor(tester, controller);
+
+    await selectOption(tester, const Key('account_root'), '收入（Income）');
+    await selectOption(tester, const Key('account_second'), '存款利息（Interest）');
+    expect(controller.text, 'Income:Interest');
+
+    await tester.tap(find.byKey(const Key('account_second')));
+    await tester.pumpAndSettle();
+    expect(find.text('存款利息（Interest）'), findsWidgets);
+    expect(find.text('投资收益（Investments）'), findsWidgets);
+  });
+
   testWidgets('非预设二级和已有深层分类在编辑时完整回填', (tester) async {
     final controller = TextEditingController();
     addTearDown(controller.dispose);

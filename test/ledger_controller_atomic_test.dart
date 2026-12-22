@@ -158,6 +158,12 @@ void main() {
           'Income:Investments:Interest',
         ]),
       );
+      expect(
+        controller.accounts
+            .singleWhere((a) => a.account == 'Income:Investments:Interest')
+            .name,
+        '投资利息',
+      );
 
       expect(controller.ensureInvestmentAccounts(date: '2026-01-01'), isFalse);
     });
