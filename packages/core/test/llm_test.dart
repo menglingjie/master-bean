@@ -370,7 +370,7 @@ void main() {
           isNot(contains('35')));
     });
 
-    test('发送 OpenCode 会话头与客户端标识，并保持会话稳定', () async {
+    test('仅对 opencode.ai 域名发送 OpenCode 专属头', () async {
       responseBody = jsonEncode({
         'choices': [
           {
@@ -386,28 +386,59 @@ void main() {
           LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'));
       await client.parseEntry('午饭 35 元',
           accounts: accounts, now: DateTime(2026, 12, 4));
-      final firstSession = lastHeaders!['x-opencode-session'];
-      expect(firstSession, isNotNull);
-      expect(firstSession, isNotEmpty);
+      // 本地 mock 不是 opencode.ai，不应发送 OpenCode 专属头；UA 仍标识客户端。
+      expect(lastHeaders!['x-opencode-session'], isNull);
+      expect(lastHeaders!['x-opencode-client'], isNull);
+      expect(lastHeaders!['user-agent'], startsWith('MasterBean/'));
+
+      // OpenCode 主域名及子域名才附加专属头。
       expect(
-        firstSession,
+          LlmClient.isOpenCodeBaseUrl('https://opencode.ai/zen/go/v1'), isTrue);
+      expect(LlmClient.isOpenCodeBaseUrl('https://api.opencode.ai/v1'), isTrue);
+      expect(
+          LlmClient.isOpenCodeBaseUrl('https://OPENCODE.AI/inference/go'),
+          isTrue);
+      for (final nonOpenCode in [
+        'https://api.openai.com/v1',
+        'https://opencode.ai.evil.example/v1',
+        'http://localhost:11434/v1',
+        'http://127.0.0.1:8080/v1',
+        'not-a-url',
+      ]) {
+        expect(LlmClient.isOpenCodeBaseUrl(nonOpenCode), isFalse,
+            reason: nonOpenCode);
+        expect(LlmClient.openCodeHeaders(nonOpenCode, 's'), isEmpty,
+            reason: nonOpenCode);
+      }
+
+      final custom = LlmClient(
+        LlmConfig(
+          baseUrl: 'https://opencode.ai/zen/go/v1',
+          apiKey: 'secret',
+          model: 'test-model',
+        ),
+        sessionId: 'conversation-42',
+      );
+      final headers = LlmClient.openCodeHeaders(
+          custom.config.baseUrl, custom.sessionId);
+      expect(headers['x-opencode-client'], 'master-bean');
+      expect(headers['x-opencode-session'], 'conversation-42');
+
+      // 默认会话 ID 在同一进程内保持稳定，并符合 UUID v4。
+      final first = LlmClient(LlmConfig(
+          baseUrl: 'https://opencode.ai/zen/go/v1',
+          apiKey: 'secret',
+          model: 'test-model'));
+      final second = LlmClient(LlmConfig(
+          baseUrl: 'https://opencode.ai/zen/go/v1',
+          apiKey: 'secret',
+          model: 'test-model'));
+      expect(first.sessionId, second.sessionId);
+      expect(
+        first.sessionId,
         matches(RegExp(
             r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')),
       );
-      expect(lastHeaders!['x-opencode-client'], 'master-bean');
-      expect(lastHeaders!['user-agent'], startsWith('MasterBean/'));
-
-      await client.parseEntry('午饭 35 元',
-          accounts: accounts, now: DateTime(2026, 12, 4));
-      expect(lastHeaders!['x-opencode-session'], firstSession);
-
-      final custom = LlmClient(
-        LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'),
-        sessionId: 'conversation-42',
-      );
-      await custom.parseEntry('午饭 35 元',
-          accounts: accounts, now: DateTime(2026, 12, 4));
-      expect(lastHeaders!['x-opencode-session'], 'conversation-42');
     });
 
     test('system prompt 稳定前缀在前，日期等易变上下文在后', () async {

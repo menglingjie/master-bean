@@ -17,8 +17,10 @@
 
 ## 决策
 
-1. `LlmClient` 所有请求都发送 `x-opencode-session`、`x-opencode-client: master-bean`
-   与 `User-Agent: MasterBean/1.0`。其他 OpenAI 兼容服务通常会忽略这些附加头。
+1. `LlmClient` 在请求 `opencode.ai`（含子域名）时发送 `x-opencode-session` 与
+   `x-opencode-client: master-bean`；所有 LLM 请求发送 `User-Agent: MasterBean/1.0`。
+   其他 OpenAI 兼容服务不发送 OpenCode 专属头；如 OpenCode 经由自定义反代地址访问，
+   当前不会自动附加，需使用 `opencode.ai` 域名。
 2. 默认会话 ID 为进程内随机生成的 UUID v4：一句话记账是独立单轮请求，但共用同一份
    system prompt，进程内稳定即可让网关复用路由与缓存。`LlmClient` 构造函数保留
    可选 `sessionId` 参数，未来多轮对话可按对话传入不同 ID。
@@ -42,5 +44,4 @@
 - 设置页 API 地址可填写 `https://opencode.ai/zen/go/v1` 直接使用 OpenCode Go 订阅。
 - 跨日、跨不同输入（只要账户列表不变）可复用固定规则与账户列表前缀缓存；账户列表
   变更后前缀缓存自然失效并重新建立。
-- 每次请求仍会额外发送三个通用头；对严格校验未知请求头的私有服务如有影响，可在后续
-  根据反馈改为仅对 OpenCode 域名发送。
+- 非 OpenCode 地址不再收到 `x-opencode-*` 专属头，避免向无关服务暴露会话标识。

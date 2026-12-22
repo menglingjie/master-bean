@@ -143,6 +143,27 @@ class LlmClient {
 
   static final String _processSessionId = _generateSessionId();
 
+  /// 是否为 OpenCode 网关地址（`opencode.ai` 及其子域名）。
+  ///
+  /// 只有 OpenCode Go 要求 `x-opencode-session`；其他 OpenAI 兼容服务不发送
+  /// 这两个专属头，避免把会话标识发给无关服务或触发严格校验。
+  static bool isOpenCodeBaseUrl(String baseUrl) {
+    final host = Uri.tryParse(baseUrl.trim())?.host.toLowerCase() ?? '';
+    return host == 'opencode.ai' || host.endsWith('.opencode.ai');
+  }
+
+  /// 构造 OpenCode 网关专属请求头；非 OpenCode 地址返回空 Map。
+  static Map<String, String> openCodeHeaders(
+    String baseUrl,
+    String sessionId,
+  ) =>
+      isOpenCodeBaseUrl(baseUrl)
+          ? {
+              'x-opencode-client': 'master-bean',
+              'x-opencode-session': sessionId,
+            }
+          : const {};
+
   LlmClient(this.config, {AppLogger? logger, String? sessionId})
       : logger = logger ?? AppLogger.instance,
         sessionId = sessionId != null && sessionId.trim().isNotEmpty
@@ -321,8 +342,8 @@ name 是简洁中文别名；无法确定时使用 null。
         HttpHeaders.userAgentHeader,
         'MasterBean/1.0',
       );
-      request.headers.set('x-opencode-client', 'master-bean');
-      request.headers.set('x-opencode-session', sessionId);
+      openCodeHeaders(config.baseUrl, sessionId)
+          .forEach(request.headers.set);
       if (config.apiKey.isNotEmpty) {
         request.headers.add('Authorization', 'Bearer ${config.apiKey}');
       }
