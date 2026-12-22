@@ -7,6 +7,14 @@ import 'package:test/test.dart';
 OpenEntry open(String account, [String? name]) =>
     OpenEntry([''], date: '2026-01-01', account: account, name: name);
 
+Map<String, String> _headersOf(HttpHeaders headers) {
+  final result = <String, String>{};
+  headers.forEach((name, values) {
+    result[name.toLowerCase()] = values.join(',');
+  });
+  return result;
+}
+
 final accounts = [
   open('Expenses:Food', '餐饮'),
   open('Assets:Bank', '银行卡'),
@@ -307,16 +315,19 @@ void main() {
     late HttpServer server;
     late String baseUrl;
     Map<String, dynamic>? lastRequest;
+    Map<String, String>? lastHeaders;
     var responseBody = '';
     var statusCode = 200;
 
     setUp(() async {
       lastRequest = null;
+      lastHeaders = null;
       responseBody = '';
       statusCode = 200;
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       baseUrl = 'http://127.0.0.1:${server.port}/v1';
       server.listen((request) async {
+        lastHeaders = _headersOf(request.headers);
         lastRequest =
             jsonDecode(await utf8.decoder.bind(request).join()) as Map<String, dynamic>;
         request.response.statusCode = statusCode;
@@ -357,6 +368,73 @@ void main() {
           '午饭 __MB_AMOUNT_1__ 元');
       expect(lastRequest!['messages'][1]['content'] as String,
           isNot(contains('35')));
+    });
+
+    test('发送 OpenCode 会话头与客户端标识，并保持会话稳定', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': '{"date":"2026-12-04","narration":"午饭","postings":['
+                  '{"account":"Expenses:Food","amount":"__MB_AMOUNT_1__"},'
+                  '{"account":"Assets:Bank","amount":null}]}'
+            }
+          }
+        ]
+      });
+      final client = LlmClient(
+          LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'));
+      await client.parseEntry('午饭 35 元',
+          accounts: accounts, now: DateTime(2026, 12, 4));
+      final firstSession = lastHeaders!['x-opencode-session'];
+      expect(firstSession, isNotNull);
+      expect(firstSession, isNotEmpty);
+      expect(
+        firstSession,
+        matches(RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')),
+      );
+      expect(lastHeaders!['x-opencode-client'], 'master-bean');
+      expect(lastHeaders!['user-agent'], startsWith('MasterBean/'));
+
+      await client.parseEntry('午饭 35 元',
+          accounts: accounts, now: DateTime(2026, 12, 4));
+      expect(lastHeaders!['x-opencode-session'], firstSession);
+
+      final custom = LlmClient(
+        LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'),
+        sessionId: 'conversation-42',
+      );
+      await custom.parseEntry('午饭 35 元',
+          accounts: accounts, now: DateTime(2026, 12, 4));
+      expect(lastHeaders!['x-opencode-session'], 'conversation-42');
+    });
+
+    test('system prompt 稳定前缀在前，日期等易变上下文在后', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': '{"date":"2026-12-04","narration":"午饭","postings":['
+                  '{"account":"Expenses:Food","amount":"__MB_AMOUNT_1__"},'
+                  '{"account":"Assets:Bank","amount":null}]}'
+            }
+          }
+        ]
+      });
+      final client = LlmClient(
+          LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'));
+      await client.parseEntry('午饭 35 元',
+          accounts: accounts, now: DateTime(2026, 12, 4));
+      final system = lastRequest!['messages'][0]['content'] as String;
+      final rules = system.indexOf('规则：');
+      final accountList = system.indexOf('Expenses:Food');
+      final date = system.indexOf('当前日期：2026-12-04');
+      final maskRule = system.indexOf('__MB_AMOUNT_N__');
+      expect(rules, greaterThanOrEqualTo(0));
+      expect(rules, lessThan(accountList));
+      expect(accountList, lessThan(date));
+      expect(date, lessThan(maskRule));
     });
 
     test('显式关闭脱敏时发送原文', () async {

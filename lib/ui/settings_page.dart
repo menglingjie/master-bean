@@ -316,7 +316,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 controller: _baseUrl,
                 decoration: const InputDecoration(
                   labelText: 'API 地址（OpenAI 兼容）',
-                  hintText: 'https://api.openai.com/v1 或 http://localhost:11434/v1',
+                  hintText:
+                      'https://api.openai.com/v1、https://opencode.ai/zen/go/v1 或 http://localhost:11434/v1',
                 ),
               ),
               const SizedBox(height: AppSpacing.md),

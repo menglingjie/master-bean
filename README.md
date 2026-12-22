@@ -41,6 +41,8 @@
 
 GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型名，保存到统一配置文件 `~/.master_bean/config.json` 的 `llm` 分区（Windows 为 `%USERPROFILE%\.master_bean\config.json`）。CLI 读取同一配置，也可用环境变量 `MBEAN_LLM_BASE_URL` / `MBEAN_LLM_API_KEY` / `MBEAN_LLM_MODEL` 覆盖。
 
+**OpenCode Go**：API 地址填写 `https://opencode.ai/zen/go/v1`（OpenAI 兼容 `/chat/completions`）。请求会自动携带稳定会话头 `x-opencode-session` 和客户端标识，避免 `400 MissingSessionID`；system prompt 将固定规则与账户列表放在前部、日期等易变内容放在末尾，配合自动前缀缓存复用提示词（不发送部分模型会拒绝的 `cache_control` 字段）。
+
 **默认扣款账户**：设置页可选。一句话未指明付款账户时（现金/信用卡/余额宝等多个来源难判断），LLM 一律使用默认扣款账户；文本明确提到（如"用现金"）优先；费用/收入账户由 LLM 按语义判断。生成后均可在记账页调整。
 
 **发送前隐藏金额**：默认开启（`maskAmounts`，旧配置缺省时同样开启）。如“午饭 35 元”发送给 LLM 时变为“午饭 `__MB_AMOUNT_1__` 元”，模型返回占位符后由本机还原金额，再走原有校验。日期、数量单位及紧贴英文单词的型号数字会尽量保留。遇到无法安全识别的金额写法（如“2万元”“1,00,000元”“5角”或没有阿拉伯数字的“三十五元”）时，程序会**暂停发送并提示你修改描述**；也可在提示中明确选择**仅本次发送完整原文**，不会改变全局开关。CLI 使用同一配置，需在终端确认或显式传入 `--allow-unmasked`；`--yes` 不绕过隐私确认。设置页可关闭；中文大写金额等非阿拉伯数字写法目前无法自动处理。

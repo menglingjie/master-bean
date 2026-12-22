@@ -1,0 +1,46 @@
+# ADR-0016: OpenCode Go 会话头与 LLM 提示词前缀缓存
+
+- 日期：2026-12-22
+- 状态：已接受
+- 关联：补充 ADR-0004（自然语言记账 LLM 契约）
+
+## 背景
+
+使用 OpenCode Go 订阅（`https://opencode.ai/zen/go/v1`）调用 OpenAI 兼容接口时，
+不带 `x-opencode-session` 请求头会返回 HTTP 400 `MissingSessionID`。OpenCode Go
+要求客户端为每个会话发送稳定会话 ID，用于固定路由和复用 prompt cache，并建议
+客户端使用自己的 User-Agent 标识身份。
+
+同时，原 system prompt 把当前日期等每次都变化的上下文放在最前面。即使模型或网关
+支持自动前缀缓存，日期变化也会让整段前缀失效；同一进程内每次请求新建随机会话也
+不利于网关把请求固定到同一路由。
+
+## 决策
+
+1. `LlmClient` 所有请求都发送 `x-opencode-session`、`x-opencode-client: master-bean`
+   与 `User-Agent: MasterBean/1.0`。其他 OpenAI 兼容服务通常会忽略这些附加头。
+2. 默认会话 ID 为进程内随机生成的 UUID v4：一句话记账是独立单轮请求，但共用同一份
+   system prompt，进程内稳定即可让网关复用路由与缓存。`LlmClient` 构造函数保留
+   可选 `sessionId` 参数，未来多轮对话可按对话传入不同 ID。
+3. `parseEntry` 的 system prompt 调整为缓存友好顺序：固定角色与规则在前，账户列表
+   居中，当前日期、默认货币、默认扣款账户和脱敏规则等易变上下文放在最后。
+4. 不向 OpenAI 兼容请求体添加 `cache_control` 等 Anthropic 风格显式缓存字段：当前
+   走 `/chat/completions`，多数 Go 模型使用隐式前缀缓存，部分模型（如 Kimi/GLM）
+   会拒绝不兼容的缓存字段。缓存收益由稳定会话 + 稳定前缀获得，具体命中情况可从
+   响应 `usage`（如 `cached_tokens`）观察。
+5. `suggestAccountName` 已有固定说明在前、动态账户列表在后的结构，保持不变。
+
+## 理由
+
+- 只添加 OpenCode Go 明确要求且通用的会话头，可同时兼容 OpenAI、DeepSeek、Ollama
+  等现有 OpenAI 兼容服务。
+- 不引入模型特判或非标准请求字段，避免跨服务兼容风险。
+- 稳定前缀几乎零成本，且对支持自动前缀缓存的所有服务都有效。
+
+## 后果
+
+- 设置页 API 地址可填写 `https://opencode.ai/zen/go/v1` 直接使用 OpenCode Go 订阅。
+- 跨日、跨不同输入（只要账户列表不变）可复用固定规则与账户列表前缀缓存；账户列表
+  变更后前缀缓存自然失效并重新建立。
+- 每次请求仍会额外发送三个通用头；对严格校验未知请求头的私有服务如有影响，可在后续
+  根据反馈改为仅对 OpenCode 域名发送。

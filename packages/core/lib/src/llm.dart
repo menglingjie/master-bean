@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'account.dart';
 import 'app_config.dart';
@@ -133,8 +134,20 @@ class LlmClient {
   /// 日志写入器；默认使用全局 [AppLogger.instance]（未启用时为空操作）。
   final AppLogger logger;
 
-  LlmClient(this.config, {AppLogger? logger})
-      : logger = logger ?? AppLogger.instance;
+  /// 发送给 OpenCode Go 等网关的会话 ID（`x-opencode-session`）。
+  ///
+  /// 默认在进程内保持不变：每次一句话记账都是独立的单轮请求，但共用同一份
+  /// system prompt，稳定会话可让网关固定路由并复用前缀缓存。如需真正的多轮
+  /// 对话，可由调用方按对话传入不同的 ID。
+  final String sessionId;
+
+  static final String _processSessionId = _generateSessionId();
+
+  LlmClient(this.config, {AppLogger? logger, String? sessionId})
+      : logger = logger ?? AppLogger.instance,
+        sessionId = sessionId != null && sessionId.trim().isNotEmpty
+            ? sessionId.trim()
+            : _processSessionId;
 
   Future<Transaction> parseEntry(
     String input, {
@@ -304,6 +317,12 @@ name 是简洁中文别名；无法确定时使用 null。
           .postUrl(Uri.parse('$base/chat/completions'))
           .timeout(const Duration(seconds: 60));
       request.headers.contentType = ContentType.json;
+      request.headers.set(
+        HttpHeaders.userAgentHeader,
+        'MasterBean/1.0',
+      );
+      request.headers.set('x-opencode-client', 'master-bean');
+      request.headers.set('x-opencode-session', sessionId);
       if (config.apiKey.isNotEmpty) {
         request.headers.add('Authorization', 'Bearer ${config.apiKey}');
       }
@@ -411,23 +430,40 @@ name 是简洁中文别名；无法确定时使用 null。
         ? '\n9. 输入中的 __MB_AMOUNT_N__ 是金额占位符。posting 金额来自该金额时，'
             '必须原样输出占位符（可前置负号），不要猜测、计算、改写或编造占位符。'
         : '';
+    // 保持缓存友好的顺序：固定规则和账户列表在前，日期/默认账户/脱敏规则
+    // 等易变上下文放最后，避免日期变化导致整段 system prompt 前缀失效。
     return '''
 你是复式记账（beancount）助手，根据用户的中文输入生成一笔交易。
-当前日期：$today。默认货币：$currency。
+
+规则：
+1. 只输出一个 JSON 对象，不要输出任何解释或 markdown 标记。
+2. JSON 格式：{"date":"YYYY-MM-DD","narration":"摘要","payee":null,"postings":[{"account":"账户名","amount":"金额字符串或null","currency":"币种"}]}
+3. 至少两条 posting。金额用字符串，例如 "35.5"；其中一条金额可为 null，表示由程序自动平衡。
+4. 支出：费用类账户（Expenses:*）金额为正，付款账户（Assets:*/Liabilities:*）金额留 null。
+5. 收入：收入类账户（Income:*）金额为负，收款资产账户金额留 null。
+6. 用户未指明日期时使用当前日期。
+7. 费用/收入账户由你根据语义选择最匹配的；同类有多个候选时选最通用（层级最浅）的，不要编造账户。
+8. narration 用简洁中文摘要；payee 无法确定时为 null。
 
 只能使用以下已存在的账户名（不得编造其他账户）：
 ${accountLines.join('\n')}
 
-规则：
-1. 只输出一个 JSON 对象，不要输出任何解释或 markdown 标记。
-2. JSON 格式：{"date":"YYYY-MM-DD","narration":"摘要","payee":null,"postings":[{"account":"账户名","amount":"金额字符串或null","currency":"$currency"}]}
-3. 至少两条 posting。金额用字符串，例如 "35.5"；其中一条金额可为 null，表示由程序自动平衡。
-4. 支出：费用类账户（Expenses:*）金额为正，付款账户（Assets:*/Liabilities:*）金额留 null。
-5. 收入：收入类账户（Income:*）金额为负，收款资产账户金额留 null。
-6. 用户未指明日期时使用当前日期。$paymentRule
-   用户在文本中明确提到的付款账户（如"用现金""刷招行信用卡"）优先于默认扣款账户。
-7. 费用/收入账户由你根据语义选择最匹配的；同类有多个候选时选最通用（层级最浅）的，不要编造账户。
-8. narration 用简洁中文摘要；payee 无法确定时为 null。$maskRule
+本次上下文：
+当前日期：$today。默认货币：$currency。
+$paymentRule
+用户在文本中明确提到的付款账户（如"用现金""刷招行信用卡"）优先于默认扣款账户。$maskRule
 ''';
+  }
+
+  static String _generateSessionId() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex =
+        bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+        '${hex.substring(20)}';
   }
 }
