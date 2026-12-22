@@ -308,6 +308,13 @@ void main() {
       final system = messages[0]['content'] as String;
       expect(system, contains('Expenses:Food'));
       expect(system, contains('不得创造其他一级类型'));
+      // 固定说明与输出格式在前，动态账户列表在最后，便于复用缓存前缀。
+      final format = system.indexOf('只输出 JSON');
+      final accountsStart = system.indexOf('以下是账本已有账户');
+      final firstAccount = system.indexOf('Expenses:Food');
+      expect(format, greaterThanOrEqualTo(0));
+      expect(format, lessThan(accountsStart));
+      expect(accountsStart, lessThan(firstAccount));
     });
   });
 

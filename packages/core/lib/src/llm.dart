@@ -243,6 +243,8 @@ class LlmClient {
     final existing = accounts.isEmpty
         ? '（暂无）'
         : accounts.map((account) => '- ${account.account}').join('\n');
+    // 固定说明与输出格式在前、动态账户列表在末尾，保证多次命名建议之间
+    // 有尽可能长的相同前缀，便于网关/模型复用 prompt cache。
     final system = '''
 你是 beancount 账户命名助手。根据用户描述建议一个简洁、可长期维护的账户路径。
 一级只能是 Assets、Liabilities、Equity、Income、Expenses，不得创造其他一级类型。
@@ -250,11 +252,12 @@ class LlmClient {
 三级及更深层级可放机构或用途，例如 CMB、Alipay、Coffee，不必强行增加层级。
 每一级必须以大写英文字母或数字开头，只含英文字母、数字和短横线；至少两级，使用英文冒号连接。
 避免使用中文、空格、小写字母开头，以及与具体余额、日期相关的临时名称。
-以下是账本已有账户，不要建议重复路径：
-$existing
 
 只输出 JSON 对象，不要解释或 markdown：{"account":"Liabilities:CreditCard:CMB","name":"招商银行信用卡"}
 name 是简洁中文别名；无法确定时使用 null。
+
+以下是账本已有账户，不要建议重复路径：
+$existing
 ''';
     try {
       final content = await _requestCompletion(
