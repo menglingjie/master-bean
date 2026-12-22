@@ -166,6 +166,82 @@ void main() {
       expect(result.asOf, '2026-12-11');
     });
 
+    test('多批中单批失败仍保留其他批次的成功结果', () async {
+      final symbols = List.generate(
+        60,
+        (i) => 'FUND-${(100000 + i).toString()}',
+      );
+      final uris = <Uri>[];
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async {
+          uris.add(uri);
+          final batch = uri.queryParameters['symbols']!.split(',');
+          // 第二批模拟 HTTP 502，抛异常；第一批正常返回。
+          if (uris.length == 2) {
+            throw const QuoteGatewayException('行情网关请求失败', statusCode: 502);
+          }
+          return jsonEncode({
+            'asOf': '2026-12-11',
+            'quotes': [
+              for (final symbol in batch)
+                {
+                  'symbol': symbol,
+                  'name': symbol,
+                  'price': '1.0000',
+                  'currency': 'CNY',
+                  'date': '2026-12-11',
+                  'source': 'tencent',
+                },
+            ],
+            'errors': [],
+          });
+        },
+      );
+      final result = await client.fetch(symbols);
+      // 第一批 50 个成功，被保留。
+      expect(result.quotes, hasLength(50));
+      // 第二批 10 个全部进入 errors。
+      expect(result.errors, hasLength(10));
+      for (final symbol in symbols.skip(50)) {
+        expect(result.errors[symbol], 'request_failed_502');
+      }
+      expect(result.quotes.keys, isNot(contains(symbols.last)));
+      expect(result.asOf, '2026-12-11');
+    });
+
+    test('港股短代码分批失败时 errors 使用原始 commodity', () async {
+      final symbols = [
+        for (var i = 0; i < 50; i++) 'FUND-${100000 + i}',
+        'HK-1810',
+      ];
+      var requests = 0;
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async {
+          requests++;
+          if (requests == 2) {
+            throw const QuoteGatewayException('行情网关请求失败', statusCode: 502);
+          }
+          final batch = uri.queryParameters['symbols']!.split(',');
+          return jsonEncode({
+            'quotes': [
+              for (final symbol in batch)
+                {
+                  'symbol': symbol,
+                  'price': '1.0000',
+                  'currency': 'CNY',
+                  'date': '2026-12-11',
+                },
+            ],
+          });
+        },
+      );
+      final result = await client.fetch(symbols);
+      expect(result.quotes, hasLength(50));
+      expect(result.errors, {'HK-1810': 'request_failed_502'});
+    });
+
     test('港股短代码补零上传并映射回原 commodity', () async {
       Uri? requested;
       final client = QuoteGatewayClient(
