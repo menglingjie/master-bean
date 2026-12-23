@@ -257,6 +257,7 @@ Assets:Investments:ALIPAY:FUND-005827     在支付宝持有的易方达蓝筹�
 - **旧账本兼容**：首次初始化时若缺少 `Equity:Opening-Balances`，自动补建 `open` 指令；
 - **不使用 `balance` / `pad` 代替**：`balance` 只是余额断言，不会生成交易或成本批次；`pad` 无法可靠补出成本，二者都不能让持仓参与卖出与成本核算；
 - core 提供 `planInitialPosition` / `buildInitialPosition`，GUI 在投资页提供“初始化已有持仓”，持仓菜单提供“补记期初批次”。
+- 已有持仓的份额/每份成本对账调整（平旧批次重建目标批次、差额走权益）见 ADR-0017（2026-12-23 补充）。
 
 ### 12. 仅含 `@` 成交价的证券（2026-12-15 补充，2026-12-22 修订）
 

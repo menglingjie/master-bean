@@ -14,6 +14,7 @@ import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
 import 'dividend_editor_page.dart';
 import 'investment_account_dialogs.dart';
+import 'investment_adjustment_dialog.dart';
 import 'investment_detail_page.dart';
 import 'investment_editor_page.dart';
 import 'investments_page.dart';
@@ -434,6 +435,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
             InvestmentEditorAction.sell,
             holding: holding,
           ),
+          onAdjust: () => _adjustHolding(holding),
           onCashDividend: () =>
               _openDividendEditor(DividendEditorAction.cash, holding: holding),
           onReinvestDividend: () => _openDividendEditor(
@@ -581,6 +583,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         onAddCash: () => _addBrokerCash(broker: broker),
         onAddSecurity: () => _addInvestmentSecurity(broker: broker),
         onEdit: _editAccount,
+        onAdjust: _adjustInvestmentAccount,
       ),
     );
   }
@@ -773,6 +776,74 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       );
     } on Object catch (e) {
       _showError('余额调整失败', e);
+    }
+  }
+
+  /// 投资子账户调整：证券账户走份额/成本调整，平台现金走余额对账。
+  Future<void> _adjustInvestmentAccount(OpenEntry account) async {
+    if (_isSecurityAccountEntry(account)) {
+      final holding = controller.investmentReport.holdings
+          .where((h) => h.account == account.account)
+          .firstOrNull;
+      await _adjustInvestmentPosition(account: account, holding: holding);
+      return;
+    }
+    await _adjustBalance(account);
+  }
+
+  bool _isSecurityAccountEntry(OpenEntry account) {
+    final securities = securityCommodities(controller.doc);
+    if (account.currencies.any(securities.contains)) return true;
+    if (controller.investmentReport.holdings.any(
+      (h) => h.account == account.account,
+    )) {
+      return true;
+    }
+    // 旧账本可能没有 commodity 元数据：证券账户路径最后一段与账户货币一致，
+    // 平台现金账户（Cash / Cash-USD）则不同。
+    return account.currencies.isNotEmpty &&
+        account.account.split(':').last == account.currencies.first;
+  }
+
+  Future<void> _adjustHolding(Holding holding) async {
+    final account = controller.accountByPath(holding.account);
+    if (account == null) {
+      _showError('持仓调整失败', '找不到证券账户 ${holding.account}');
+      return;
+    }
+    await _adjustInvestmentPosition(account: account, holding: holding);
+  }
+
+  /// 证券持仓初始化/调整：按实际份额与每份成本重建显式成本批次。
+  Future<void> _adjustInvestmentPosition({
+    required OpenEntry account,
+    Holding? holding,
+  }) async {
+    if (controller.closedAccounts.contains(account.account)) {
+      _showError('持仓调整失败', '账户已关闭，请先在账户页重新开启');
+      return;
+    }
+    final draft = await showDialog<InvestmentAdjustmentDraft>(
+      context: context,
+      builder: (_) => InvestmentAdjustmentDialog(
+        entry: account,
+        doc: controller.doc,
+        holding: holding,
+      ),
+    );
+    if (draft == null || !mounted) return;
+    try {
+      controller.adjustInvestmentPosition(
+        account: account.account,
+        commodity: draft.commodity,
+        currency: draft.currency,
+        date: draft.date,
+        targetUnits: draft.targetUnits,
+        targetCostPerUnit: draft.targetCostPerUnit,
+        acquiredDate: draft.acquiredDate,
+      );
+    } on Object catch (e) {
+      _showError('持仓调整失败', e);
     }
   }
 
@@ -1217,6 +1288,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           InvestmentEditorAction.initialize,
           holding: holding,
         ),
+        onAdjust: _adjustHolding,
         onCashDividend: (holding) =>
             _openDividendEditor(DividendEditorAction.cash, holding: holding),
         onReinvestDividend: (holding) => _openDividendEditor(

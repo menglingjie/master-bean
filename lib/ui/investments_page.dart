@@ -18,6 +18,7 @@ class InvestmentsPage extends StatelessWidget {
   final void Function(Holding? holding) onBuy;
   final void Function(Holding? holding) onSell;
   final void Function(Holding? holding) onInitialize;
+  final void Function(Holding holding) onAdjust;
   final void Function(Holding holding) onCashDividend;
   final void Function(Holding holding) onReinvestDividend;
   final VoidCallback onUpdatePrices;
@@ -32,6 +33,7 @@ class InvestmentsPage extends StatelessWidget {
     required this.onBuy,
     required this.onSell,
     required this.onInitialize,
+    required this.onAdjust,
     required this.onCashDividend,
     required this.onReinvestDividend,
     required this.onUpdatePrices,
@@ -124,6 +126,7 @@ class InvestmentsPage extends StatelessWidget {
               onBuy: onBuy,
               onSell: onSell,
               onInitialize: onInitialize,
+              onAdjust: onAdjust,
               onCashDividend: onCashDividend,
               onReinvestDividend: onReinvestDividend,
               onOpenDetail: onOpenDetail,
@@ -309,6 +312,7 @@ class _BrokerSection extends StatelessWidget {
   final void Function(Holding? holding) onBuy;
   final void Function(Holding? holding) onSell;
   final void Function(Holding? holding) onInitialize;
+  final void Function(Holding holding) onAdjust;
   final void Function(Holding holding) onCashDividend;
   final void Function(Holding holding) onReinvestDividend;
   final void Function(Holding holding) onOpenDetail;
@@ -321,6 +325,7 @@ class _BrokerSection extends StatelessWidget {
     required this.onBuy,
     required this.onSell,
     required this.onInitialize,
+    required this.onAdjust,
     required this.onCashDividend,
     required this.onReinvestDividend,
     required this.onOpenDetail,
@@ -398,6 +403,7 @@ class _BrokerSection extends StatelessWidget {
                 onBuy: () => onBuy(holding),
                 onSell: () => onSell(holding),
                 onInitialize: () => onInitialize(holding),
+                onAdjust: () => onAdjust(holding),
                 onCashDividend: () => onCashDividend(holding),
                 onReinvestDividend: () => onReinvestDividend(holding),
                 onOpenDetail: () => onOpenDetail(holding),
@@ -417,6 +423,7 @@ class _HoldingRow extends StatelessWidget {
   final VoidCallback onBuy;
   final VoidCallback onSell;
   final VoidCallback onInitialize;
+  final VoidCallback onAdjust;
   final VoidCallback onCashDividend;
   final VoidCallback onReinvestDividend;
   final VoidCallback onOpenDetail;
@@ -428,6 +435,7 @@ class _HoldingRow extends StatelessWidget {
     required this.onBuy,
     required this.onSell,
     required this.onInitialize,
+    required this.onAdjust,
     required this.onCashDividend,
     required this.onReinvestDividend,
     required this.onOpenDetail,
@@ -517,6 +525,8 @@ class _HoldingRow extends StatelessWidget {
                   onSell();
                 case 'initialize':
                   onInitialize();
+                case 'adjust':
+                  onAdjust();
                 case 'cashDividend':
                   onCashDividend();
                 case 'reinvestDividend':
@@ -531,6 +541,7 @@ class _HoldingRow extends StatelessWidget {
                     PopupMenuItem(value: 'buy', child: Text('买入')),
                     PopupMenuItem(value: 'sell', child: Text('卖出')),
                     PopupMenuItem(value: 'initialize', child: Text('补记期初批次')),
+                    PopupMenuItem(value: 'adjust', child: Text('调整份额/成本')),
                     PopupMenuItem(value: 'cashDividend', child: Text('现金分红')),
                     PopupMenuItem(
                       value: 'reinvestDividend',

@@ -723,6 +723,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
   final VoidCallback? onAddCash;
   final VoidCallback? onAddSecurity;
   final void Function(OpenEntry account)? onEdit;
+  final void Function(OpenEntry account)? onAdjust;
 
   const InvestmentPlatformAccountsDialog({
     super.key,
@@ -731,6 +732,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
     this.onAddCash,
     this.onAddSecurity,
     this.onEdit,
+    this.onAdjust,
   });
 
   @override
@@ -800,9 +802,28 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                                 '${child.currencies.isEmpty ? '' : ' · ${child.currencies.join(', ')}'}'
                                 '${controller.closedAccounts.contains(child.account) ? ' · 已关闭' : ''}',
                               ),
-                              trailing: onEdit == null
-                                  ? null
-                                  : IconButton(
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (onAdjust != null)
+                                    IconButton(
+                                      key: Key(
+                                        'manage_broker_adjust_${child.account}',
+                                      ),
+                                      icon: const Icon(
+                                        Icons.balance_outlined,
+                                        size: 18,
+                                      ),
+                                      tooltip: '调整余额/份额与成本',
+                                      onPressed:
+                                          isClosed ||
+                                              controller.closedAccounts
+                                                  .contains(child.account)
+                                          ? null
+                                          : () => onAdjust!(child),
+                                    ),
+                                  if (onEdit != null)
+                                    IconButton(
                                       key: Key(
                                         'manage_broker_edit_${child.account}',
                                       ),
@@ -813,6 +834,8 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                                       tooltip: '编辑子账户',
                                       onPressed: () => onEdit!(child),
                                     ),
+                                ],
+                              ),
                             ),
                         ],
                       ),

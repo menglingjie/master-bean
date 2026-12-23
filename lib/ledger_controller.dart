@@ -357,15 +357,15 @@ class LedgerController extends ChangeNotifier {
     return changed;
   }
 
-  /// 确保期初权益账户存在；旧账本首次初始化持仓时自动补建。
+  /// 确保期初权益账户存在；旧账本首次初始化持仓/余额时自动补建。
   /// 返回是否新增，不自行通知，由上层统一通知一次。
   bool ensureOpeningBalancesAccount({String? date}) {
-    if (doc.openDirectives.any((a) => a.account == 'Equity:Opening-Balances')) {
+    if (doc.openDirectives.any((a) => a.account == openingEquityAccount)) {
       return false;
     }
     doc.appendOpen(
       date: date ?? today(),
-      account: 'Equity:Opening-Balances',
+      account: openingEquityAccount,
       name: '期初余额',
     );
     dirty = true;
@@ -373,17 +373,17 @@ class LedgerController extends ChangeNotifier {
   }
 
   /// 对账差额的对方权益账户：来路不明的差额走权益，不污染收支统计。
-  static const balanceAdjustmentsAccount = 'Equity:Balance-Adjustments';
+  static const balanceAdjustmentsAccount = adjustmentEquityAccount;
 
-  /// 确保对账差额账户存在；首次对账时自动补建 open 指令。
+  /// 确保对账差额账户存在；首次对账/持仓调整时自动补建 open 指令。
   /// 返回是否新增，不自行通知，由上层统一通知一次。
   bool ensureBalanceAdjustmentsAccount({String? date}) {
-    if (doc.openDirectives.any((a) => a.account == balanceAdjustmentsAccount)) {
+    if (doc.openDirectives.any((a) => a.account == adjustmentEquityAccount)) {
       return false;
     }
     doc.appendOpen(
       date: date ?? today(),
-      account: balanceAdjustmentsAccount,
+      account: adjustmentEquityAccount,
       name: '余额调整',
     );
     dirty = true;
@@ -409,7 +409,7 @@ class LedgerController extends ChangeNotifier {
     final txn = plan.buildTransaction(
       equityAccount: plan.isOpening
           ? openingEquityAccount
-          : balanceAdjustmentsAccount,
+          : adjustmentEquityAccount,
       narration: narration,
     );
     if (txn == null) return;
@@ -429,6 +429,66 @@ class LedgerController extends ChangeNotifier {
         for (final e in plan.differences.entries)
           e.key: e.value.toPlainString(),
       },
+    });
+    dirty = true;
+    _notifyChanged();
+  }
+
+  /// 初始化或调整投资持仓：目标份额与每份成本由 core 生成显式调整交易。
+  ///
+  /// 无持仓时对方走期初权益；已有持仓时平掉原成本批次并重建一个目标批次，
+  /// 成本合计差额走余额调整权益，不计入收支或已实现收益；账面一致时不改动
+  /// 账本。账户已关闭时拒绝操作。
+  void adjustInvestmentPosition({
+    required String account,
+    required String commodity,
+    required String currency,
+    required String date,
+    required Decimal targetUnits,
+    required Decimal targetCostPerUnit,
+    String? acquiredDate,
+    String? narration,
+  }) {
+    if (closedAccounts.contains(account)) {
+      throw StateError('账户已关闭，请先重新开启: $account');
+    }
+    final plan = planInvestmentAdjustment(
+      doc: doc,
+      account: account,
+      commodity: commodity,
+      date: date,
+      currency: currency,
+      targetUnits: targetUnits,
+      targetCostPerUnit: targetCostPerUnit,
+      acquiredDate: acquiredDate,
+    );
+    final label = securityByCommodity[commodity]?.name ?? commodity;
+    final txn = plan.buildTransaction(
+      equityAccount: plan.isOpening
+          ? openingEquityAccount
+          : adjustmentEquityAccount,
+      narration: narration ?? (plan.isOpening ? '期初持仓 $label' : '持仓调整 $label'),
+    );
+    if (txn == null) return;
+    // 先校验交易，再补建权益账户，确保校验失败时文档完全不变。
+    doc.validateTransaction(txn);
+    if (plan.isOpening) {
+      ensureOpeningBalancesAccount(date: date);
+    } else {
+      ensureBalanceAdjustmentsAccount(date: date);
+    }
+    doc.appendTransaction(txn);
+    logger.info('investment.position_adjust', {
+      'account': account,
+      'commodity': commodity,
+      'currency': currency,
+      'date': date,
+      'opening': plan.isOpening,
+      'currentUnits': plan.currentUnits.toPlainString(),
+      'targetUnits': plan.targetUnits.toPlainString(),
+      'currentCostBasis': plan.currentCostBasis.toPlainString(),
+      'targetCostBasis': plan.targetCostBasis.toPlainString(),
+      'targetCostPerUnit': plan.targetCostPerUnit.toPlainString(),
     });
     dirty = true;
     _notifyChanged();

@@ -387,7 +387,7 @@ class _BrokerRow extends StatelessWidget {
               IconButton(
                 key: Key('manage_broker_${entry.account}'),
                 icon: const Icon(Icons.account_tree_outlined, size: 18),
-                tooltip: '管理子账户',
+                tooltip: '管理子账户（调整余额/份额与成本）',
                 onPressed: onManage,
               ),
               IconButton(

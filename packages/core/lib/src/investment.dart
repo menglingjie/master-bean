@@ -2,6 +2,7 @@ import 'account.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'document.dart';
+import 'equity_accounts.dart';
 import 'iso_date.dart';
 import 'price.dart';
 import 'transaction.dart';
@@ -1005,6 +1006,233 @@ Transaction buildInitialPosition({
   payee: payee,
   narration: narration,
 ).transaction;
+
+/// 投资持仓调整（初始化或对账）的预览、差额与交易。
+///
+/// 把指定证券账户在 [date] 之前（含当日）的某个成本币种持仓，调整为
+/// [targetUnits] 份额与 [targetCostPerUnit] 每份成本，成本合计由权益账户
+/// 承接差额（ADR-0017）：
+/// - 账户没有持仓批次时按**期初持仓**入账，对方为 [openingEquityAccount]；
+/// - 已有持仓批次时平掉旧批次并以目标份额/成本重建一个新批次，对方为
+///   [adjustmentEquityAccount]。
+///
+/// 调整交易不带 `@` 成交价，因此不会产生已实现盈亏，也不计入手续费或日常
+/// 收支；其他成本币种的持仓保持不变。
+final class InvestmentAdjustmentPlan {
+  final String account;
+  final String date;
+  final String commodity;
+  final String currency;
+
+  /// 调整日之前的当前持仓批次（指定成本币种，按 FIFO 排序）。
+  final List<Lot> currentLots;
+  final Decimal currentUnits;
+  final Decimal currentCostBasis;
+
+  /// 当前每份成本（成本合计 ÷ 份额，保留 6 位小数）；无持仓时为 0。
+  final Decimal currentAverageCost;
+  final Decimal targetUnits;
+  final Decimal targetCostPerUnit;
+  final Decimal targetCostBasis;
+
+  /// 新批次的取得日期：显式传入、沿用当前最早批次日期；无持仓时为调整日期。
+  final String acquiredDate;
+
+  const InvestmentAdjustmentPlan({
+    required this.account,
+    required this.date,
+    required this.commodity,
+    required this.currency,
+    required this.currentLots,
+    required this.currentUnits,
+    required this.currentCostBasis,
+    required this.currentAverageCost,
+    required this.targetUnits,
+    required this.targetCostPerUnit,
+    required this.targetCostBasis,
+    required this.acquiredDate,
+  });
+
+  /// 调整前是否没有该成本币种的持仓批次。
+  bool get isOpening => currentLots.isEmpty;
+
+  /// 目标份额或每份成本是否与当前持仓不同；一致时不写入空交易。
+  bool get hasAdjustment {
+    if (targetUnits != currentUnits) return true;
+    if (targetUnits.isZero) return false;
+    return targetCostPerUnit != currentAverageCost;
+  }
+
+  Decimal get unitsDelta => targetUnits - currentUnits;
+  Decimal get costBasisDelta => targetCostBasis - currentCostBasis;
+
+  /// 生成调整交易；无差额时返回 null。
+  Transaction? buildTransaction({String? equityAccount, String? narration}) {
+    if (!hasAdjustment) return null;
+    final postings = <Posting>[
+      for (final lot in currentLots)
+        Posting(
+          account,
+          Amount(-lot.units, commodity),
+          Cost(lot.costPerUnit, lot.currency, date: lot.acquiredDate),
+        ),
+      if (!targetUnits.isZero)
+        Posting(
+          account,
+          Amount(targetUnits, commodity),
+          Cost(targetCostPerUnit, currency, date: acquiredDate),
+        ),
+    ];
+    final equityAmount = currentCostBasis - targetCostBasis;
+    if (!equityAmount.isZero) {
+      postings.add(
+        Posting(
+          equityAccount ??
+              (isOpening ? openingEquityAccount : adjustmentEquityAccount),
+          Amount(equityAmount, currency),
+        ),
+      );
+    }
+    return Transaction(
+      date: date,
+      narration: narration ?? (isOpening ? '期初持仓' : '持仓调整'),
+      postings: postings,
+    );
+  }
+
+  /// 默认对方账户（期初 → Opening-Balances，对账 → Balance-Adjustments）。
+  Transaction? get transaction => buildTransaction();
+}
+
+/// 计算投资持仓调整计划。
+///
+/// 仅统计截至 [date]（含当日）的流水；多成本币种时只处理 [currency]，
+/// 其他币种持仓保持不变。目标份额为 0 表示清空该成本币种持仓。
+InvestmentAdjustmentPlan planInvestmentAdjustment({
+  required LedgerDocument doc,
+  required String account,
+  required String commodity,
+  required String date,
+  required String currency,
+  required Decimal targetUnits,
+  required Decimal targetCostPerUnit,
+  String? acquiredDate,
+}) {
+  final zero = Decimal.fromInt(0);
+  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
+  if (!Account.isValid(account)) throw ArgumentError('非法账户: $account');
+  if (!Amount.isValidCurrency(commodity) || !Amount.isValidCurrency(currency)) {
+    throw ArgumentError('非法货币代码');
+  }
+  if (targetUnits.compareTo(zero) < 0) {
+    throw ArgumentError('目标份额不能为负数');
+  }
+  if (targetCostPerUnit.compareTo(zero) < 0) {
+    throw ArgumentError('每份成本不能为负数');
+  }
+  if (targetUnits.compareTo(zero) > 0 &&
+      targetCostPerUnit.compareTo(zero) <= 0) {
+    throw ArgumentError('每份成本必须大于零');
+  }
+  final open = doc.openDirectives
+      .where((entry) => entry.account == account)
+      .firstOrNull;
+  if (open == null) throw StateError('账户未 open: $account');
+  if (open.isBroker) throw ArgumentError('投资平台账户不支持持仓调整');
+  final securities = securityCommodities(doc);
+  final accountCommodity = account.split(':').last;
+  if (accountCommodity != commodity && !securities.contains(commodity)) {
+    throw ArgumentError('非证券账户或证券代码不匹配: $account $commodity');
+  }
+  if (open.currencies.isNotEmpty && !open.currencies.contains(commodity)) {
+    throw ArgumentError('证券账户货币与证券代码不一致: $account');
+  }
+
+  final inventory = _Inventory.build(doc, onOrBefore: date);
+  final lots = <Lot>[
+    for (final lot
+        in inventory.lots[_LotKey.of(account, commodity)] ?? const <Lot>[])
+      if (lot.currency == currency && !lot.units.isZero) lot,
+  ]..sort(_compareLotsByFifo);
+  for (final lot in lots) {
+    if (lot.units.compareTo(zero) < 0) {
+      throw StateError('存在负持仓批次，无法按目标份额调整: $account $commodity');
+    }
+  }
+
+  var currentUnits = zero;
+  var currentCostBasis = zero;
+  for (final lot in lots) {
+    currentUnits += lot.units;
+    currentCostBasis += lot.costBasis;
+  }
+  final currentAverageCost = currentUnits.isZero
+      ? zero
+      : currentCostBasis.divide(currentUnits, scale: 6);
+  final effectiveAcquiredDate =
+      acquiredDate ??
+      (lots.isEmpty
+          ? date
+          : lots
+                .map((lot) => lot.acquiredDate)
+                .reduce((a, b) => a.compareTo(b) <= 0 ? a : b));
+  if (!isValidIsoDate(effectiveAcquiredDate)) {
+    throw ArgumentError('非法取得日期: $effectiveAcquiredDate');
+  }
+  if (effectiveAcquiredDate.compareTo(date) > 0) {
+    throw ArgumentError('取得日期不能晚于调整日期');
+  }
+  final effectiveTargetCost = targetUnits.isZero ? zero : targetCostPerUnit;
+  final targetCostBasis = targetUnits * effectiveTargetCost;
+  return InvestmentAdjustmentPlan(
+    account: account,
+    date: date,
+    commodity: commodity,
+    currency: currency,
+    currentLots: List.unmodifiable(lots),
+    currentUnits: currentUnits,
+    currentCostBasis: currentCostBasis,
+    currentAverageCost: currentAverageCost,
+    targetUnits: targetUnits,
+    targetCostPerUnit: effectiveTargetCost,
+    targetCostBasis: targetCostBasis,
+    acquiredDate: effectiveAcquiredDate,
+  );
+}
+
+/// 直接构造投资持仓调整交易（无差额时抛 [StateError]）。
+///
+/// 默认对方账户按 [InvestmentAdjustmentPlan.isOpening] 自动选择；显式传入
+/// [equityAccount] 时以传入值为准。
+Transaction buildInvestmentAdjustment({
+  required LedgerDocument doc,
+  required String account,
+  required String commodity,
+  required String date,
+  required String currency,
+  required Decimal targetUnits,
+  required Decimal targetCostPerUnit,
+  String? acquiredDate,
+  String? equityAccount,
+  String? narration,
+}) {
+  final plan = planInvestmentAdjustment(
+    doc: doc,
+    account: account,
+    commodity: commodity,
+    date: date,
+    currency: currency,
+    targetUnits: targetUnits,
+    targetCostPerUnit: targetCostPerUnit,
+    acquiredDate: acquiredDate,
+  );
+  final txn = plan.buildTransaction(
+    equityAccount: equityAccount,
+    narration: narration,
+  );
+  if (txn == null) throw StateError('账面与实际一致，无需调整');
+  return txn;
+}
 
 /// 按金额申购时估算份额，最终现金支出以 planBuy 的精确计算为准。
 Decimal unitsForAmount({

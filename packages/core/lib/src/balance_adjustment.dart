@@ -2,18 +2,10 @@ import 'account.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'document.dart';
+import 'equity_accounts.dart';
 import 'iso_date.dart';
 import 'report.dart';
 import 'transaction.dart';
-
-/// 期初/对账的对方权益账户（与投资期初持仓共用）。
-const String openingEquityAccount = 'Equity:Opening-Balances';
-
-/// 日常对账差额的对方权益账户。
-///
-/// 对账差额「来路不明」（漏记、外币折算差、手续费），走权益而不是
-/// Income/Expenses，避免污染月度收支统计；净资产数字仍然正确。
-const String adjustmentEquityAccount = 'Equity:Balance-Adjustments';
 
 /// 余额调整（期初/对账）：把账户的实际余额与账面余额的差额补成一笔显式交易。
 ///
@@ -76,9 +68,9 @@ final class BalanceAdjustmentPlan {
   /// [hasAdjustment] 只反映已填写币种的对账结果，并不代表全部币种都已对齐，
   /// 调用方不应据此显示「账面与实际一致」。
   Map<String, Decimal> get unadjustedBalances => {
-        for (final e in bookBalances.entries)
-          if (!actualAmounts.containsKey(e.key) && !e.value.isZero) e.key: e.value,
-      };
+    for (final e in bookBalances.entries)
+      if (!actualAmounts.containsKey(e.key) && !e.value.isZero) e.key: e.value,
+  };
 
   /// 界面展示口径的 [unadjustedBalances]（负债/收入取正，与账面展示一致）。
   Map<String, Decimal> get displayUnadjustedBalances =>
