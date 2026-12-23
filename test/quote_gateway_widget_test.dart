@@ -142,6 +142,45 @@ void main() {
     expect(controller.doc.prices.single.date, '2024-02-29');
   });
 
+  testWidgets('部分成功时显示“成功 N 项、失败 M 项”摘要', (tester) async {
+    final controller = buildController();
+    // 注入返回部分成功结果的网关（1 个成功、1 个失败）。
+    final gateway = QuoteGatewayClient(
+      config: const QuoteGatewayConfig(
+        enabled: true,
+        endpoint: 'https://quote.test',
+      ),
+      httpGet: (uri, headers) async => jsonEncode({
+        'asOf': '2026-12-11',
+        'quotes': [
+          {
+            'symbol': commodity,
+            'name': '贵州茅台',
+            'price': '1700.00',
+            'currency': 'CNY',
+            'date': '2026-12-11',
+            'source': 'tencent',
+          },
+        ],
+        'errors': [
+          {'symbol': 'FUND-000001', 'reason': 'request_failed_502'},
+        ],
+      }),
+    );
+    await tester.pumpWidget(
+      MasterBeanApp(controller: controller, quoteGateway: gateway),
+    );
+    await openUpdatePrices(tester);
+    await tester.tap(find.byKey(const Key('price_fetch_online')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已获取 1 项，1 项失败'), findsOneWidget);
+    // 成功的行情仍被填充并展示来源。
+    expect(find.byKey(const Key('price_online_$commodity')), findsOneWidget);
+    // 失败项的错误行针对持仓之外的 symbol 不展示，但 summary 已计入失败数。
+    expect(find.textContaining('获取行情失败'), findsNothing);
+  });
+
   testWidgets('网关失败时只提示错误，仍可手动保存', (tester) async {
     final controller = buildController();
     final gateway = QuoteGatewayClient(

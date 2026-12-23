@@ -165,6 +165,9 @@ final class GatewayQuote {
 }
 
 /// 一次批量查询结果：成功项与失败项分开，部分失败不影响其他证券。
+///
+/// 超过 50 个代码时客户端自动分批请求；多批场景中单批请求失败只把该批
+/// symbol 记入 [errors]，其余批次的成功结果予以保留（见 ADR-0013）。
 final class QuoteFetchResult {
   final String? asOf;
   final Map<String, GatewayQuote> quotes;
@@ -241,11 +244,18 @@ final class QuoteGatewayClient {
     String? asOf;
     var latency = 0;
     var hasLatency = false;
+    final batches = <List<String>>[];
     for (var i = 0; i < list.length; i += batchSize) {
       final end = i + batchSize > list.length ? list.length : i + batchSize;
+      batches.add(list.sublist(i, end));
+    }
+    // 单批失败时保持整体抛出（网关不可用）；多批时逐批隔离，
+    // 失败批次的 symbol 记入 errors，已成功的批次结果予以保留。
+    final isolateBatchFailures = batches.length > 1;
+    for (final batch in batches) {
       final requestSymbols = <String>[];
       final originalsByRequest = <String, List<String>>{};
-      for (final original in list.sublist(i, end)) {
+      for (final original in batch) {
         final requestSymbol = _normalizeGatewaySymbol(original);
         final originals = originalsByRequest.putIfAbsent(requestSymbol, () {
           requestSymbols.add(requestSymbol);
@@ -253,27 +263,35 @@ final class QuoteGatewayClient {
         });
         originals.add(original);
       }
-      final partial = await _fetchBatch(requestSymbols);
-      for (final entry in partial.quotes.entries) {
-        final originals = originalsByRequest[entry.key] ?? [entry.key];
-        for (final original in originals) {
-          quotes[original] = entry.value;
+      try {
+        final partial = await _fetchBatch(requestSymbols);
+        for (final entry in partial.quotes.entries) {
+          final originals = originalsByRequest[entry.key] ?? [entry.key];
+          for (final original in originals) {
+            quotes[original] = entry.value;
+          }
         }
-      }
-      for (final entry in partial.errors.entries) {
-        final originals = originalsByRequest[entry.key] ?? [entry.key];
-        for (final original in originals) {
-          errors[original] = entry.value;
+        for (final entry in partial.errors.entries) {
+          final originals = originalsByRequest[entry.key] ?? [entry.key];
+          for (final original in originals) {
+            errors[original] = entry.value;
+          }
         }
-      }
-      if (partial.latencyMs != null) {
-        latency += partial.latencyMs!;
-        hasLatency = true;
-      }
-      final partialAsOf = partial.asOf;
-      if (partialAsOf != null &&
-          (asOf == null || partialAsOf.compareTo(asOf) > 0)) {
-        asOf = partialAsOf;
+        if (partial.latencyMs != null) {
+          latency += partial.latencyMs!;
+          hasLatency = true;
+        }
+        final partialAsOf = partial.asOf;
+        if (partialAsOf != null &&
+            (asOf == null || partialAsOf.compareTo(asOf) > 0)) {
+          asOf = partialAsOf;
+        }
+      } on Object catch (e) {
+        if (!isolateBatchFailures) rethrow;
+        final reason = _batchFailureReason(e);
+        for (final original in batch) {
+          errors[original] = reason;
+        }
       }
     }
     return QuoteFetchResult(
@@ -282,6 +300,14 @@ final class QuoteGatewayClient {
       errors: errors,
       latencyMs: hasLatency ? latency : null,
     );
+  }
+
+  /// 归一化单批请求失败的错误原因，写入失败批次的每个 symbol。
+  String _batchFailureReason(Object error) {
+    if (error is QuoteGatewayException && error.statusCode != null) {
+      return 'request_failed_${error.statusCode}';
+    }
+    return 'request_failed';
   }
 
   Future<QuoteFetchResult> _fetchBatch(List<String> batch) async {
