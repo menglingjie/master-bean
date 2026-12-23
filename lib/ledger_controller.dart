@@ -370,12 +370,24 @@ class LedgerController extends ChangeNotifier {
         continue;
       }
       final securityName = securityByCommodity[commodity]?.name;
+      String? brokerName;
+      for (final open in doc.openDirectives) {
+        if (!open.isBroker) continue;
+        if (dividendIncomeAccountFor(commodity, brokerAccount: open.account) ==
+            posting.account) {
+          brokerName = open.name ?? open.account.split(':').last;
+          break;
+        }
+      }
+      final securityLabel = securityName == null || securityName.isEmpty
+          ? commodity
+          : securityName;
       doc.appendOpen(
         date: date ?? txn.date,
         account: posting.account,
-        name: securityName == null || securityName.isEmpty
-            ? '分红收入 $commodity'
-            : '分红收入 $securityName',
+        name: brokerName == null
+            ? '分红收入 $securityLabel'
+            : '分红收入 $securityLabel·$brokerName',
       );
       changed = true;
     }

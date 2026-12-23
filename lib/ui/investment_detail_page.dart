@@ -59,9 +59,9 @@ class InvestmentDetailPage extends StatelessWidget {
         );
         final prices = report.prices.history(holding.commodity).toList()
           ..sort((a, b) => b.date.compareTo(a.date));
-        final dividends = report.dividendsForCommodity(holding.commodity);
-        final realized = report.realizedGainForCommodity(holding.commodity);
-        final totalReturn = report.totalReturnForCommodity(holding.commodity);
+        final dividends = report.dividendsForHolding(holding);
+        final realized = report.realizedGainForHolding(holding);
+        final totalReturn = report.totalReturnForHolding(holding);
         final sameCommodityHoldings = report
             .holdingsForCommodity(holding.commodity)
             .length;
@@ -159,7 +159,7 @@ class InvestmentDetailPage extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: AppSpacing.xs),
                         child: Text(
-                          '累计分红与已实现盈亏按证券汇总（含其他平台持仓）',
+                          '累计分红与已实现盈亏按当前证券账户统计（不含其他平台）',
                           key: const Key('detail_security_aggregate_note'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.muted,

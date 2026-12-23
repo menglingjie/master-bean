@@ -183,9 +183,10 @@ Assets:Investments:HTZQ:SH-600519       证券账户（一只证券一个）
 
 ### 9. 现金分红与红利再投（2026-12-08 补充）
 
-默认分红收入账户为 `Income:Investments:Dividends`，按证券分红表单写入子账户
-`Income:Investments:Dividends:<commodity>`（如 `Income:Investments:Dividends:SH-600519`），
-使分红可归属到具体股票/基金并计入该证券累计收益（见 ADR-0020）。未归属到具体
+默认分红收入基础账户为 `Income:Investments:Dividends`，按证券与投资平台分红表单写入子账户
+`Income:Investments:Dividends:<broker>:<commodity>`（如
+`Income:Investments:Dividends:HTZQ:SH-600519`），使同一股票在不同证券公司的分红
+可分别归属，同时仍能在证券维度汇总并计入累计收益（见 ADR-0020）。未归属到具体
 证券的汇总账户分红仍计入总分红；新建券商/证券时自动确保基础账户存在；已有账本
 在首次分红入账前自动补建账户，已存在则复用，无需用户手工创建。
 
@@ -194,7 +195,7 @@ Assets:Investments:HTZQ:SH-600519       证券账户（一只证券一个）
 ```beancount
 2026-03-01 * "现金分红 贵州茅台"
   Assets:Investments:HTZQ:Cash                     500.00 CNY
-  Income:Investments:Dividends:SH-600519          -500.00 CNY
+  Income:Investments:Dividends:HTZQ:SH-600519     -500.00 CNY
 ```
 
 - 现金增加并确认等额分红收入，不改变证券份额与持仓成本；
@@ -206,8 +207,8 @@ Assets:Investments:HTZQ:SH-600519       证券账户（一只证券一个）
 
 ```beancount
 2026-02-15 * "红利再投 贵州茅台"
-  Assets:Investments:HTZQ:SH-600519       10 SH-600519 {1400.00 CNY, 2026-02-15}
-  Income:Investments:Dividends:SH-600519       -14000.00 CNY
+  Assets:Investments:HTZQ:SH-600519                10 SH-600519 {1400.00 CNY, 2026-02-15}
+  Income:Investments:Dividends:HTZQ:SH-600519  -14000.00 CNY
 ```
 
 - 专用表单填写券商/基金公司确认的再投份额与再投价格/净值；

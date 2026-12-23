@@ -174,7 +174,10 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
       return planCashDividend(
         date: _date.text.trim(),
         cashAccount: cash,
-        incomeAccount: dividendIncomeAccountFor(holding.commodity),
+        incomeAccount: dividendIncomeAccountFor(
+          holding.commodity,
+          brokerAccount: holding.brokerAccount,
+        ),
         amount: amount,
         currency: _currency,
         payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
@@ -196,7 +199,10 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
       return planReinvestDividend(
         date: _date.text.trim(),
         securityAccount: holding.account,
-        incomeAccount: dividendIncomeAccountFor(holding.commodity),
+        incomeAccount: dividendIncomeAccountFor(
+          holding.commodity,
+          brokerAccount: holding.brokerAccount,
+        ),
         commodity: holding.commodity,
         units: units,
         price: price,

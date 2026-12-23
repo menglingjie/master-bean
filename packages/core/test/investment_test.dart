@@ -1,12 +1,13 @@
 import 'package:master_bean_core/master_bean_core.dart';
 import 'package:test/test.dart';
 
+const brokerAccount = 'Assets:Investments:HTZQ';
 const securityAccount = 'Assets:Investments:HTZQ:SH-600519';
 const cashAccount = 'Assets:Investments:HTZQ:Cash';
 const feeAccount = 'Expenses:Investments:Fees';
 const gainAccount = 'Income:Investments:Gains';
 const dividendAccount = 'Income:Investments:Dividends';
-const dividendSecurityAccount = '$dividendAccount:$commodity';
+const dividendSecurityAccount = '$dividendAccount:HTZQ:$commodity';
 const commodity = 'SH-600519';
 
 Decimal d(String value) => Decimal.parse(value);
@@ -258,10 +259,21 @@ void main() {
       );
     });
 
-    test('按证券分红子账户归属并计入该证券累计收益', () {
-      expect(dividendIncomeAccountFor(commodity), dividendSecurityAccount);
+    test('按证券与平台分红子账户归属并计入该证券累计收益', () {
+      expect(
+        dividendIncomeAccountFor(commodity, brokerAccount: brokerAccount),
+        dividendSecurityAccount,
+      );
       expect(dividendCommodityForAccount(dividendSecurityAccount), commodity);
+      expect(
+        dividendBrokerComponentForAccount(dividendSecurityAccount),
+        'HTZQ',
+      );
       expect(dividendCommodityForAccount(dividendAccount), isNull);
+      expect(
+        dividendIncomeAccountFor(commodity),
+        '$dividendAccount:$commodity',
+      );
 
       final doc = buildTwoBuys();
       doc.appendPrice(
@@ -273,7 +285,10 @@ void main() {
         buildCashDividend(
           date: '2026-03-01',
           cashAccount: cashAccount,
-          incomeAccount: dividendIncomeAccountFor(commodity),
+          incomeAccount: dividendIncomeAccountFor(
+            commodity,
+            brokerAccount: brokerAccount,
+          ),
           amount: d('10000'),
           currency: 'CNY',
           narration: '现金分红 贵州茅台',
@@ -281,9 +296,18 @@ void main() {
       );
 
       final report = InvestmentReport.build(doc);
+      final holding = report.holdings.single;
       expect(report.dividends['CNY']!.toPlainString(), '10000');
       expect(
         report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
+        '10000',
+      );
+      expect(
+        report.dividendsForAccount(securityAccount)['CNY']!.toPlainString(),
+        '10000',
+      );
+      expect(
+        report.dividendsForHolding(holding)['CNY']!.toPlainString(),
         '10000',
       );
       expect(
@@ -295,8 +319,107 @@ void main() {
         report.totalReturnForCommodity(commodity)['CNY']!.toPlainString(),
         '0',
       );
+      expect(
+        report.totalReturnForHolding(holding)['CNY']!.toPlainString(),
+        '0',
+      );
       expect(report.totalReturn['CNY']!.toPlainString(), '0');
       expect(report.dividendsForCommodity('FUND-110020'), isEmpty);
+    });
+
+    test('同一股票在不同证券公司的分红按证券账户分别归属', () {
+      const secondBroker = 'Assets:Investments:ZSYH';
+      const secondSecurity = '$secondBroker:$commodity';
+      const secondCash = '$secondBroker:Cash';
+      final doc = buildTwoBuys();
+      doc.appendTransaction(
+        buildBuy(
+          date: '2026-02-20',
+          securityAccount: secondSecurity,
+          cashAccount: secondCash,
+          feeAccount: feeAccount,
+          commodity: commodity,
+          units: d('100'),
+          price: d('1600'),
+          currency: 'CNY',
+          narration: '买入 贵州茅台',
+        ),
+      );
+      doc.appendTransaction(
+        buildCashDividend(
+          date: '2026-03-01',
+          cashAccount: cashAccount,
+          incomeAccount: dividendIncomeAccountFor(
+            commodity,
+            brokerAccount: brokerAccount,
+          ),
+          amount: d('1000'),
+          currency: 'CNY',
+          narration: '现金分红 贵州茅台',
+        ),
+      );
+      doc.appendTransaction(
+        buildCashDividend(
+          date: '2026-03-02',
+          cashAccount: secondCash,
+          incomeAccount: dividendIncomeAccountFor(
+            commodity,
+            brokerAccount: secondBroker,
+          ),
+          amount: d('2500'),
+          currency: 'CNY',
+          narration: '现金分红 贵州茅台',
+        ),
+      );
+
+      final report = InvestmentReport.build(doc);
+      final first = report.holdings.singleWhere(
+        (h) => h.account == securityAccount,
+      );
+      final second = report.holdings.singleWhere(
+        (h) => h.account == secondSecurity,
+      );
+      expect(report.dividendsForHolding(first)['CNY']!.toPlainString(), '1000');
+      expect(
+        report.dividendsForHolding(second)['CNY']!.toPlainString(),
+        '2500',
+      );
+      expect(
+        report.dividendsForAccount(securityAccount)['CNY']!.toPlainString(),
+        '1000',
+      );
+      expect(
+        report.dividendsForAccount(secondSecurity)['CNY']!.toPlainString(),
+        '2500',
+      );
+      // 证券维度仍能合计同一股票跨平台的分红。
+      expect(
+        report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
+        '3500',
+      );
+      expect(report.dividends['CNY']!.toPlainString(), '3500');
+      expect(
+        report.totalReturnForHolding(first)['CNY']!.toPlainString(),
+        '1000',
+      );
+      expect(
+        report.totalReturnForHolding(second)['CNY']!.toPlainString(),
+        '2500',
+      );
+      expect(
+        report.totalReturnForCommodity(commodity)['CNY']!.toPlainString(),
+        '3500',
+      );
+    });
+
+    test('非标准平台路径使用扁平化路径段避免同代码平台冲突', () {
+      expect(
+        dividendIncomeAccountFor(
+          commodity,
+          brokerAccount: 'Assets:Broker:HTZQ',
+        ),
+        '$dividendAccount:Assets-Broker-HTZQ:$commodity',
+      );
     });
 
     test('红利再投与卖出收益按证券归属，并分别统计证券累计收益', () {
@@ -335,6 +458,18 @@ void main() {
       expect(
         report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
         '14000',
+      );
+      expect(
+        report
+            .dividendsForHolding(report.holdings.single)['CNY']!
+            .toPlainString(),
+        '14000',
+      );
+      expect(
+        report
+            .realizedGainForHolding(report.holdings.single)['CNY']!
+            .toPlainString(),
+        '20000',
       );
       // 剩余 110 股成本 174000（100@1600 + 10@1400），按最近成交价 1700
       // 估值 187000，浮动盈亏 13000；累计收益 = 20000 + 14000 + 13000。

@@ -11,7 +11,7 @@ const cashAccount = 'Assets:Investments:HTZQ:Cash';
 const feeAccount = 'Expenses:Investments:Fees';
 const gainAccount = 'Income:Investments:Gains';
 const dividendAccount = 'Income:Investments:Dividends';
-const dividendSecurityAccount = '$dividendAccount:$commodity';
+const dividendSecurityAccount = '$dividendAccount:HTZQ:$commodity';
 const commodity = 'SH-600519';
 
 Decimal d(String value) => Decimal.parse(value);
@@ -847,6 +847,103 @@ void main() {
     );
     expect(find.byKey(const Key('detail_total_return')), findsOneWidget);
     expect(find.byKey(const Key('detail_total_return_note')), findsOneWidget);
+  });
+
+  testWidgets('同一股票跨平台分红在各自账户详情分别显示', (tester) async {
+    final controller = investmentController();
+    const secondBroker = 'Assets:Investments:ZSYH';
+    const secondSecurity = '$secondBroker:$commodity';
+    const secondCash = '$secondBroker:Cash';
+    controller.addBroker(date: '2026-01-02', code: 'ZSYH', name: '招商证券');
+    controller.addSecurity(
+      date: '2026-01-02',
+      brokerAccount: secondBroker,
+      commodity: commodity,
+      name: '贵州茅台',
+      code: '600519',
+      market: 'A',
+      type: 'stock',
+      quoteCurrency: 'CNY',
+    );
+    controller.addTransaction(
+      buildBuy(
+        date: '2026-02-20',
+        securityAccount: secondSecurity,
+        cashAccount: secondCash,
+        feeAccount: feeAccount,
+        commodity: commodity,
+        units: d('100'),
+        price: d('1600'),
+        currency: 'CNY',
+        narration: '买入 贵州茅台',
+      ),
+    );
+    controller.addTransaction(
+      buildCashDividend(
+        date: '2026-03-01',
+        cashAccount: cashAccount,
+        incomeAccount: dividendIncomeAccountFor(
+          commodity,
+          brokerAccount: 'Assets:Investments:HTZQ',
+        ),
+        amount: d('1000'),
+        currency: 'CNY',
+        narration: '现金分红 贵州茅台',
+      ),
+      withInvestmentAccounts: true,
+    );
+    controller.addTransaction(
+      buildCashDividend(
+        date: '2026-03-02',
+        cashAccount: secondCash,
+        incomeAccount: dividendIncomeAccountFor(
+          commodity,
+          brokerAccount: secondBroker,
+        ),
+        amount: d('2500'),
+        currency: 'CNY',
+        narration: '现金分红 贵州茅台',
+      ),
+      withInvestmentAccounts: true,
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await visible(tester, find.byKey(const Key('holding_$secondSecurity')));
+    await tester.tap(find.byKey(const Key('holding_$secondSecurity')));
+    await tester.pumpAndSettle();
+
+    expect(
+      controller.doc.openDirectives.map((a) => a.account),
+      containsAll([
+        'Income:Investments:Dividends:HTZQ:$commodity',
+        'Income:Investments:Dividends:ZSYH:$commodity',
+      ]),
+    );
+    final report = controller.investmentReport;
+    final first = report.holdings.singleWhere(
+      (h) => h.account == securityAccount,
+    );
+    final second = report.holdings.singleWhere(
+      (h) => h.account == secondSecurity,
+    );
+    expect(report.dividendsForHolding(first)['CNY']!.toPlainString(), '1000');
+    expect(report.dividendsForHolding(second)['CNY']!.toPlainString(), '2500');
+    expect(
+      report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
+      '3500',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('detail_dividends')),
+        matching: find.text('2,500.00 CNY'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('detail_security_aggregate_note')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('批量更新净值并切换报表成本/市值口径', (tester) async {

@@ -82,20 +82,65 @@ const dividendIncomeRoot = 'Income:Investments:Dividends';
 bool _isDividendAccount(String account) =>
     _isAccountOrChild(account, dividendIncomeRoot);
 
-/// 按证券归属的分红收入子账户：`Income:Investments:Dividends:<commodity>`。
+/// 平台账户对应的分红子账户路径段：标准平台路径使用平台代码，非标准路径把
+/// 完整路径扁平化，避免不同父路径下的同代码平台落到同一分红账户。
+String _dividendBrokerComponentOf(String brokerAccount) {
+  const standardPrefix = 'Assets:Investments:';
+  if (brokerAccount.startsWith(standardPrefix)) {
+    final rest = brokerAccount.substring(standardPrefix.length);
+    if (rest.isNotEmpty &&
+        !rest.contains(':') &&
+        Account.isValidComponent(rest)) {
+      return rest;
+    }
+  }
+  final flattened = brokerAccount
+      .split(':')
+      .where((part) => part.isNotEmpty)
+      .join('-');
+  if (!Account.isValidComponent(flattened)) {
+    throw ArgumentError('非法投资平台账户: $brokerAccount');
+  }
+  return flattened;
+}
+
+/// 按证券与投资平台归属的分红收入子账户：
+/// `Income:Investments:Dividends:<broker>:<commodity>`。
 ///
-/// 每只股票/基金使用一个子账户，既保持 beancount 原生账户语义、可在 fava
-/// 直接查看，也能让统计把股息加回该证券的累计收益。
-String dividendIncomeAccountFor(String commodity) {
+/// [brokerAccount] 为空时退化为 `Dividends:<commodity>`（仅按证券归属），供
+/// 无平台上下文的调用方使用。同一只股票在不同平台应传入各自平台账户，这样
+/// 分红可按证券账户区分，同时仍能按 commodity 汇总到证券维度。
+String dividendIncomeAccountFor(String commodity, {String? brokerAccount}) {
   if (!Amount.isValidCurrency(commodity)) {
     throw ArgumentError('非法证券代码: $commodity');
   }
-  return '$dividendIncomeRoot:$commodity';
+  final broker = brokerAccount?.trim() ?? '';
+  if (broker.isEmpty) return '$dividendIncomeRoot:$commodity';
+  final component = _dividendBrokerComponentOf(broker);
+  return '$dividendIncomeRoot:$component:$commodity';
 }
 
-/// 从分红收入账户反推证券 commodity；根账户或无法识别时返回 null。
-String? dividendCommodityForAccount(String account) =>
-    _incomeSubAccountCommodity(account, dividendIncomeRoot);
+/// 从分红收入账户反推证券 commodity；兼容 `Dividends:<commodity>` 与
+/// `Dividends:<broker>:<commodity>`。根账户或无法识别时返回 null。
+String? dividendCommodityForAccount(String account) {
+  final prefix = '$dividendIncomeRoot:';
+  if (!account.startsWith(prefix)) return null;
+  final rest = account.substring(prefix.length);
+  if (rest.isEmpty) return null;
+  final last = rest.split(':').last;
+  if (!Amount.isValidCurrency(last)) return null;
+  return last;
+}
+
+/// 从分红收入账户提取平台路径段；旧格式 `Dividends:<commodity>` 返回 null。
+String? dividendBrokerComponentForAccount(String account) {
+  final prefix = '$dividendIncomeRoot:';
+  if (!account.startsWith(prefix)) return null;
+  final rest = account.substring(prefix.length);
+  final parts = rest.split(':');
+  if (parts.length < 2) return null;
+  return parts[parts.length - 2];
+}
 
 /// 从投资收入子账户路径提取首段 commodity；普通根账户返回 null。
 String? _incomeSubAccountCommodity(String account, String root) {
@@ -107,17 +152,17 @@ String? _incomeSubAccountCommodity(String account, String root) {
   return first;
 }
 
-/// 交易内所有证券 posting 的 commodity 唯一时返回它，否则返回 null。
+/// 交易内所有证券 posting 都指向同一证券账户与 commodity 时返回该身份。
 ///
-/// 用于把显式投资收益/分红 posting 归属到具体证券：卖出交易的收益 posting
-/// 通常写在汇总账户 `Income:Investments:Gains`，但同一笔交易里只有一只证券；
-/// 红利再投同理。现金分红没有证券 posting，需使用按证券分红子账户。
-String? _singleSecurityCommodity(
+/// 用于把显式投资收益/红利再投收入 posting 归属到具体证券账户：卖出交易的
+/// 收益 posting 通常写在汇总账户 `Income:Investments:Gains`，但同一笔交易里
+/// 只有一只证券（可能拆成多条 FIFO 批次 posting）。多只证券混合交易返回 null。
+({String account, String commodity})? _singleSecurityPosting(
   Transaction txn,
   List<String> brokerAccounts,
   Set<String> declaredSecurities,
 ) {
-  final commodities = <String>{};
+  final identities = <String, ({String account, String commodity})>{};
   for (final posting in txn.postings) {
     final amount = posting.amount;
     if (amount == null) continue;
@@ -128,9 +173,12 @@ String? _singleSecurityCommodity(
         continue;
       }
     }
-    commodities.add(amount.currency);
+    identities.putIfAbsent(
+      '${posting.account}\u0000${amount.currency}',
+      () => (account: posting.account, commodity: amount.currency),
+    );
   }
-  return commodities.length == 1 ? commodities.single : null;
+  return identities.length == 1 ? identities.values.single : null;
 }
 
 /// 一个持仓批次。数量始终为正；异常账本产生的负批次仅用于展示警告。
@@ -249,6 +297,12 @@ final class InvestmentReport {
   /// 未归属到具体证券的分红仍只出现在 [dividends] 中。
   final Map<String, Map<String, Decimal>> dividendsByCommodity;
 
+  /// 按证券账户（含平台）归集的已实现盈亏：account -> 货币 -> 金额。
+  final Map<String, Map<String, Decimal>> realizedGainBySecurityAccount;
+
+  /// 按证券账户（含平台）归集的分红收入：account -> 货币 -> 金额。
+  final Map<String, Map<String, Decimal>> dividendsBySecurityAccount;
+
   /// 利息等其他投资收入；按收入账户的负数 posting 归一化为正数。
   /// 收益与分红分别在 [realizedGain]、[dividends] 中展示，不重复计入这里。
   final Map<String, Decimal> otherIncome;
@@ -262,6 +316,8 @@ final class InvestmentReport {
     this.dividends = const {},
     this.realizedGainByCommodity = const {},
     this.dividendsByCommodity = const {},
+    this.realizedGainBySecurityAccount = const {},
+    this.dividendsBySecurityAccount = const {},
     this.otherIncome = const {},
     required this.fees,
     this.warnings = const [],
@@ -338,6 +394,8 @@ final class InvestmentReport {
       dividends: inventory.dividends,
       realizedGainByCommodity: inventory.realizedGainByCommodity,
       dividendsByCommodity: inventory.dividendsByCommodity,
+      realizedGainBySecurityAccount: inventory.realizedGainBySecurityAccount,
+      dividendsBySecurityAccount: inventory.dividendsBySecurityAccount,
       otherIncome: inventory.otherIncome,
       fees: inventory.fees,
       warnings: inventory.warnings,
@@ -375,13 +433,64 @@ final class InvestmentReport {
     currency: (h) => h.costCurrency,
   );
 
-  /// 某只证券的累计分红（按货币）。
+  /// 某只证券的累计分红（按货币，含全部平台）。
   Map<String, Decimal> dividendsForCommodity(String commodity) =>
       dividendsByCommodity[commodity] ?? const {};
 
-  /// 某只证券的已实现盈亏（按货币）。
+  /// 某只证券的已实现盈亏（按货币，含全部平台）。
   Map<String, Decimal> realizedGainForCommodity(String commodity) =>
       realizedGainByCommodity[commodity] ?? const {};
+
+  /// 某个证券账户的累计分红（按货币，区分平台）。
+  Map<String, Decimal> dividendsForAccount(String account) =>
+      dividendsBySecurityAccount[account] ?? const {};
+
+  /// 某个证券账户的已实现盈亏（按货币，区分平台）。
+  Map<String, Decimal> realizedGainForAccount(String account) =>
+      realizedGainBySecurityAccount[account] ?? const {};
+
+  /// 某个持仓账户的累计分红（按货币）。
+  ///
+  /// 优先使用按证券账户归集的金额；兼容旧账本只有按证券（未带平台）的
+  /// 分红：仅当该证券只在一个账户持有时才可安全归到该账户，多账户并存时
+  /// 需看证券维度合计，避免把同一笔分红重复算给各平台。
+  Map<String, Decimal> dividendsForHolding(Holding holding) {
+    final specific = dividendsBySecurityAccount[holding.account];
+    if (specific != null && specific.isNotEmpty) return specific;
+    final accounts = {
+      for (final h in holdings)
+        if (h.commodity == holding.commodity) h.account,
+    };
+    if (accounts.length == 1 && accounts.contains(holding.account)) {
+      return dividendsForCommodity(holding.commodity);
+    }
+    return const {};
+  }
+
+  /// 某个持仓账户的已实现盈亏（按货币）。
+  Map<String, Decimal> realizedGainForHolding(Holding holding) =>
+      realizedGainForAccount(holding.account);
+
+  /// 某个持仓账户的累计收益 = 该账户浮动盈亏 + 已实现盈亏 + 累计分红。
+  Map<String, Decimal> totalReturnForHolding(Holding holding) {
+    final result = <String, Decimal>{};
+    void add(Map<String, Decimal> values) {
+      for (final entry in values.entries) {
+        result.update(
+          entry.key,
+          (v) => v + entry.value,
+          ifAbsent: () => entry.value,
+        );
+      }
+    }
+
+    if (holding.hasComparableCurrency) {
+      add({holding.costCurrency: holding.unrealizedGain});
+    }
+    add(realizedGainForHolding(holding));
+    add(dividendsForHolding(holding));
+    return result;
+  }
 
   /// 某只证券的浮动盈亏（全部平台同 commodity 持仓，按成本币种）。
   Map<String, Decimal> unrealizedGainForCommodity(String commodity) => _sum(
@@ -542,9 +651,10 @@ final class _TransactionEffect {
   final Transaction txn;
   final List<_LotChange> lotChanges;
 
-  /// 仅记录由 `@` 推导的已实现收益（commodity -> 货币 -> 金额），
-  /// 显式收益 posting 不在这里重复记录。
-  final Map<String, Map<String, Decimal>> derivedRealized;
+  /// 仅记录由 `@` 推导的已实现收益
+  /// （证券账户 + commodity -> 货币 -> 金额），显式收益 posting 不在这里重复记录。
+  final Map<({String account, String commodity}), Map<String, Decimal>>
+  derivedRealized;
   final bool isReversal;
   bool consumed = false;
 
@@ -673,6 +783,8 @@ final class _Inventory {
   final Map<String, Decimal> dividends;
   final Map<String, Map<String, Decimal>> realizedGainByCommodity;
   final Map<String, Map<String, Decimal>> dividendsByCommodity;
+  final Map<String, Map<String, Decimal>> realizedGainBySecurityAccount;
+  final Map<String, Map<String, Decimal>> dividendsBySecurityAccount;
   final Map<String, Decimal> otherIncome;
   final Map<String, Decimal> fees;
   final List<String> warnings;
@@ -683,6 +795,8 @@ final class _Inventory {
     this.dividends,
     this.realizedGainByCommodity,
     this.dividendsByCommodity,
+    this.realizedGainBySecurityAccount,
+    this.dividendsBySecurityAccount,
     this.otherIncome,
     this.fees,
     this.warnings,
@@ -694,10 +808,16 @@ final class _Inventory {
     final dividends = <String, Decimal>{};
     final realizedByCommodity = <String, Map<String, Decimal>>{};
     final dividendsByCommodity = <String, Map<String, Decimal>>{};
+    final realizedBySecurityAccount = <String, Map<String, Decimal>>{};
+    final dividendsBySecurityAccount = <String, Map<String, Decimal>>{};
     final otherIncome = <String, Decimal>{};
     final fees = <String, Decimal>{};
     final warnings = <String>[];
     final brokerAccounts = _brokerAccounts(doc);
+    final brokerAccountByComponent = <String, String>{
+      for (final broker in brokerAccounts)
+        _dividendBrokerComponentOf(broker): broker,
+    };
     final declaredSecurities = {
       for (final commodity in doc.commodities)
         if (commodity.isSecurity) commodity.currency,
@@ -727,6 +847,16 @@ final class _Inventory {
       accumulate(map.putIfAbsent(commodity, () => {}), currency, value);
     }
 
+    void accumulateByAccount(
+      Map<String, Map<String, Decimal>> map,
+      String? account,
+      String currency,
+      Decimal value,
+    ) {
+      if (account == null || account.isEmpty) return;
+      accumulate(map.putIfAbsent(account, () => {}), currency, value);
+    }
+
     for (final indexed in transactions) {
       final entry = indexed.$2;
       final txn = entry.txn;
@@ -735,12 +865,14 @@ final class _Inventory {
 
       final reversal = _findReversal(txn, effectsBySignature);
       final lotChanges = <_LotChange>[];
-      final derived = <String, Map<String, Decimal>>{};
-      final txnSecurityCommodity = _singleSecurityCommodity(
+      final derived =
+          <({String account, String commodity}), Map<String, Decimal>>{};
+      final txnSecurity = _singleSecurityPosting(
         txn,
         brokerAccounts,
         declaredSecurities,
       );
+      final txnSecurityCommodity = txnSecurity?.commodity;
       final hasExplicitGain = txn.postings.any(
         (posting) =>
             posting.amount != null &&
@@ -766,6 +898,26 @@ final class _Inventory {
             amount.currency,
             -amount.number,
           );
+          String? securityAccount;
+          if (commodity != null) {
+            final brokerComponent = dividendBrokerComponentForAccount(
+              posting.account,
+            );
+            if (brokerComponent != null) {
+              final broker =
+                  brokerAccountByComponent[brokerComponent] ??
+                  'Assets:Investments:$brokerComponent';
+              securityAccount = '$broker:$commodity';
+            } else {
+              securityAccount = txnSecurity?.account;
+            }
+          }
+          accumulateByAccount(
+            dividendsBySecurityAccount,
+            securityAccount,
+            amount.currency,
+            -amount.number,
+          );
         } else if (_isRealizedGainAccount(posting.account)) {
           accumulate(realized, amount.currency, -amount.number);
           final commodity =
@@ -777,6 +929,12 @@ final class _Inventory {
           accumulateByCommodity(
             realizedByCommodity,
             commodity,
+            amount.currency,
+            -amount.number,
+          );
+          accumulateByAccount(
+            realizedBySecurityAccount,
+            txnSecurity?.account,
             amount.currency,
             -amount.number,
           );
@@ -794,16 +952,26 @@ final class _Inventory {
           _applyLotChange(lots, change, inverse.delta, txn, warnings);
         }
         for (final entry in reversal.derivedRealized.entries) {
-          final commodity = entry.key;
+          final identity = entry.key;
           for (final gain in entry.value.entries) {
             accumulate(realized, gain.key, -gain.value);
             accumulateByCommodity(
               realizedByCommodity,
-              commodity,
+              identity.commodity,
               gain.key,
               -gain.value,
             );
-            accumulateByCommodity(derived, commodity, gain.key, -gain.value);
+            accumulateByAccount(
+              realizedBySecurityAccount,
+              identity.account,
+              gain.key,
+              -gain.value,
+            );
+            accumulate(
+              derived.putIfAbsent(identity, () => {}),
+              gain.key,
+              -gain.value,
+            );
           }
         }
         reversal.consumed = true;
@@ -971,9 +1139,12 @@ final class _Inventory {
               );
             } else {
               final gain = removedUnits * price.number - removedCost;
-              accumulateByCommodity(
-                derived,
-                amount.currency,
+              final identity = (
+                account: posting.account,
+                commodity: amount.currency,
+              );
+              accumulate(
+                derived.putIfAbsent(identity, () => {}),
                 price.currency,
                 gain,
               );
@@ -981,11 +1152,18 @@ final class _Inventory {
           }
         }
         for (final entry in derived.entries) {
+          final identity = entry.key;
           for (final gain in entry.value.entries) {
             accumulate(realized, gain.key, gain.value);
             accumulateByCommodity(
               realizedByCommodity,
-              entry.key,
+              identity.commodity,
+              gain.key,
+              gain.value,
+            );
+            accumulateByAccount(
+              realizedBySecurityAccount,
+              identity.account,
               gain.key,
               gain.value,
             );
@@ -1009,6 +1187,8 @@ final class _Inventory {
       dividends,
       realizedByCommodity,
       dividendsByCommodity,
+      realizedBySecurityAccount,
+      dividendsBySecurityAccount,
       otherIncome,
       fees,
       warnings,
