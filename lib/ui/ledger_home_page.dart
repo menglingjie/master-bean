@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../android_ledger_file.dart';
 import '../app_update.dart';
 import '../ledger_controller.dart';
+import 'account_entry_helpers.dart';
 import 'balance_adjustment_dialog.dart';
 import 'edit_account_dialog.dart';
 import 'accounts_page.dart';
@@ -37,7 +38,7 @@ bool isSupportedLedgerFileName(String name) {
 
 class LedgerHomePage extends StatefulWidget {
   final LedgerController controller;
-  final Future<Transaction> Function(String input)? llmParser;
+  final Future<LlmEntryDraft> Function(String input)? llmParser;
   final AppUpdateChecker? updateChecker;
 
   /// 行情网关客户端（设置页配置后自动生效）；测试可注入。
@@ -203,7 +204,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _addTransaction() async {
     final txn = await showTransactionEditor(
       context,
-      accounts: controller.postingAccounts,
+      controller: controller,
+      llmParser: widget.llmParser,
     );
     if (txn == null || !mounted) return;
     try {
@@ -213,18 +215,35 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
-  /// 一句话记账：LLM 生成草稿 → 打开编辑器预填 → 用户确认保存。
+  /// 一句话记账：LLM 生成草稿 → 如建议新增账户则先预填添加账户界面 →
+  /// 打开编辑器预填交易草稿 → 用户确认保存。
   Future<void> _aiEntry() async {
-    final draft = await showLlmEntryDialog(
+    final result = await showLlmEntryDialog(
       context,
       accounts: controller.postingAccounts,
       parser: widget.llmParser,
     );
-    if (draft == null || !mounted) return;
+    if (result == null || !mounted) return;
+    var draft = result.transaction;
+    final suggestion = result.newAccount;
+    if (suggestion != null) {
+      final added = await showAddAccountAndCreate(
+        context,
+        controller: controller,
+        initialAccount: suggestion.account,
+        initialName: suggestion.name,
+        initialCurrency: suggestedAccountCurrency(suggestion, draft),
+        initialDate: draft.date,
+        suggestedByAi: true,
+      );
+      if (added == null || !mounted) return;
+      draft = remapDraftAccount(draft, from: suggestion.account, to: added);
+    }
     final txn = await showTransactionEditor(
       context,
-      accounts: controller.postingAccounts,
+      controller: controller,
       initial: draft,
+      llmParser: widget.llmParser,
     );
     if (txn == null || !mounted) return;
     try {
@@ -268,10 +287,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     final isInvestment = entry.txn.postings.any((p) => p.hasCostOrPrice);
     final txn = await showTransactionEditor(
       context,
-      accounts: isInvestment
-          ? controller.activeAccounts
-          : controller.postingAccounts,
+      controller: controller,
+      useActiveAccounts: isInvestment,
       initial: entry.txn,
+      llmParser: widget.llmParser,
     );
     if (txn == null || !mounted) return;
     try {
@@ -500,21 +519,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 
   Future<void> _addNormalAccount() async {
-    final result = await showDialog<(String, String, String, String?)>(
-      context: context,
-      builder: (_) => AddAccountDialog(accounts: controller.accounts),
-    );
-    if (result == null || !mounted) return;
-    try {
-      controller.addAccount(
-        date: result.$1,
-        account: result.$2,
-        currencies: [result.$3],
-        name: result.$4,
-      );
-    } on Object catch (e) {
-      _showError('添加账户失败', e);
-    }
+    await showAddAccountAndCreate(context, controller: controller);
   }
 
   Future<void> _addInvestmentPlatform() async {

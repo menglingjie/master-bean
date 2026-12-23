@@ -37,6 +37,9 @@ class AccountPickerField extends StatelessWidget {
   final String? dialogTitle;
   final String searchHint;
 
+  /// 非空时在账户选择器中显示“新增账户”入口；返回新增账户路径后自动选中。
+  final Future<String?> Function()? onAddAccount;
+
   /// key 放在实际可点击的 InkWell 上，避免外层 StatelessWidget 与 InkWell
   /// 同时响应同一个 finder（也保证 ensureVisible 能定位到 RenderBox）。
   final Key? _tapKey;
@@ -53,6 +56,7 @@ class AccountPickerField extends StatelessWidget {
     this.optionKeyPrefix = 'account_picker_option',
     this.dialogTitle,
     this.searchHint = '搜索账户路径或别名',
+    this.onAddAccount,
   }) : _tapKey = key,
        super(key: null);
 
@@ -68,6 +72,12 @@ class AccountPickerField extends StatelessWidget {
   }
 
   Future<void> _open(BuildContext context) async {
+    // 还没有任何可选项时，直接进入新增账户，省去空选择器这一层。
+    if (accounts.isEmpty && onAddAccount != null) {
+      final added = await onAddAccount!();
+      if (added != null && context.mounted) onSelected(added);
+      return;
+    }
     final result = await showDialog<_AccountPickerResult>(
       context: context,
       builder: (_) => _AccountPickerDialog(
@@ -77,6 +87,7 @@ class AccountPickerField extends StatelessWidget {
         searchHint: searchHint,
         additionalOptions: additionalOptions,
         optionKeyPrefix: optionKeyPrefix,
+        onAddAccount: onAddAccount,
       ),
     );
     if (result != null) onSelected(result.value);
@@ -130,6 +141,7 @@ class _AccountPickerDialog extends StatefulWidget {
   final String searchHint;
   final List<AccountPickerOption> additionalOptions;
   final String optionKeyPrefix;
+  final Future<String?> Function()? onAddAccount;
 
   const _AccountPickerDialog({
     required this.accounts,
@@ -138,6 +150,7 @@ class _AccountPickerDialog extends StatefulWidget {
     required this.searchHint,
     required this.additionalOptions,
     required this.optionKeyPrefix,
+    this.onAddAccount,
   });
 
   @override
@@ -155,6 +168,12 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
 
   void _select(String? value) {
     Navigator.pop(context, _AccountPickerResult(value));
+  }
+
+  Future<void> _addAccount() async {
+    final added = await widget.onAddAccount?.call();
+    if (!mounted || added == null) return;
+    _select(added);
   }
 
   @override
@@ -235,6 +254,16 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
                   ),
                 ),
               ),
+              if (widget.onAddAccount != null) ...[
+                ListTile(
+                  key: const Key('account_picker_add'),
+                  leading: Icon(Icons.add_circle_outline, color: colors.muted),
+                  title: const Text('新增账户'),
+                  subtitle: const Text('找不到合适的账户？直接新建并选中'),
+                  onTap: _addAccount,
+                ),
+                const Divider(height: 1),
+              ],
               if (widget.additionalOptions.isNotEmpty)
                 ...widget.additionalOptions.map(
                   (option) => ListTile(
@@ -259,6 +288,9 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
                     for (final account in widget.accounts)
                       AccountTreeEntry(account),
                   ],
+                  emptyText: widget.accounts.isEmpty
+                      ? '还没有账户，点击上方“新增账户”创建'
+                      : '没有找到匹配的账户',
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.lg,
                     AppSpacing.sm,

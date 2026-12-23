@@ -71,7 +71,7 @@ class MasterBeanApp extends StatelessWidget {
   final LedgerController controller;
 
   /// 测试注入用：替代真实 LLM 调用的解析函数。
-  final Future<Transaction> Function(String input)? llmParser;
+  final Future<LlmEntryDraft> Function(String input)? llmParser;
 
   /// 启动恢复失败时用于显示提示。
   final GlobalKey<ScaffoldMessengerState>? scaffoldMessengerKey;

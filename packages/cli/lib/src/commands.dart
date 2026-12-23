@@ -208,9 +208,15 @@ class QuickCommand extends Command<int> {
       config,
       sessionId: LlmSessionId.forFeature(LlmSessionId.entryFeature),
     );
-    Transaction txn;
+    Future<LlmEntryDraft> parse({required bool allowUnmasked}) =>
+        client.parseEntryDraft(
+          input,
+          accounts: accounts,
+          allowUnmaskedOnMaskFailure: allowUnmasked,
+        );
+    LlmEntryDraft draft;
     try {
-      txn = await client.parseEntry(input, accounts: accounts);
+      draft = await parse(allowUnmasked: false);
     } on LlmAmountMaskingException catch (e) {
       print('已暂停发送：以下内容无法安全脱敏。');
       for (final issue in e.issues) {
@@ -219,11 +225,7 @@ class QuickCommand extends Command<int> {
       print('你的描述尚未发送给 LLM。建议修改为标准金额格式后重试。');
       if (argResults!['allow-unmasked'] == true) {
         print('已通过 --allow-unmasked 允许本次发送完整原文。');
-        txn = await client.parseEntry(
-          input,
-          accounts: accounts,
-          allowUnmaskedOnMaskFailure: true,
-        );
+        draft = await parse(allowUnmasked: true);
       } else if (!stdin.hasTerminal) {
         print('未发送。请修改描述，或使用 --allow-unmasked 明确允许本次发送原文。');
         return 1;
@@ -234,13 +236,11 @@ class QuickCommand extends Command<int> {
           print('已取消，未发送。');
           return 1;
         }
-        txn = await client.parseEntry(
-          input,
-          accounts: accounts,
-          allowUnmaskedOnMaskFailure: true,
-        );
+        draft = await parse(allowUnmasked: true);
       }
     }
+    final txn = draft.transaction;
+    final newAccount = draft.newAccount;
     print('草稿（未入账）：');
     print(
       '${txn.date}  ${txn.narration}'
@@ -249,13 +249,28 @@ class QuickCommand extends Command<int> {
     for (final p in txn.postings) {
       print('  ${p.account}  ${p.amount ?? '（自动平衡）'}');
     }
+    if (newAccount != null) {
+      final alias = newAccount.name == null ? '' : '（${newAccount.name}）';
+      print(
+        '建议新增账户：${newAccount.account}$alias '
+        '${newAccount.currency ?? 'CNY'}',
+      );
+    }
     if (argResults!['yes'] != true) {
-      stdout.write('确认入账？[y/N] ');
+      stdout.write(newAccount == null ? '确认入账？[y/N] ' : '确认新增账户并入账？[y/N] ');
       final answer = stdin.readLineSync()?.trim().toLowerCase();
       if (answer != 'y') {
         print('已取消');
         return 1;
       }
+    }
+    if (newAccount != null) {
+      doc.appendOpen(
+        date: txn.date,
+        account: newAccount.account,
+        currencies: [newAccount.currency ?? 'CNY'],
+        name: newAccount.name,
+      );
     }
     doc.appendTransaction(txn);
     file.writeAsStringSync(doc.toText());

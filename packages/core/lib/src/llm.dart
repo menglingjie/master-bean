@@ -49,20 +49,21 @@ class LlmConfig {
       baseUrl: stringField('baseUrl'),
       apiKey: stringField('apiKey'),
       model: stringField('model'),
-      defaultPaymentAccount:
-          defaultPaymentAccount.isEmpty ? null : defaultPaymentAccount,
+      defaultPaymentAccount: defaultPaymentAccount.isEmpty
+          ? null
+          : defaultPaymentAccount,
       maskAmounts: maskAmounts is bool ? maskAmounts : true,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'baseUrl': baseUrl,
-        'apiKey': apiKey,
-        'model': model,
-        if (defaultPaymentAccount != null)
-          'defaultPaymentAccount': defaultPaymentAccount,
-        'maskAmounts': maskAmounts,
-      };
+    'baseUrl': baseUrl,
+    'apiKey': apiKey,
+    'model': model,
+    if (defaultPaymentAccount != null)
+      'defaultPaymentAccount': defaultPaymentAccount,
+    'maskAmounts': maskAmounts,
+  };
 
   /// 统一配置文件路径覆盖（兼容旧调用方；等价于 [AppConfig.configPathOverride]）。
   static String? get configPathOverride => AppConfig.configPathOverride;
@@ -127,6 +128,25 @@ class AccountNameSuggestion {
   const AccountNameSuggestion({required this.account, this.name});
 }
 
+/// LLM 认为现有账户都不适合时建议新增的账户。
+///
+/// 仅用于预填“添加账户”界面；用户确认保存后才写入账本。
+class NewAccountSuggestion {
+  final String account;
+  final String? name;
+  final String? currency;
+
+  const NewAccountSuggestion({required this.account, this.name, this.currency});
+}
+
+/// 一句话记账草稿：交易本身 + 可选的新账户建议。
+class LlmEntryDraft {
+  final Transaction transaction;
+  final NewAccountSuggestion? newAccount;
+
+  const LlmEntryDraft({required this.transaction, this.newAccount});
+}
+
 /// LLM 会话 ID 的持久化存储。
 ///
 /// OpenCode Go 用 `x-opencode-session` 做路由亲和与提示词缓存复用；每个
@@ -145,8 +165,7 @@ class LlmSessionId {
     final bytes = List<int>.generate(16, (_) => random.nextInt(256));
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex =
-        bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
         '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
         '${hex.substring(20)}';
@@ -171,8 +190,7 @@ class LlmSessionId {
     final filePath = path ?? AppConfig.defaultConfigPath();
     final root = AppConfig.readFile(path: filePath);
     final section = root[_section];
-    final sectionMap =
-        section is Map ? section : const <String, dynamic>{};
+    final sectionMap = section is Map ? section : const <String, dynamic>{};
     String? existing;
     if (feature == null) {
       final value = sectionMap['id'];
@@ -252,20 +270,15 @@ class LlmClient {
   static Map<String, String> openCodeHeaders(
     String baseUrl,
     String sessionId,
-  ) =>
-      isOpenCodeBaseUrl(baseUrl)
-          ? {
-              'x-opencode-client': 'master-bean',
-              'x-opencode-session': sessionId,
-            }
-          : const {};
+  ) => isOpenCodeBaseUrl(baseUrl)
+      ? {'x-opencode-client': 'master-bean', 'x-opencode-session': sessionId}
+      : const {};
 
   LlmClient(this.config, {AppLogger? logger, String? sessionId})
-      : logger = logger ?? AppLogger.instance,
-        _sessionIdOverride =
-            sessionId != null && sessionId.trim().isNotEmpty
-                ? sessionId.trim()
-                : null;
+    : logger = logger ?? AppLogger.instance,
+      _sessionIdOverride = sessionId != null && sessionId.trim().isNotEmpty
+          ? sessionId.trim()
+          : null;
 
   Future<Transaction> parseEntry(
     String input, {
@@ -276,6 +289,24 @@ class LlmClient {
     /// 用户已明确同意：本次脱敏检查失败时发送完整原始描述。
     ///
     /// 仅供 GUI/CLI 在用户确认后传入；默认必须为 `false`。
+    bool allowUnmaskedOnMaskFailure = false,
+  }) async {
+    final draft = await parseEntryDraft(
+      input,
+      accounts: accounts,
+      currency: currency,
+      now: now,
+      allowUnmaskedOnMaskFailure: allowUnmaskedOnMaskFailure,
+    );
+    return draft.transaction;
+  }
+
+  /// 解析一句话输入为交易草稿，并保留 LLM 可选的新账户建议。
+  Future<LlmEntryDraft> parseEntryDraft(
+    String input, {
+    required List<OpenEntry> accounts,
+    String currency = 'CNY',
+    DateTime? now,
     bool allowUnmaskedOnMaskFailure = false,
   }) async {
     final today = _fmtDate(now ?? DateTime.now());
@@ -299,9 +330,13 @@ class LlmClient {
       masked = LlmMaskedInput.raw(input);
       maskingBypassed = true;
     }
-    final system = _systemPrompt(today, accounts, currency,
-        defaultPaymentAccount: config.defaultPaymentAccount,
-        hasMaskedAmounts: masked.hasMaskedAmounts);
+    final system = _systemPrompt(
+      today,
+      accounts,
+      currency,
+      defaultPaymentAccount: config.defaultPaymentAccount,
+      hasMaskedAmounts: masked.hasMaskedAmounts,
+    );
     try {
       final content = await _requestCompletion(
         system: system,
@@ -313,10 +348,14 @@ class LlmClient {
           if (maskingBypassed) 'maskingBypassed': true,
         },
       );
-      final txn = parseDraft(masked.restore(content),
-          accounts: accounts, currency: currency, today: today);
-      logger.info('llm.draft', _draftLog(txn));
-      return txn;
+      final draft = parseDraftDetailed(
+        masked.restore(content),
+        accounts: accounts,
+        currency: currency,
+        today: today,
+      );
+      logger.info('llm.draft', _draftLog(draft));
+      return draft;
     } on SocketException catch (e, st) {
       logger.error('llm.error', e, stackTrace: st);
       throw StateError('无法连接 LLM 服务: ${e.message}');
@@ -342,7 +381,8 @@ class LlmClient {
         : accounts.map((account) => '- ${account.account}').join('\n');
     // 固定说明与输出格式在前、动态账户列表在末尾，保证多次命名建议之间
     // 有尽可能长的相同前缀，便于网关/模型复用 prompt cache。
-    final system = '''
+    final system =
+        '''
 你是 beancount 账户命名助手。根据用户描述建议一个简洁、可长期维护的账户路径。
 一级只能是 Assets、Liabilities、Equity、Income、Expenses，不得创造其他一级类型。
 二级优先使用常见分类（Cash、Bank、CreditCard、Food、Transport、Housing、Salary 等）。
@@ -438,20 +478,17 @@ $existing
           .postUrl(Uri.parse('$base/chat/completions'))
           .timeout(const Duration(seconds: 60));
       request.headers.contentType = ContentType.json;
-      request.headers.set(
-        HttpHeaders.userAgentHeader,
-        'MasterBean/1.0',
-      );
+      request.headers.set(HttpHeaders.userAgentHeader, 'MasterBean/1.0');
       if (isOpenCodeBaseUrl(config.baseUrl)) {
-        openCodeHeaders(config.baseUrl, sessionId)
-            .forEach(request.headers.set);
+        openCodeHeaders(config.baseUrl, sessionId).forEach(request.headers.set);
       }
       if (config.apiKey.isNotEmpty) {
         request.headers.add('Authorization', 'Bearer ${config.apiKey}');
       }
       request.write(body);
       final response = await request.close().timeout(
-          const Duration(seconds: 60));
+        const Duration(seconds: 60),
+      );
       final text = await response.transform(utf8.decoder).join();
       logger.info('llm.response', {
         'statusCode': response.statusCode,
@@ -467,23 +504,50 @@ $existing
     }
   }
 
-  static Map<String, Object?> _draftLog(Transaction txn) => {
-        'date': txn.date,
-        'payee': txn.payee,
-        'narration': txn.narration,
-        'postings': [
-          for (final p in txn.postings)
-            {
-              'account': p.account,
-              'amount': p.amount?.number.toPlainString(),
-              'currency': p.amount?.currency,
-            },
-        ],
-      };
+  static Map<String, Object?> _draftLog(LlmEntryDraft draft) {
+    final txn = draft.transaction;
+    final newAccount = draft.newAccount;
+    return {
+      'date': txn.date,
+      'payee': txn.payee,
+      'narration': txn.narration,
+      'postings': [
+        for (final p in txn.postings)
+          {
+            'account': p.account,
+            'amount': p.amount?.number.toPlainString(),
+            'currency': p.amount?.currency,
+          },
+      ],
+      if (newAccount != null)
+        'newAccount': {
+          'account': newAccount.account,
+          'name': newAccount.name,
+          'currency': newAccount.currency,
+        },
+    };
+  }
 
   /// 解析 LLM 输出的 JSON 草稿并校验（账户必须已 open、金额/日期合法）。
   /// 独立出来便于无网络测试。
   static Transaction parseDraft(
+    String content, {
+    required List<OpenEntry> accounts,
+    required String currency,
+    required String today,
+  }) => parseDraftDetailed(
+    content,
+    accounts: accounts,
+    currency: currency,
+    today: today,
+  ).transaction;
+
+  /// 解析 LLM 草稿并保留可选的 `newAccount` 建议。
+  ///
+  /// posting 只能引用已有账户或 `newAccount` 建议的新增账户；建议路径必须
+  /// 合法且未被 open。若模型返回了未被 posting 使用或已存在的建议，则忽略该
+  /// 建议，不影响交易草稿本身。
+  static LlmEntryDraft parseDraftDetailed(
     String content, {
     required List<OpenEntry> accounts,
     required String currency,
@@ -494,9 +558,53 @@ $existing
     if (start < 0 || end <= start) {
       throw const FormatException('LLM 输出中未找到 JSON 对象');
     }
-    final draft =
-        jsonDecode(content.substring(start, end + 1)) as Map<String, dynamic>;
+    final decoded = jsonDecode(content.substring(start, end + 1));
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('LLM 草稿必须是 JSON 对象');
+    }
+    final draft = decoded;
     final validAccounts = {for (final a in accounts) a.account};
+    NewAccountSuggestion? newAccount;
+    final rawNewAccount = draft['newAccount'] ?? draft['new_account'];
+    if (rawNewAccount != null) {
+      if (rawNewAccount is! Map) {
+        throw const FormatException('LLM 返回的 newAccount 必须是 JSON 对象或 null');
+      }
+      final map = Map<String, dynamic>.from(rawNewAccount);
+      final rawAccount = map['account'];
+      if (rawAccount is! String || !Account.isValid(rawAccount.trim())) {
+        throw FormatException('LLM 建议的新账户路径非法: $rawAccount');
+      }
+      final account = rawAccount.trim();
+      final rawName = map['name'];
+      if (rawName != null && rawName is! String) {
+        throw const FormatException('LLM 返回的新账户别名必须是字符串或 null');
+      }
+      final rawCurrency = map['currency'];
+      if (rawCurrency != null && rawCurrency is! String) {
+        throw const FormatException('LLM 返回的新账户币种必须是字符串或 null');
+      }
+      final normalizedCurrency = rawCurrency?.trim();
+      if (normalizedCurrency != null &&
+          normalizedCurrency.isNotEmpty &&
+          !Amount.isValidCurrency(normalizedCurrency)) {
+        throw FormatException('LLM 返回的新账户币种非法: $normalizedCurrency');
+      }
+      final name = rawName?.trim();
+      if (!validAccounts.contains(account)) {
+        newAccount = NewAccountSuggestion(
+          account: account,
+          name: name == null || name.isEmpty ? null : name,
+          currency: normalizedCurrency == null || normalizedCurrency.isEmpty
+              ? null
+              : normalizedCurrency,
+        );
+      }
+    }
+    final allowedAccounts = {
+      ...validAccounts,
+      if (newAccount != null) newAccount.account,
+    };
     final rawPostings = draft['postings'] as List<dynamic>? ?? [];
     if (rawPostings.length < 2) {
       throw const FormatException('LLM 草稿至少需要两条 posting');
@@ -505,7 +613,7 @@ $existing
     for (final raw in rawPostings) {
       final p = raw as Map<String, dynamic>;
       final account = (p['account'] as String? ?? '').trim();
-      if (!validAccounts.contains(account)) {
+      if (!allowedAccounts.contains(account)) {
         throw FormatException('LLM 使用了未 open 的账户: $account');
       }
       final amountText = p['amount']?.toString().trim() ?? '';
@@ -526,12 +634,17 @@ $existing
       throw FormatException('LLM 返回非法日期: $resolvedDate');
     }
     final payee = (draft['payee'] as String? ?? '').trim();
-    return Transaction(
+    final txn = Transaction(
       date: resolvedDate,
       payee: payee.isEmpty ? null : payee,
       narration: (draft['narration'] as String? ?? '').trim(),
       postings: postings,
     );
+    if (newAccount != null &&
+        !postings.any((p) => p.account == newAccount!.account)) {
+      newAccount = null;
+    }
+    return LlmEntryDraft(transaction: txn, newAccount: newAccount);
   }
 
   static String _fmtDate(DateTime d) =>
@@ -540,18 +653,22 @@ $existing
       '${d.day.toString().padLeft(2, '0')}';
 
   static String _systemPrompt(
-      String today, List<OpenEntry> accounts, String currency,
-      {String? defaultPaymentAccount, required bool hasMaskedAmounts}) {
+    String today,
+    List<OpenEntry> accounts,
+    String currency, {
+    String? defaultPaymentAccount,
+    required bool hasMaskedAmounts,
+  }) {
     final accountLines = [
       for (final a in accounts)
-        '- ${a.account}${a.name == null ? '' : '（别名：${a.name}）'}'
+        '- ${a.account}${a.name == null ? '' : '（别名：${a.name}）'}',
     ];
     final paymentRule = defaultPaymentAccount != null
         ? '用户未指明付款账户时，一律使用默认扣款账户：$defaultPaymentAccount。'
         : '用户未指明付款账户时优先使用银行卡，其次现金。';
     final maskRule = hasMaskedAmounts
-        ? '\n9. 输入中的 __MB_AMOUNT_N__ 是金额占位符。posting 金额来自该金额时，'
-            '必须原样输出占位符（可前置负号），不要猜测、计算、改写或编造占位符。'
+        ? '\n11. 输入中的 __MB_AMOUNT_N__ 是金额占位符。posting 金额来自该金额时，'
+              '必须原样输出占位符（可前置负号），不要猜测、计算、改写或编造占位符。'
         : '';
     // 保持缓存友好的顺序：固定规则和账户列表在前，日期/默认账户/脱敏规则
     // 等易变上下文放最后，避免日期变化导致整段 system prompt 前缀失效。
@@ -560,15 +677,17 @@ $existing
 
 规则：
 1. 只输出一个 JSON 对象，不要输出任何解释或 markdown 标记。
-2. JSON 格式：{"date":"YYYY-MM-DD","narration":"摘要","payee":null,"postings":[{"account":"账户名","amount":"金额字符串或null","currency":"币种"}]}
+2. JSON 格式：{"date":"YYYY-MM-DD","narration":"摘要","payee":null,"postings":[{"account":"账户名","amount":"金额字符串或null","currency":"币种"}],"newAccount":null}
 3. 至少两条 posting。金额用字符串，例如 "35.5"；其中一条金额可为 null，表示由程序自动平衡。
 4. 支出：费用类账户（Expenses:*）金额为正，付款账户（Assets:*/Liabilities:*）金额留 null。
 5. 收入：收入类账户（Income:*）金额为负，收款资产账户金额留 null。
 6. 用户未指明日期时使用当前日期。
-7. 费用/收入账户由你根据语义选择最匹配的；同类有多个候选时选最通用（层级最浅）的，不要编造账户。
-8. narration 用简洁中文摘要；payee 无法确定时为 null。
+7. 费用/收入与付款账户优先从下方已有账户中选择最匹配的；同类有多个候选时选最通用（层级最浅）的。若已有账户无法准确表达这笔交易的分类或用途，可根据语义判断是否需要新增账户；已有合适账户时不要重复新建。
+8. 需要新增账户时，把 newAccount 设为 {"account":"合法账户路径","name":"简洁中文别名或null","currency":"币种"}，并在 postings 中使用该路径；最多建议一个新账户，不需要时 newAccount 为 null。
+9. 新账户路径规则：一级只能是 Assets、Liabilities、Equity、Income、Expenses；每级以大写英文字母或数字开头，只含英文字母、数字和短横线；至少两级，用英文冒号连接；不要建议 Assets:Investments 开头的投资平台或证券账户。
+10. narration 用简洁中文摘要；payee 无法确定时为 null。
 
-只能使用以下已存在的账户名（不得编造其他账户）：
+已有账户（posting 只能使用这些账户或 newAccount 建议的新账户，不得编造其他账户）：
 ${accountLines.join('\n')}
 
 本次上下文：

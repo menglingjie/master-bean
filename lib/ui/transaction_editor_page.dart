@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../ledger_controller.dart';
+import 'account_entry_helpers.dart';
 import 'llm_entry_dialog.dart';
 import 'theme.dart';
 import 'widgets/account_picker_field.dart';
@@ -12,31 +13,43 @@ import 'widgets/section_card.dart';
 /// 紧凑屏走全屏页（拇指操作、完整宽度），中/大屏走居中对话框。
 Future<Transaction?> showTransactionEditor(
   BuildContext context, {
-  required List<OpenEntry> accounts,
+  required LedgerController controller,
+  bool useActiveAccounts = false,
   Transaction? initial,
+  Future<LlmEntryDraft> Function(String input)? llmParser,
 }) {
   // 始终走路由：紧凑屏/中屏的外观由页面 build 时依据自身宽度决定
   // （调用点宽度在布局切换期可能不准确，见 widget 测试）。
   return Navigator.of(context).push<Transaction>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) =>
-          TransactionEditorPage(accounts: accounts, initial: initial),
+      builder: (_) => TransactionEditorPage(
+        controller: controller,
+        useActiveAccounts: useActiveAccounts,
+        initial: initial,
+        llmParser: llmParser,
+      ),
     ),
   );
 }
 
 /// 手工记账：大金额 hero 卡 + 基本信息 + 动态分录行 + 实时平衡指示。
 /// 账户从账本已 open 的账户中下拉选择（显示账本内别名）；留空一行金额自动平衡。
-/// 传入 [initial] 时为编辑模式，预填原交易内容。
+/// 账户选择器内可直接新增账户并自动选中。传入 [initial] 时为编辑模式，预填原交易内容。
 class TransactionEditorPage extends StatefulWidget {
-  final List<OpenEntry> accounts;
+  final LedgerController controller;
+
+  /// 编辑投资交易时允许选择投资账户；普通记账只用 [LedgerController.postingAccounts]。
+  final bool useActiveAccounts;
   final Transaction? initial;
+  final Future<LlmEntryDraft> Function(String input)? llmParser;
 
   const TransactionEditorPage({
     super.key,
-    required this.accounts,
+    required this.controller,
+    this.useActiveAccounts = false,
     this.initial,
+    this.llmParser,
   });
 
   @override
@@ -93,6 +106,10 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
 
   /// 高级模式：编辑每条 posting 的成本、成本日期与成交价格。
   var _advanced = false;
+
+  List<OpenEntry> get _accounts => widget.useActiveAccounts
+      ? widget.controller.activeAccounts
+      : widget.controller.postingAccounts;
 
   @override
   void initState() {
@@ -151,10 +168,34 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     setState(() {});
   }
 
-  /// AI 填充：唤出 LLM 输入框，用生成结果替换当前表单内容。
+  /// 从记账页打开新增账户；成功后返回新账户路径供当前分录选中。
+  Future<String?> _addAccountInline() =>
+      showAddAccountAndCreate(context, controller: widget.controller);
+
+  /// AI 填充：唤出 LLM 输入框，用生成结果替换当前表单内容；
+  /// 若 LLM 建议新增账户，先预填新增账户界面，确认添加后再填入交易草稿。
   Future<void> _aiFill() async {
-    final txn = await showLlmEntryDialog(context, accounts: widget.accounts);
-    if (txn == null || !mounted) return;
+    final draft = await showLlmEntryDialog(
+      context,
+      accounts: _accounts,
+      parser: widget.llmParser,
+    );
+    if (draft == null || !mounted) return;
+    var txn = draft.transaction;
+    final suggestion = draft.newAccount;
+    if (suggestion != null) {
+      final added = await showAddAccountAndCreate(
+        context,
+        controller: widget.controller,
+        initialAccount: suggestion.account,
+        initialName: suggestion.name,
+        initialCurrency: suggestedAccountCurrency(suggestion, txn),
+        initialDate: txn.date,
+        suggestedByAi: true,
+      );
+      if (added == null || !mounted) return;
+      txn = remapDraftAccount(txn, from: suggestion.account, to: added);
+    }
     setState(() {
       _amountError = null;
       _date.text = txn.date;
@@ -429,16 +470,17 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
     final first = _rows.first;
+    final accounts = _accounts;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.accounts.isEmpty)
+        if (accounts.isEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
             child: Text(
-              '还没有账户，请先到"账户"页添加账户',
+              '还没有账户，点击账户选择栏即可新增并选中',
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
@@ -550,11 +592,12 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                 _PostingRowEditor(
                   index: i,
                   row: row,
-                  accounts: widget.accounts,
+                  accounts: accounts,
                   compact: compact,
                   advanced: _advanced,
                   onAmountChanged: _syncTopFromRow,
                   onCurrencyChanged: () => setState(() {}),
+                  onAddAccount: _addAccountInline,
                   onRemove: _rows.length <= 2
                       ? null
                       : () => setState(() {
@@ -651,6 +694,7 @@ class _PostingRowEditor extends StatelessWidget {
   final bool advanced;
   final VoidCallback onAmountChanged;
   final VoidCallback onCurrencyChanged;
+  final Future<String?> Function()? onAddAccount;
   final VoidCallback? onRemove;
 
   const _PostingRowEditor({
@@ -661,6 +705,7 @@ class _PostingRowEditor extends StatelessWidget {
     required this.advanced,
     required this.onAmountChanged,
     required this.onCurrencyChanged,
+    this.onAddAccount,
     this.onRemove,
   });
 
@@ -672,7 +717,8 @@ class _PostingRowEditor extends StatelessWidget {
       value: row.account,
       label: '账户',
       hintText: '选择账户',
-      enabled: accounts.isNotEmpty,
+      enabled: accounts.isNotEmpty || onAddAccount != null,
+      onAddAccount: onAddAccount,
       onSelected: (v) {
         if (v == null) return;
         row.account = v;

@@ -420,12 +420,27 @@ class _BrokerRow extends StatelessWidget {
 }
 
 /// 添加账户对话框：固定根账户 + 常用/自定义二级分类 + 可选更深层级。
+/// 可传入预填的账户路径/别名/币种/日期（例如 LLM 建议的新账户）。
 /// 返回 (日期, 账户名, 货币, 备注名称?)。
 class AddAccountDialog extends StatefulWidget {
   final List<OpenEntry> accounts;
   final AccountNameSuggester? suggester;
+  final String initialAccount;
+  final String? initialName;
+  final String initialCurrency;
+  final String? initialDate;
+  final bool suggestedByAi;
 
-  const AddAccountDialog({super.key, this.accounts = const [], this.suggester});
+  const AddAccountDialog({
+    super.key,
+    this.accounts = const [],
+    this.suggester,
+    this.initialAccount = 'Assets:Cash',
+    this.initialName,
+    this.initialCurrency = 'CNY',
+    this.initialDate,
+    this.suggestedByAi = false,
+  });
 
   @override
   State<AddAccountDialog> createState() => _AddAccountDialogState();
@@ -433,16 +448,16 @@ class AddAccountDialog extends StatefulWidget {
 
 class _AddAccountDialogState extends State<AddAccountDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _account = TextEditingController(text: 'Assets:Cash');
-  final _currency = TextEditingController(text: 'CNY');
-  final _date = TextEditingController();
-  final _name = TextEditingController();
+  late final _account = TextEditingController(text: widget.initialAccount);
+  late final _currency = TextEditingController(text: widget.initialCurrency);
+  late final _date = TextEditingController();
+  late final _name = TextEditingController(text: widget.initialName ?? '');
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _date.text = LedgerController.today();
+    _date.text = widget.initialDate ?? LedgerController.today();
   }
 
   @override
@@ -461,6 +476,10 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
       setState(() {
         _error = '投资账户请使用“添加投资账户”入口，避免创建缺少平台标记的账户。';
       });
+      return;
+    }
+    if (widget.accounts.any((entry) => entry.account == account)) {
+      setState(() => _error = '账户已存在: $account');
       return;
     }
     setState(() => _error = null);
@@ -488,9 +507,20 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('添加账户', style: theme.textTheme.titleLarge),
+                if (widget.suggestedByAi) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    '已填入 AI 建议，请检查后添加。',
+                    key: const Key('account_ai_suggestion_notice'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppTheme.colorsOf(context).muted,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.lg),
                 AccountNameEditor(
                   controller: _account,
+                  initialAccount: widget.initialAccount,
                   accounts: widget.accounts,
                   suggester: widget.suggester,
                   onAliasSuggested: (alias) => _name.text = alias,

@@ -5,38 +5,36 @@ import 'settings_page.dart';
 import 'theme.dart';
 
 /// 打开「一句话记账」输入（UI-2026-12-06 §6.3）：
-/// 紧凑屏走底部弹板，中/大屏走对话框。返回 LLM 生成的交易草稿
-/// （由调用方打开编辑器预填，用户确认后才落账）。
-Future<Transaction?> showLlmEntryDialog(
+/// 紧凑屏走底部弹板，中/大屏走对话框。返回 LLM 生成的交易草稿与可选的新账户
+/// 建议（由调用方按需新增账户后打开编辑器预填，用户确认后才落账）。
+Future<LlmEntryDraft?> showLlmEntryDialog(
   BuildContext context, {
   required List<OpenEntry> accounts,
-  Future<Transaction> Function(String input)? parser,
+  Future<LlmEntryDraft> Function(String input)? parser,
 }) {
   final compact = MediaQuery.sizeOf(context).width < Breakpoints.compact;
   final content = LlmEntrySheet(accounts: accounts, parser: parser);
   if (compact) {
-    return showModalBottomSheet<Transaction>(
+    return showModalBottomSheet<LlmEntryDraft>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: AppTheme.colorsOf(context).card,
       shape: const RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.sheet),
+        ),
       ),
       builder: (_) => content,
     );
   }
-  return showDialog<Transaction>(
-    context: context,
-    builder: (_) => content,
-  );
+  return showDialog<LlmEntryDraft>(context: context, builder: (_) => content);
 }
 
 /// 自然语言输入 → LLM 草稿。示例 chips、生成中状态、未配置直达设置。
 class LlmEntrySheet extends StatefulWidget {
   final List<OpenEntry> accounts;
-  final Future<Transaction> Function(String input)? parser;
+  final Future<LlmEntryDraft> Function(String input)? parser;
 
   const LlmEntrySheet({super.key, required this.accounts, this.parser});
 
@@ -70,12 +68,12 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
       var allowUnmasked = false;
       while (true) {
         try {
-          final txn = await _parse(
+          final draft = await _parse(
             text,
             allowUnmaskedOnMaskFailure: allowUnmasked,
           );
           if (!mounted) return;
-          Navigator.pop(context, txn);
+          Navigator.pop(context, draft);
           return;
         } on LlmAmountMaskingException catch (e) {
           if (allowUnmasked || !mounted) rethrow;
@@ -96,7 +94,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
     }
   }
 
-  Future<Transaction> _parse(
+  Future<LlmEntryDraft> _parse(
     String input, {
     bool allowUnmaskedOnMaskFailure = false,
   }) {
@@ -108,7 +106,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
     );
   }
 
-  Future<Transaction> _defaultParser(
+  Future<LlmEntryDraft> _defaultParser(
     String input, {
     bool allowUnmaskedOnMaskFailure = false,
   }) async {
@@ -119,7 +117,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
     return LlmClient(
       config,
       sessionId: LlmSessionId.forFeature(LlmSessionId.entryFeature),
-    ).parseEntry(
+    ).parseEntryDraft(
       input,
       accounts: widget.accounts,
       allowUnmaskedOnMaskFailure: allowUnmaskedOnMaskFailure,
@@ -264,7 +262,8 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                       : () {
                           _input.text = e;
                           _input.selection = TextSelection.collapsed(
-                              offset: _input.text.length);
+                            offset: _input.text.length,
+                          );
                         },
                 ),
             ],
@@ -273,43 +272,53 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
             const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
-                Icon(Icons.warning_amber_rounded,
-                    size: 16, color: theme.colorScheme.error),
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 16,
+                  color: theme.colorScheme.error,
+                ),
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
-                  child: Text('未配置 LLM',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: theme.colorScheme.error)),
+                  child: Text(
+                    '未配置 LLM',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
                 ),
-                TextButton(
-                  onPressed: _openSettings,
-                  child: const Text('去设置'),
-                ),
+                TextButton(onPressed: _openSettings, child: const Text('去设置')),
               ],
             ),
           ],
           if (_busy) ...[
             const SizedBox(height: AppSpacing.md),
-            Row(children: [
-              const SizedBox(
+            Row(
+              children: [
+                const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2)),
-              const SizedBox(width: AppSpacing.sm),
-              Text('正在请 LLM 生成…', style: theme.textTheme.bodySmall),
-            ]),
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Text('正在请 LLM 生成…', style: theme.textTheme.bodySmall),
+              ],
+            ),
           ],
           if (_error != null) ...[
             const SizedBox(height: AppSpacing.sm),
-            Text(_error!,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.error)),
+            Text(
+              _error!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
           ],
           if (!_busy && _error == null && _configured) ...[
             const SizedBox(height: AppSpacing.sm),
-            Text('生成后会进入记账页面，确认或修改后再保存。',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: colors.muted)),
+            Text(
+              '生成后会进入记账页面，确认或修改后再保存。',
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+            ),
           ],
           const SizedBox(height: AppSpacing.lg),
           Row(
@@ -339,10 +348,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
     if (compact) return body;
     // 中/大屏：对话框
     return Dialog(
-      child: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(child: body),
-      ),
+      child: SizedBox(width: 480, child: SingleChildScrollView(child: body)),
     );
   }
 }

@@ -33,9 +33,13 @@ M3 目标：自然语言一句话记账。初版方案为"本地规则解析优�
 
 - `POST {baseUrl}/chat/completions`，OpenAI 兼容（DeepSeek/通义/Ollama 等均可）
 - system prompt：给出当前日期、货币（默认 CNY）、账户列表（账户名+别名），要求只输出 JSON：
-  `{"date":"YYYY-MM-DD","narration":"...","payee":null,"postings":[{"account":"...","amount":"35"|null,"currency":"CNY"}]}`
-  账户必须来自列表；支出/收入按复式惯例（支出：费用正、资产/负债负；收入：资产正、收入负）；未指明付款账户时用默认资产账户；无法确定时给最合理选择
+  `{"date":"YYYY-MM-DD","narration":"...","payee":null,"postings":[{"account":"...","amount":"35"|null,"currency":"CNY"}],"newAccount":null}`
+  账户优先来自列表；支出/收入按复式惯例（支出：费用正、资产/负债负；收入：资产正、收入负）；未指明付款账户时用默认资产账户；无法确定时给最合理选择
 - core 解析与校验：JSON 提取（容忍 ```json 包裹）、账户存在性、金额格式、日期格式
+- 2026-12-23 扩展（ADR-0018）：已有账户都不适合时，模型可返回一个
+  `newAccount:{"account":"...","name":"..."|null,"currency":"CNY"}` 建议并在
+  postings 中引用；core 校验路径合法且未重复，GUI 预填新增账户界面，用户确认后
+  再进入编辑器。
 
 ### 配置
 

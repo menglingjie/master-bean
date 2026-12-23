@@ -225,6 +225,86 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('newAccount 建议允许 posting 引用并原样返回建议信息', () {
+      final draft = LlmClient.parseDraftDetailed(
+        '{"date":"2026-12-03","narration":"买猫粮","postings":['
+        '{"account":"Expenses:Pets","amount":"100","currency":"CNY"},'
+        '{"account":"Assets:Bank","amount":null}],'
+        '"newAccount":{"account":"Expenses:Pets","name":"宠物","currency":"CNY"}}',
+        accounts: accounts,
+        currency: 'CNY',
+        today: '2026-12-04',
+      );
+      expect(draft.transaction.narration, '买猫粮');
+      expect(draft.transaction.postings.first.account, 'Expenses:Pets');
+      expect(draft.newAccount, isNotNull);
+      expect(draft.newAccount!.account, 'Expenses:Pets');
+      expect(draft.newAccount!.name, '宠物');
+      expect(draft.newAccount!.currency, 'CNY');
+    });
+
+    test('newAccount 路径或币种非法时拒绝', () {
+      for (final content in [
+        '{"postings":[{"account":"Expenses:Pets","amount":"1"},'
+            '{"account":"Assets:Bank","amount":null}],'
+            '"newAccount":{"account":"Expenses:pets","name":"宠物"}}',
+        '{"postings":[{"account":"Expenses:Pets","amount":"1"},'
+            '{"account":"Assets:Bank","amount":null}],'
+            '"newAccount":{"account":"Expenses:Pets","currency":"cny"}}',
+        '{"postings":[{"account":"Expenses:Pets","amount":"1"},'
+            '{"account":"Assets:Bank","amount":null}],'
+            '"newAccount":"Expenses:Pets"}',
+      ]) {
+        expect(
+          () => LlmClient.parseDraft(
+            content,
+            accounts: accounts,
+            currency: 'CNY',
+            today: '2026-12-04',
+          ),
+          throwsFormatException,
+          reason: content,
+        );
+      }
+    });
+
+    test('newAccount 已存在或未被 posting 引用时忽略建议', () {
+      final existing = LlmClient.parseDraftDetailed(
+        '{"postings":[{"account":"Expenses:Food","amount":"35"},'
+        '{"account":"Assets:Bank","amount":null}],'
+        '"newAccount":{"account":"Expenses:Food","name":"餐饮"}}',
+        accounts: accounts,
+        currency: 'CNY',
+        today: '2026-12-04',
+      );
+      expect(existing.newAccount, isNull);
+
+      final unused = LlmClient.parseDraftDetailed(
+        '{"postings":[{"account":"Expenses:Food","amount":"35"},'
+        '{"account":"Assets:Bank","amount":null}],'
+        '"newAccount":{"account":"Expenses:Pets","name":"宠物"}}',
+        accounts: accounts,
+        currency: 'CNY',
+        today: '2026-12-04',
+      );
+      expect(unused.newAccount, isNull);
+      expect(unused.transaction.postings.first.account, 'Expenses:Food');
+    });
+
+    test('posting 使用未知账户但不符合 newAccount 建议时仍拒绝', () {
+      expect(
+        () => LlmClient.parseDraft(
+          '{"postings":[{"account":"Expenses:Pets","amount":"1"},'
+          '{"account":"Assets:Bank","amount":null}],'
+          '"newAccount":{"account":"Expenses:Other","name":null}}',
+          accounts: accounts,
+          currency: 'CNY',
+          today: '2026-12-04',
+        ),
+        throwsFormatException,
+      );
+    });
   });
 
   group('LlmClient.parseAccountNameDraft', () {
@@ -371,6 +451,7 @@ void main() {
       expect(system, contains('别名：餐饮'));
       expect(system, contains('2026-12-04'));
       expect(system, contains('__MB_AMOUNT_N__'));
+      expect(system, contains('newAccount'));
       expect(lastRequest!['messages'][1]['content'],
           '午饭 __MB_AMOUNT_1__ 元');
       expect(lastRequest!['messages'][1]['content'] as String,
@@ -622,6 +703,41 @@ void main() {
         () => client.parseEntry('x', accounts: accounts),
         throwsStateError,
       );
+    });
+
+    test('parseEntryDraft 返回新账户建议并记录日志', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': '{"date":"2026-12-04","narration":"买猫粮","postings":['
+                  '{"account":"Expenses:Pets","amount":"__MB_AMOUNT_1__"},'
+                  '{"account":"Assets:Bank","amount":null}],'
+                  '"newAccount":{"account":"Expenses:Pets","name":"宠物","currency":"CNY"}}'
+            }
+          }
+        ]
+      });
+      final tmp = Directory.systemTemp.createTempSync('llm_log_new_account');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final logger = AppLogger(enabled: true, directory: tmp.path);
+      final client = LlmClient(
+        LlmConfig(baseUrl: baseUrl, apiKey: '', model: 'test-model'),
+        logger: logger,
+      );
+      final draft = await client.parseEntryDraft(
+        '买猫粮 100 元',
+        accounts: accounts,
+        now: DateTime(2026, 12, 4),
+      );
+      expect(draft.transaction.postings.first.account, 'Expenses:Pets');
+      expect(draft.transaction.postings.first.amount!.number.toPlainString(),
+          '100');
+      expect(draft.newAccount!.account, 'Expenses:Pets');
+      expect(draft.newAccount!.name, '宠物');
+      final text = tmp.listSync().whereType<File>().single.readAsStringSync();
+      expect(text, contains('"newAccount"'));
+      expect(text, contains('"account":"Expenses:Pets"'));
     });
 
     test('启用日志时记录请求与响应，且不含 apiKey', () async {

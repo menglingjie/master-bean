@@ -1723,7 +1723,7 @@ void main() {
         controller: controller,
         llmParser: (input) async {
           receivedInput = input;
-          return draft;
+          return LlmEntryDraft(transaction: draft);
         },
       ),
     );
@@ -1776,7 +1776,7 @@ void main() {
               ),
             ]);
           }
-          return draft;
+          return LlmEntryDraft(transaction: draft);
         },
       ),
     );
