@@ -116,7 +116,10 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
     if (config == null) {
       throw StateError('未配置 LLM，请先在设置中填写 API 地址与模型');
     }
-    return LlmClient(config).parseEntry(
+    return LlmClient(
+      config,
+      sessionId: LlmSessionId.forFeature(LlmSessionId.entryFeature),
+    ).parseEntry(
       input,
       accounts: widget.accounts,
       allowUnmaskedOnMaskFailure: allowUnmaskedOnMaskFailure,

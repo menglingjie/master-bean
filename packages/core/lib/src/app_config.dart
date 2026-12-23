@@ -5,7 +5,7 @@ import 'dart:io';
 ///
 /// 所有可持久化设置都放在同一个 JSON 文件中，按顶层分区存放：
 /// - `llm`：一句话记账（OpenAI 兼容 API）
-/// - `llmSession`：LLM 持久会话 ID（OpenCode 路由亲和与提示词缓存）
+/// - `llmSession`：按功能区分的 LLM 持久会话 ID（OpenCode 路由亲和与提示词缓存）
 /// - `autoSave`：自动保存开关
 /// - `logging`：诊断日志
 /// - `investment`：投资估值口径

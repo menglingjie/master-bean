@@ -129,12 +129,15 @@ class AccountNameSuggestion {
 
 /// LLM 会话 ID 的持久化存储。
 ///
-/// OpenCode Go 用 `x-opencode-session` 做路由亲和与提示词缓存复用；同一
-/// 安装长期使用同一 ID，可避免关闭/重开应用后会话漂移。ID 是随机 UUID v4，
-/// 不包含用户身份信息。
+/// OpenCode Go 用 `x-opencode-session` 做路由亲和与提示词缓存复用；每个
+/// LLM 功能使用独立且跨重启稳定的会话 ID，避免不同任务共用路由或会话状态。
+/// ID 是随机 UUID v4，不包含用户身份信息。
 class LlmSessionId {
   static const _section = 'llmSession';
-  static String? _fallback;
+  static const entryFeature = 'entry';
+  static const accountNameFeature = 'account_name';
+  static String? _fallbackDefault;
+  static final Map<String, String> _fallbackFeatures = {};
 
   /// 生成一个 UUID v4 会话 ID。
   static String generate() {
@@ -149,26 +152,71 @@ class LlmSessionId {
         '${hex.substring(20)}';
   }
 
-  /// 读取统一配置中的持久会话 ID；不存在时生成并写回 `llmSession.id`。
+  /// 读取统一配置中的默认持久会话 ID；不存在时生成并写回 `llmSession.id`。
   ///
   /// 配置目录不可写时退回进程内稳定的临时 ID，保证本次运行内仍不漂移；
   /// 不影响 LLM 请求主流程。
-  static String loadOrCreate({String? path}) {
+  static String loadOrCreate({String? path}) =>
+      _loadOrCreate(path: path, feature: null);
+
+  /// 读取指定功能的独立持久会话 ID；不存在时生成并写回
+  /// `llmSession.features.<feature>`。
+  static String forFeature(String feature, {String? path}) {
+    final normalized = feature.trim();
+    if (normalized.isEmpty) return loadOrCreate(path: path);
+    return _loadOrCreate(path: path, feature: normalized);
+  }
+
+  static String _loadOrCreate({String? path, String? feature}) {
     final filePath = path ?? AppConfig.defaultConfigPath();
     final root = AppConfig.readFile(path: filePath);
     final section = root[_section];
-    final existing = section is Map ? section['id'] : null;
-    if (existing is String && existing.trim().isNotEmpty) {
-      return existing.trim();
+    final sectionMap =
+        section is Map ? section : const <String, dynamic>{};
+    String? existing;
+    if (feature == null) {
+      final value = sectionMap['id'];
+      if (value is String && value.trim().isNotEmpty) {
+        existing = value.trim();
+      }
+    } else {
+      final features = sectionMap['features'];
+      if (features is Map) {
+        final value = features[feature];
+        if (value is String && value.trim().isNotEmpty) {
+          existing = value.trim();
+        }
+      }
     }
+    if (existing != null) return existing;
+
     final generated = generate();
     try {
       AppConfig.updateFile((root) {
-        root[_section] = {'id': generated};
+        final current = root[_section];
+        final next = <String, dynamic>{
+          if (current is Map)
+            for (final entry in current.entries)
+              entry.key.toString(): entry.value,
+        };
+        if (feature == null) {
+          next['id'] = generated;
+        } else {
+          final features = next['features'];
+          final nextFeatures = <String, dynamic>{
+            if (features is Map)
+              for (final entry in features.entries)
+                entry.key.toString(): entry.value,
+          };
+          nextFeatures[feature] = generated;
+          next['features'] = nextFeatures;
+        }
+        root[_section] = next;
       }, path: filePath);
       return generated;
     } on Object {
-      return _fallback ??= generated;
+      if (feature == null) return _fallbackDefault ??= generated;
+      return _fallbackFeatures.putIfAbsent(feature, () => generated);
     }
   }
 }

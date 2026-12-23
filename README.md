@@ -41,7 +41,7 @@
 
 GUI 右上角齿轮 → 填写 API 地址（OpenAI 兼容）、API Key、模型名，保存到统一配置文件 `~/.master_bean/config.json` 的 `llm` 分区（Windows 为 `%USERPROFILE%\.master_bean\config.json`）。CLI 读取同一配置，也可用环境变量 `MBEAN_LLM_BASE_URL` / `MBEAN_LLM_API_KEY` / `MBEAN_LLM_MODEL` 覆盖。
 
-**OpenCode Go**：API 地址填写 `https://opencode.ai/zen/go/v1`（OpenAI 兼容 `/chat/completions`）。仅在请求 `opencode.ai` 域名时会自动携带跨重启持久化的稳定会话头 `x-opencode-session`（保存在统一配置 `llmSession.id`）和客户端标识，避免 `400 MissingSessionID`；system prompt 将固定规则与账户列表放在前部、日期等易变内容放在末尾，配合自动前缀缓存复用提示词（不发送部分模型会拒绝的 `cache_control` 字段）。注意前缀缓存需完整命中已持久化的公共前缀单元，连续不同输入请求不一定立即命中。
+**OpenCode Go**：API 地址填写 `https://opencode.ai/zen/go/v1`（OpenAI 兼容 `/chat/completions`）。仅在请求 `opencode.ai` 域名时会自动携带跨重启持久化、按功能区分的稳定会话头 `x-opencode-session`（保存在统一配置 `llmSession.features.<feature>`，一句话记账与账户命名各自独立）和客户端标识，避免 `400 MissingSessionID`；system prompt 将固定规则与账户列表放在前部、日期等易变内容放在末尾，配合自动前缀缓存复用提示词（不发送部分模型会拒绝的 `cache_control` 字段）。注意前缀缓存需完整命中已持久化的公共前缀单元，连续不同输入请求不一定立即命中。
 
 **默认扣款账户**：设置页可选。一句话未指明付款账户时（现金/信用卡/余额宝等多个来源难判断），LLM 一律使用默认扣款账户；文本明确提到（如"用现金"）优先；费用/收入账户由 LLM 按语义判断。生成后均可在记账页调整。
 

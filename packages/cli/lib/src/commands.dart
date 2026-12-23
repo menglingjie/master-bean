@@ -204,7 +204,10 @@ class QuickCommand extends Command<int> {
         '或设置环境变量 MBEAN_LLM_BASE_URL / MBEAN_LLM_API_KEY / MBEAN_LLM_MODEL',
       );
     }
-    final client = LlmClient(config);
+    final client = LlmClient(
+      config,
+      sessionId: LlmSessionId.forFeature(LlmSessionId.entryFeature),
+    );
     Transaction txn;
     try {
       txn = await client.parseEntry(input, accounts: accounts);

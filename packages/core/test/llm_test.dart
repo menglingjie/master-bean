@@ -470,6 +470,43 @@ void main() {
       }
     });
 
+    test('不同 LLM 功能使用各自持久且互不相同的会话 ID', () {
+      final tmp = Directory.systemTemp.createTempSync('llm_feature_session');
+      final previous = AppConfig.configPathOverride;
+      final path = '${tmp.path}/config.json';
+      AppConfig.configPathOverride = path;
+      try {
+        final entry = LlmSessionId.forFeature(LlmSessionId.entryFeature);
+        final account =
+            LlmSessionId.forFeature(LlmSessionId.accountNameFeature);
+        final uuid = RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+        expect(entry, matches(uuid));
+        expect(account, matches(uuid));
+        expect(entry, isNot(account));
+
+        // 重复读取与保存 LLM 配置后各功能 ID 保持不变。
+        expect(LlmSessionId.forFeature(LlmSessionId.entryFeature), entry);
+        expect(
+          LlmSessionId.forFeature(LlmSessionId.accountNameFeature),
+          account,
+        );
+        LlmConfig(
+          baseUrl: 'https://opencode.ai/zen/go/v1',
+          apiKey: 'secret',
+          model: 'test-model',
+        ).save();
+        expect(LlmSessionId.forFeature(LlmSessionId.entryFeature), entry);
+        expect(
+          LlmSessionId.forFeature(LlmSessionId.accountNameFeature),
+          account,
+        );
+      } finally {
+        AppConfig.configPathOverride = previous;
+        tmp.deleteSync(recursive: true);
+      }
+    });
+
     test('system prompt 稳定前缀在前，日期等易变上下文在后', () async {
       responseBody = jsonEncode({
         'choices': [

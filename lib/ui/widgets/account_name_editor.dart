@@ -203,8 +203,10 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
     if (config == null) {
       throw StateError('未配置 LLM，请先在设置中填写 API 地址与模型');
     }
-    return LlmClient(config)
-        .suggestAccountName(input, accounts: widget.accounts);
+    return LlmClient(
+      config,
+      sessionId: LlmSessionId.forFeature(LlmSessionId.accountNameFeature),
+    ).suggestAccountName(input, accounts: widget.accounts);
   }
 
   Widget _buildAiAssistant(BuildContext context) {
