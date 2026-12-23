@@ -357,6 +357,32 @@ class LedgerController extends ChangeNotifier {
     return changed;
   }
 
+  /// 确保交易引用的按证券分红收入子账户存在；返回是否新增。
+  ///
+  /// 分红收入按 `Income:Investments:Dividends:<commodity>` 归属到具体券种，
+  /// 由 [investmentReport] 汇总到该证券的累计收益。不自行通知界面。
+  bool ensureTransactionInvestmentAccounts(Transaction txn, {String? date}) {
+    var changed = false;
+    for (final posting in txn.postings) {
+      final commodity = dividendCommodityForAccount(posting.account);
+      if (commodity == null) continue;
+      if (doc.openDirectives.any((a) => a.account == posting.account)) {
+        continue;
+      }
+      final securityName = securityByCommodity[commodity]?.name;
+      doc.appendOpen(
+        date: date ?? txn.date,
+        account: posting.account,
+        name: securityName == null || securityName.isEmpty
+            ? '分红收入 $commodity'
+            : '分红收入 $securityName',
+      );
+      changed = true;
+    }
+    if (changed) dirty = true;
+    return changed;
+  }
+
   /// 确保期初权益账户存在；旧账本首次初始化持仓/余额时自动补建。
   /// 返回是否新增，不自行通知，由上层统一通知一次。
   bool ensureOpeningBalancesAccount({String? date}) {
@@ -946,6 +972,7 @@ class LedgerController extends ChangeNotifier {
       // 先校验交易，避免交易非法时留下补建的账户 open。
       doc.validateTransaction(txn);
       ensureInvestmentAccounts(date: txn.date);
+      ensureTransactionInvestmentAccounts(txn, date: txn.date);
     }
     doc.appendTransaction(txn);
     logger.info('transaction.add', {'txn': formatTransaction(txn).join('\n')});

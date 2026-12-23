@@ -6,6 +6,7 @@ const cashAccount = 'Assets:Investments:HTZQ:Cash';
 const feeAccount = 'Expenses:Investments:Fees';
 const gainAccount = 'Income:Investments:Gains';
 const dividendAccount = 'Income:Investments:Dividends';
+const dividendSecurityAccount = '$dividendAccount:$commodity';
 const commodity = 'SH-600519';
 
 Decimal d(String value) => Decimal.parse(value);
@@ -254,6 +255,110 @@ void main() {
           currency: 'CNY',
         ),
         throwsArgumentError,
+      );
+    });
+
+    test('按证券分红子账户归属并计入该证券累计收益', () {
+      expect(dividendIncomeAccountFor(commodity), dividendSecurityAccount);
+      expect(dividendCommodityForAccount(dividendSecurityAccount), commodity);
+      expect(dividendCommodityForAccount(dividendAccount), isNull);
+
+      final doc = buildTwoBuys();
+      doc.appendPrice(
+        date: '2026-03-01',
+        commodity: commodity,
+        amount: Amount(d('1500'), 'CNY'),
+      );
+      doc.appendTransaction(
+        buildCashDividend(
+          date: '2026-03-01',
+          cashAccount: cashAccount,
+          incomeAccount: dividendIncomeAccountFor(commodity),
+          amount: d('10000'),
+          currency: 'CNY',
+          narration: '现金分红 贵州茅台',
+        ),
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.dividends['CNY']!.toPlainString(), '10000');
+      expect(
+        report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
+        '10000',
+      );
+      expect(
+        report.unrealizedGainForCommodity(commodity)['CNY']!.toPlainString(),
+        '-10000',
+      );
+      // 除息价格回落 -10000 与分红 +10000 在证券累计收益中抵消。
+      expect(
+        report.totalReturnForCommodity(commodity)['CNY']!.toPlainString(),
+        '0',
+      );
+      expect(report.totalReturn['CNY']!.toPlainString(), '0');
+      expect(report.dividendsForCommodity('FUND-110020'), isEmpty);
+    });
+
+    test('红利再投与卖出收益按证券归属，并分别统计证券累计收益', () {
+      final doc = buildTwoBuys();
+      doc.appendTransaction(
+        buildReinvestDividend(
+          date: '2026-02-15',
+          securityAccount: securityAccount,
+          incomeAccount: dividendSecurityAccount,
+          commodity: commodity,
+          units: d('10'),
+          price: d('1400'),
+          currency: 'CNY',
+        ),
+      );
+      final sale = planSell(
+        doc,
+        date: '2026-03-01',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d('100'),
+        price: d('1700'),
+        currency: 'CNY',
+      );
+      doc.appendTransaction(sale.transaction);
+
+      final report = InvestmentReport.build(doc);
+      expect(report.realizedGain['CNY']!.toPlainString(), '20000');
+      expect(
+        report.realizedGainForCommodity(commodity)['CNY']!.toPlainString(),
+        '20000',
+      );
+      expect(
+        report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
+        '14000',
+      );
+      // 剩余 110 股成本 174000（100@1600 + 10@1400），按最近成交价 1700
+      // 估值 187000，浮动盈亏 13000；累计收益 = 20000 + 14000 + 13000。
+      expect(
+        report.totalReturnForCommodity(commodity)['CNY']!.toPlainString(),
+        '47000',
+      );
+    });
+
+    test('分红红冲同步冲减按证券归属的分红', () {
+      final doc = LedgerDocument.parse(
+        '2026-03-03 * "现金分红"\n'
+        '  Income:Investments:Dividends:SH-600519  -500 CNY\n'
+        '  Assets:Investments:HTZQ:Cash  500 CNY\n'
+        '2026-03-04 * "分红红冲"\n'
+        '  Income:Investments:Dividends:SH-600519  200 CNY\n'
+        '  Assets:Investments:HTZQ:Cash  -200 CNY\n',
+      );
+
+      final report = InvestmentReport.build(doc);
+      expect(report.dividends['CNY']!.toPlainString(), '300');
+      expect(
+        report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
+        '300',
       );
     });
   });

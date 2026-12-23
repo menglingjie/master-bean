@@ -11,6 +11,7 @@ const cashAccount = 'Assets:Investments:HTZQ:Cash';
 const feeAccount = 'Expenses:Investments:Fees';
 const gainAccount = 'Income:Investments:Gains';
 const dividendAccount = 'Income:Investments:Dividends';
+const dividendSecurityAccount = '$dividendAccount:$commodity';
 const commodity = 'SH-600519';
 
 Decimal d(String value) => Decimal.parse(value);
@@ -714,18 +715,24 @@ void main() {
 
     expect(
       controller.doc.openDirectives.map((a) => a.account),
-      contains(dividendAccount),
+      containsAll([dividendAccount, dividendSecurityAccount]),
     );
     final dividend = controller.doc.transactions.last;
     expect(dividend.txn.narration, '现金分红 贵州茅台');
     expect(dividend.txn.postings, hasLength(2));
     expect(dividend.txn.postings[0].account, cashAccount);
     expect(dividend.txn.postings[0].amount.toString(), '500.00 CNY');
-    expect(dividend.txn.postings[1].account, dividendAccount);
+    expect(dividend.txn.postings[1].account, dividendSecurityAccount);
     expect(dividend.txn.postings[1].amount.toString(), '-500.00 CNY');
     expect(checkBalance(dividend.txn).balanced, isTrue);
     expect(
       controller.investmentReport.dividends['CNY']!.toPlainString(),
+      '500',
+    );
+    expect(
+      controller.investmentReport
+          .dividendsForCommodity(commodity)['CNY']!
+          .toPlainString(),
       '500',
     );
     expect(
@@ -769,10 +776,14 @@ void main() {
     expect(dividend.txn.postings, hasLength(2));
     expect(dividend.txn.postings[0].account, securityAccount);
     expect(dividend.txn.postings[0].cost!.date, LedgerController.today());
-    expect(dividend.txn.postings[1].account, dividendAccount);
+    expect(dividend.txn.postings[1].account, dividendSecurityAccount);
     expect(checkBalance(dividend.txn).balanced, isTrue);
     final report = controller.investmentReport;
     expect(report.dividends['CNY']!.toPlainString(), '14000');
+    expect(
+      report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
+      '14000',
+    );
     expect(report.holdings.single.units.toPlainString(), '110');
     expect(report.holdings.single.costBasis.toPlainString(), '164000');
     expect(
@@ -786,6 +797,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('红利再投 贵州茅台'), findsOneWidget);
     expect(find.text('+14,000.00 CNY'), findsOneWidget);
+  });
+
+  testWidgets('证券详情显示累计分红并把除息回落抵消到累计收益', (tester) async {
+    final controller = investmentController();
+    controller.doc.appendPrice(
+      date: '2026-03-01',
+      commodity: commodity,
+      amount: Amount(d('1450'), 'CNY'),
+    );
+    controller.addTransaction(
+      buildCashDividend(
+        date: '2026-03-01',
+        cashAccount: cashAccount,
+        incomeAccount: dividendSecurityAccount,
+        amount: d('5000'),
+        currency: 'CNY',
+        narration: '现金分红 贵州茅台',
+      ),
+      withInvestmentAccounts: true,
+    );
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('holding_$securityAccount')));
+    await tester.pumpAndSettle();
+
+    final report = controller.investmentReport;
+    expect(
+      report.dividendsForCommodity(commodity)['CNY']!.toPlainString(),
+      '5000',
+    );
+    expect(
+      report.unrealizedGainForCommodity(commodity)['CNY']!.toPlainString(),
+      '-5000',
+    );
+    expect(
+      report.totalReturnForCommodity(commodity)['CNY']!.toPlainString(),
+      '0',
+    );
+    expect(find.text('累计分红'), findsOneWidget);
+    expect(find.text('累计收益'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('detail_dividends')),
+        matching: find.text('5,000.00 CNY'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('detail_total_return')), findsOneWidget);
+    expect(find.byKey(const Key('detail_total_return_note')), findsOneWidget);
   });
 
   testWidgets('批量更新净值并切换报表成本/市值口径', (tester) async {
@@ -1123,7 +1184,15 @@ void main() {
     final primaryRight = tester
         .getRect(find.byKey(const Key('investment_summary_primary')))
         .right;
-    for (final label in ['总成本', '总市值', '浮动盈亏', '已实现盈亏', '分红收入', '投资费用']) {
+    for (final label in [
+      '总成本',
+      '总市值',
+      '浮动盈亏',
+      '累计收益',
+      '已实现盈亏',
+      '分红收入',
+      '投资费用',
+    ]) {
       final amountRight = tester
           .getRect(find.byKey(Key('investment_summary_amount_$label')))
           .right;

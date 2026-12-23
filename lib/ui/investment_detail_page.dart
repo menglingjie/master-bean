@@ -59,6 +59,12 @@ class InvestmentDetailPage extends StatelessWidget {
         );
         final prices = report.prices.history(holding.commodity).toList()
           ..sort((a, b) => b.date.compareTo(a.date));
+        final dividends = report.dividendsForCommodity(holding.commodity);
+        final realized = report.realizedGainForCommodity(holding.commodity);
+        final totalReturn = report.totalReturnForCommodity(holding.commodity);
+        final sameCommodityHoldings = report
+            .holdingsForCommodity(holding.commodity)
+            .length;
         return Scaffold(
           appBar: AppBar(
             title: Text(info?.name ?? holding.commodity),
@@ -129,6 +135,48 @@ class InvestmentDetailPage extends StatelessWidget {
                         holding.costCurrency,
                         colored: true,
                       ),
+                    _multiAmountRow(
+                      context,
+                      '累计分红',
+                      dividends,
+                      rowKey: 'detail_dividends',
+                    ),
+                    _multiAmountRow(
+                      context,
+                      '已实现盈亏',
+                      realized,
+                      rowKey: 'detail_realized_gain',
+                      colored: true,
+                    ),
+                    _multiAmountRow(
+                      context,
+                      '累计收益',
+                      totalReturn,
+                      rowKey: 'detail_total_return',
+                      colored: true,
+                    ),
+                    if (sameCommodityHoldings > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.xs),
+                        child: Text(
+                          '累计分红与已实现盈亏按证券汇总（含其他平台持仓）',
+                          key: const Key('detail_security_aggregate_note'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.muted,
+                          ),
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.xs),
+                      child: Text(
+                        '累计收益 = 浮动盈亏 + 已实现盈亏 + 累计分红；'
+                        '除息导致的价格回落不是亏损',
+                        key: const Key('detail_total_return_note'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.muted,
+                        ),
+                      ),
+                    ),
                     if (holding.price == null)
                       Text(
                         '净值未更新，当前按成本估值',
@@ -264,6 +312,42 @@ class InvestmentDetailPage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _multiAmountRow(
+    BuildContext context,
+    String label,
+    Map<String, Decimal> values, {
+    required String rowKey,
+    bool colored = false,
+  }) {
+    final colors = AppTheme.colorsOf(context);
+    final mixed = hasMixedSigns(values.values);
+    final display = colored && !mixed ? absAmounts(values) : values;
+    final tone = colored
+        ? toneForSignedAmounts(values.values, AmountTone.income)
+        : AmountTone.neutral;
+    final color = switch (tone) {
+      AmountTone.income => colors.income,
+      AmountTone.expense => colors.expense,
+      AmountTone.neutral => Theme.of(context).colorScheme.onSurface,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Row(
+        children: [
+          Text(label),
+          const Spacer(),
+          AmountText.multi(
+            display,
+            key: Key(rowKey),
+            tone: tone,
+            showSign: colored && !mixed,
+            style: colored ? AppText.amountMd(color) : null,
+          ),
+        ],
+      ),
     );
   }
 

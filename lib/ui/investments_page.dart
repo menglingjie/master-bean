@@ -222,6 +222,7 @@ class _SummaryCard extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
             ),
+          _summaryRow(context, '累计收益', report.totalReturn),
           _summaryRow(context, '已实现盈亏', report.realizedGain),
           _summaryRow(context, '分红收入', report.dividends),
           _summaryRow(context, '其他投资收入', report.otherIncome),

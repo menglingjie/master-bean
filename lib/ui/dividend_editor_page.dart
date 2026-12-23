@@ -7,8 +7,6 @@ import 'widgets/account_picker_field.dart';
 import 'widgets/amount_text.dart';
 import 'widgets/section_card.dart';
 
-const _incomeAccount = 'Income:Investments:Dividends';
-
 enum DividendEditorAction { cash, reinvest }
 
 Future<Transaction?> showDividendEditor(
@@ -176,7 +174,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
       return planCashDividend(
         date: _date.text.trim(),
         cashAccount: cash,
-        incomeAccount: _incomeAccount,
+        incomeAccount: dividendIncomeAccountFor(holding.commodity),
         amount: amount,
         currency: _currency,
         payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
@@ -198,7 +196,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
       return planReinvestDividend(
         date: _date.text.trim(),
         securityAccount: holding.account,
-        incomeAccount: _incomeAccount,
+        incomeAccount: dividendIncomeAccountFor(holding.commodity),
         commodity: holding.commodity,
         units: units,
         price: price,
