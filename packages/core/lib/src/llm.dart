@@ -127,6 +127,52 @@ class AccountNameSuggestion {
   const AccountNameSuggestion({required this.account, this.name});
 }
 
+/// LLM 会话 ID 的持久化存储。
+///
+/// OpenCode Go 用 `x-opencode-session` 做路由亲和与提示词缓存复用；同一
+/// 安装长期使用同一 ID，可避免关闭/重开应用后会话漂移。ID 是随机 UUID v4，
+/// 不包含用户身份信息。
+class LlmSessionId {
+  static const _section = 'llmSession';
+  static String? _fallback;
+
+  /// 生成一个 UUID v4 会话 ID。
+  static String generate() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex =
+        bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+        '${hex.substring(20)}';
+  }
+
+  /// 读取统一配置中的持久会话 ID；不存在时生成并写回 `llmSession.id`。
+  ///
+  /// 配置目录不可写时退回进程内稳定的临时 ID，保证本次运行内仍不漂移；
+  /// 不影响 LLM 请求主流程。
+  static String loadOrCreate({String? path}) {
+    final filePath = path ?? AppConfig.defaultConfigPath();
+    final root = AppConfig.readFile(path: filePath);
+    final section = root[_section];
+    final existing = section is Map ? section['id'] : null;
+    if (existing is String && existing.trim().isNotEmpty) {
+      return existing.trim();
+    }
+    final generated = generate();
+    try {
+      AppConfig.updateFile((root) {
+        root[_section] = {'id': generated};
+      }, path: filePath);
+      return generated;
+    } on Object {
+      return _fallback ??= generated;
+    }
+  }
+}
+
 /// 自然语言 → 交易草稿。只负责"填表单"，入账校验由调用方走正常流程。
 class LlmClient {
   final LlmConfig config;
@@ -136,12 +182,14 @@ class LlmClient {
 
   /// 发送给 OpenCode Go 等网关的会话 ID（`x-opencode-session`）。
   ///
-  /// 默认在进程内保持不变：每次一句话记账都是独立的单轮请求，但共用同一份
-  /// system prompt，稳定会话可让网关固定路由并复用前缀缓存。如需真正的多轮
-  /// 对话，可由调用方按对话传入不同的 ID。
-  final String sessionId;
+  /// 默认读取统一配置 `llmSession.id` 中持久化的 UUID v4，首次使用时生成；
+  /// 同一安装跨重启保持不变，便于网关固定路由并复用提示词缓存。如需真正的
+  /// 多轮对话，可由调用方按对话传入不同的 ID。
+  final String? _sessionIdOverride;
+  String? _sessionIdCache;
 
-  static final String _processSessionId = _generateSessionId();
+  String get sessionId =>
+      _sessionIdCache ??= _sessionIdOverride ?? LlmSessionId.loadOrCreate();
 
   /// 是否为 OpenCode 网关地址（`opencode.ai` 及其子域名）。
   ///
@@ -166,9 +214,10 @@ class LlmClient {
 
   LlmClient(this.config, {AppLogger? logger, String? sessionId})
       : logger = logger ?? AppLogger.instance,
-        sessionId = sessionId != null && sessionId.trim().isNotEmpty
-            ? sessionId.trim()
-            : _processSessionId;
+        _sessionIdOverride =
+            sessionId != null && sessionId.trim().isNotEmpty
+                ? sessionId.trim()
+                : null;
 
   Future<Transaction> parseEntry(
     String input, {
@@ -345,8 +394,10 @@ $existing
         HttpHeaders.userAgentHeader,
         'MasterBean/1.0',
       );
-      openCodeHeaders(config.baseUrl, sessionId)
-          .forEach(request.headers.set);
+      if (isOpenCodeBaseUrl(config.baseUrl)) {
+        openCodeHeaders(config.baseUrl, sessionId)
+            .forEach(request.headers.set);
+      }
       if (config.apiKey.isNotEmpty) {
         request.headers.add('Authorization', 'Bearer ${config.apiKey}');
       }
@@ -477,17 +528,5 @@ ${accountLines.join('\n')}
 $paymentRule
 用户在文本中明确提到的付款账户（如"用现金""刷招行信用卡"）优先于默认扣款账户。$maskRule
 ''';
-  }
-
-  static String _generateSessionId() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex =
-        bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
-        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
-        '${hex.substring(20)}';
   }
 }

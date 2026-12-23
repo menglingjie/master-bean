@@ -430,22 +430,44 @@ void main() {
           custom.config.baseUrl, custom.sessionId);
       expect(headers['x-opencode-client'], 'master-bean');
       expect(headers['x-opencode-session'], 'conversation-42');
+    });
 
-      // 默认会话 ID 在同一进程内保持稳定，并符合 UUID v4。
-      final first = LlmClient(LlmConfig(
+    test('默认会话 ID 持久化，跨实例/配置保存/重启保持稳定', () {
+      final tmp = Directory.systemTemp.createTempSync('llm_session_test');
+      final previous = AppConfig.configPathOverride;
+      AppConfig.configPathOverride = '${tmp.path}/config.json';
+      try {
+        final config = LlmConfig(
           baseUrl: 'https://opencode.ai/zen/go/v1',
           apiKey: 'secret',
-          model: 'test-model'));
-      final second = LlmClient(LlmConfig(
-          baseUrl: 'https://opencode.ai/zen/go/v1',
-          apiKey: 'secret',
-          model: 'test-model'));
-      expect(first.sessionId, second.sessionId);
-      expect(
-        first.sessionId,
-        matches(RegExp(
-            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')),
-      );
+          model: 'test-model',
+        );
+        final first = LlmClient(config);
+        final second = LlmClient(config);
+        final uuid = RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+        expect(first.sessionId, second.sessionId);
+        expect(first.sessionId, matches(uuid));
+
+        // 设置页保存 LLM 配置时不能覆盖、轮换 llmSession 会话。
+        LlmConfig(
+          baseUrl: config.baseUrl,
+          apiKey: 'changed',
+          model: 'other-model',
+        ).save();
+        final reopened = LlmClient(LlmConfig.load()!);
+        expect(reopened.sessionId, first.sessionId);
+
+        // 另一个安装目录拥有独立会话 ID。
+        final other = LlmSessionId.loadOrCreate(
+          path: '${tmp.path}/other/config.json',
+        );
+        expect(other, matches(uuid));
+        expect(other, isNot(first.sessionId));
+      } finally {
+        AppConfig.configPathOverride = previous;
+        tmp.deleteSync(recursive: true);
+      }
     });
 
     test('system prompt 稳定前缀在前，日期等易变上下文在后', () async {
