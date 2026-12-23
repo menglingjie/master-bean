@@ -131,7 +131,7 @@ BalanceAdjustmentPlan planBalanceAdjustment({
   for (final e in doc.transactions) {
     for (final p in e.txn.postings) {
       if (p.account == account && (p.cost != null || p.price != null)) {
-        throw ArgumentError('该账户持有证券成本批次，请使用投资页的「期初持仓」初始化');
+        throw ArgumentError('该账户持有证券成本批次，请使用账户页的「持仓调整」');
       }
     }
   }

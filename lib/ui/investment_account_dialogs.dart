@@ -45,7 +45,7 @@ Future<AddAccountAction?> showAddAccountActionSheet(
               key: const Key('add_investment_platform'),
               leading: const Icon(Icons.account_balance_outlined),
               title: const Text('投资平台'),
-              subtitle: const Text('券商、基金销售平台等分组账户，可先建平台再初始化持仓'),
+              subtitle: const Text('券商、基金销售平台等分组账户，可先建平台再设置期初持仓'),
               onTap: () => Navigator.pop(context, AddAccountAction.platform),
             ),
             ListTile(
@@ -63,7 +63,7 @@ Future<AddAccountAction?> showAddAccountActionSheet(
               enabled: hasBrokers,
               leading: const Icon(Icons.candlestick_chart_outlined),
               title: const Text('证券账户'),
-              subtitle: Text(hasBrokers ? '先建立证券账户，稍后再买入或初始化已有份额' : '请先新增投资平台'),
+              subtitle: Text(hasBrokers ? '先建立证券账户，稍后可买入或设置期初持仓' : '请先新增投资平台'),
               onTap: hasBrokers
                   ? () => Navigator.pop(context, AddAccountAction.security)
                   : null,
@@ -555,7 +555,7 @@ class _AddInvestmentSecurityDialogState
                 Text('新增证券账户', style: theme.textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  '只建立证券主数据和空账户，不产生持仓；之后可买入或初始化已有份额。',
+                  '只建立证券主数据和空账户，不产生持仓；之后可买入或通过持仓调整设置期初持仓。',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),

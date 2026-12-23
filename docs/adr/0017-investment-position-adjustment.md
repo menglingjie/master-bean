@@ -92,3 +92,11 @@
 | 用 Income/Expenses 承接成本差额 | 让持仓调整污染月度收支统计 |
 | `balance` / `pad` 指令 | 不产生可结转的显式成本批次，无法参与 FIFO 卖出 |
 | 只做初始化入口 | 日常漏记、送股/拆分或成本更正仍无法对账 |
+
+## 补充（2026-12-23，ADR-0019）
+
+- 投资页「初始化已有持仓」、持仓菜单「补记期初批次」、`InvestmentEditorAction.initialize`
+  以及 core `planInitialPosition` / `buildInitialPosition` 已移除，避免已有持仓被重复追加批次。
+- 期初持仓与对账统一通过 `InvestmentAdjustmentDialog` 完成：账户页平台「管理子账户」的
+  调整入口对空证券账户显示「设置期初持仓」，已有持仓显示「持仓调整（对账）」；新建平台/
+  证券账户使用账户页「+」专用入口。

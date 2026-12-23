@@ -37,7 +37,7 @@ const buyCnySecond = '''
 ''';
 
 void main() {
-  group('planInvestmentAdjustment 期初', () {
+  group('期初持仓', () {
     test('空账户按目标份额与每份成本建立期初批次', () {
       final doc = LedgerDocument.parse(baseDoc());
       final plan = planInvestmentAdjustment(
@@ -105,6 +105,52 @@ void main() {
         ),
         throwsStateError,
       );
+    });
+
+    test('期初批次参与后续 FIFO 卖出', () {
+      final doc = LedgerDocument.parse(baseDoc());
+      final plan = planInvestmentAdjustment(
+        doc: doc,
+        account: securityAccount,
+        commodity: commodity,
+        date: '2026-01-01',
+        currency: 'CNY',
+        targetUnits: d('100'),
+        targetCostPerUnit: d('1400'),
+        acquiredDate: '2025-06-15',
+      );
+      doc.appendTransaction(plan.transaction!);
+      doc.appendTransaction(
+        buildBuy(
+          date: '2026-01-05',
+          securityAccount: securityAccount,
+          cashAccount: cashAccount,
+          feeAccount: 'Expenses:Investments:Fees',
+          commodity: commodity,
+          units: d('100'),
+          price: d('1600'),
+          currency: 'CNY',
+        ),
+      );
+      final sale = planSell(
+        doc,
+        date: '2026-02-01',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: 'Expenses:Investments:Fees',
+        gainAccount: 'Income:Investments:Gains',
+        units: d('150'),
+        price: d('1700'),
+        currency: 'CNY',
+      );
+      expect(sale.lots.map((lot) => lot.lot.acquiredDate), [
+        '2025-06-15',
+        '2026-01-05',
+      ]);
+      expect(sale.lots.map((lot) => lot.units.toPlainString()), ['100', '50']);
+      expect(sale.costBasis.toPlainString(), '220000');
+      expect(sale.gain.toPlainString(), '35000');
     });
   });
 
