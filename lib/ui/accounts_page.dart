@@ -86,73 +86,82 @@ class _AccountsPageState extends State<AccountsPage> {
         AccountTreeEntry(account, treePath: 'Closed:${account.account}'),
     ];
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.md,
-            AppSpacing.lg,
-            AppSpacing.xs,
-          ),
-          child: TextField(
-            key: const Key('accounts_search'),
-            controller: _search,
-            textAlignVertical: TextAlignVertical.center,
-            decoration: InputDecoration(
-              hintText: '搜索账户路径或别名',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      key: const Key('accounts_search_clear'),
-                      icon: const Icon(Icons.close, size: 18),
-                      tooltip: '清空搜索',
-                      onPressed: () => setState(_search.clear),
-                    ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < Breakpoints.compact;
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.lg,
+                AppSpacing.xs,
+              ),
+              child: TextField(
+                key: const Key('accounts_search'),
+                controller: _search,
+                textAlignVertical: TextAlignVertical.center,
+                decoration: InputDecoration(
+                  hintText: '搜索账户路径或别名',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          key: const Key('accounts_search_clear'),
+                          icon: const Icon(Icons.close, size: 18),
+                          tooltip: '清空搜索',
+                          onPressed: () => setState(_search.clear),
+                        ),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
             ),
-            onChanged: (_) => setState(() {}),
-          ),
-        ),
-        Expanded(
-          child: AccountTreeList(
-            keyPrefix: 'accounts_page',
-            query: _search.text,
-            entries: entries,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-            itemBuilder: (context, a, depth) {
-              if (a.isBroker) {
-                final isClosed = closed.contains(a.account);
-                return _BrokerRow(
-                  controller: controller,
-                  entry: a,
-                  closed: isClosed,
-                  onOpen: isClosed ? null : () => widget.onOpenInvestments(a),
-                  onManage: () => widget.onManageBroker(a),
-                  onEdit: () => widget.onEdit(a),
-                  onClose: isClosed ? null : () => widget.onClose(a),
-                  onReopen: isClosed ? () => widget.onReopen(a) : null,
-                );
-              }
-              final negated = const {
-                'Liabilities',
-                'Income',
-              }.contains(_rootOf(a.account));
-              return _AccountRow(
-                entry: a,
-                amounts: balances[a.account],
-                negated: negated,
-                closed: closed.contains(a.account),
-                hasActivity: balances.containsKey(a.account),
-                onAdjustBalance: () => widget.onAdjustBalance(a),
-                onEdit: () => widget.onEdit(a),
-                onClose: () => widget.onClose(a),
-                onReopen: () => widget.onReopen(a),
-              );
-            },
-          ),
-        ),
-      ],
+            Expanded(
+              child: AccountTreeList(
+                keyPrefix: 'accounts_page',
+                query: _search.text,
+                entries: entries,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                itemBuilder: (context, a, depth) {
+                  if (a.isBroker) {
+                    final isClosed = closed.contains(a.account);
+                    return _BrokerRow(
+                      controller: controller,
+                      entry: a,
+                      closed: isClosed,
+                      compact: compact,
+                      onOpen: isClosed
+                          ? null
+                          : () => widget.onOpenInvestments(a),
+                      onManage: () => widget.onManageBroker(a),
+                      onEdit: () => widget.onEdit(a),
+                      onClose: isClosed ? null : () => widget.onClose(a),
+                      onReopen: isClosed ? () => widget.onReopen(a) : null,
+                    );
+                  }
+                  final negated = const {
+                    'Liabilities',
+                    'Income',
+                  }.contains(_rootOf(a.account));
+                  return _AccountRow(
+                    entry: a,
+                    amounts: balances[a.account],
+                    negated: negated,
+                    closed: closed.contains(a.account),
+                    hasActivity: balances.containsKey(a.account),
+                    compact: compact,
+                    onAdjustBalance: () => widget.onAdjustBalance(a),
+                    onEdit: () => widget.onEdit(a),
+                    onClose: () => widget.onClose(a),
+                    onReopen: () => widget.onReopen(a),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -166,13 +175,38 @@ String _rootOf(String account) {
 bool isNegatedAccount(String account) =>
     const {'Liabilities', 'Income'}.contains(_rootOf(account));
 
+/// 紧凑屏行尾溢出菜单项：图标 + 文案，按键保持与原平铺按钮一致。
+PopupMenuItem<String> _actionMenuItem({
+  required Key key,
+  required String value,
+  required IconData icon,
+  required String label,
+}) {
+  return PopupMenuItem<String>(
+    key: key,
+    value: value,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18),
+        const SizedBox(width: AppSpacing.sm),
+        Text(label),
+      ],
+    ),
+  );
+}
+
 /// 单行账户：别名/账户路径 + 余额 + 对账/编辑/关闭。
+///
+/// 紧凑屏（手机）将右侧三个操作收纳进单个溢出菜单，为名称与余额留出空间；
+/// 中/大屏仍平铺图标按钮。
 class _AccountRow extends StatelessWidget {
   final OpenEntry entry;
   final Map<String, Decimal>? amounts;
   final bool negated;
   final bool closed;
   final bool hasActivity;
+  final bool compact;
   final VoidCallback onAdjustBalance;
   final VoidCallback onEdit;
   final VoidCallback onClose;
@@ -184,6 +218,7 @@ class _AccountRow extends StatelessWidget {
     required this.negated,
     required this.closed,
     required this.hasActivity,
+    required this.compact,
     required this.onAdjustBalance,
     required this.onEdit,
     required this.onClose,
@@ -197,6 +232,36 @@ class _AccountRow extends StatelessWidget {
     final values = (amounts ?? const <String, Decimal>{}).map(
       (k, v) => MapEntry(k, negated ? -v : v),
     );
+    final adjustTooltip = hasActivity ? '余额调整（对账）' : '设置初始金额';
+    final menuItems = <PopupMenuItem<String>>[
+      if (!closed)
+        _actionMenuItem(
+          key: Key('adjust_balance_${entry.account}'),
+          value: 'adjust',
+          icon: Icons.balance_outlined,
+          label: adjustTooltip,
+        ),
+      _actionMenuItem(
+        key: Key('edit_account_${entry.account}'),
+        value: 'edit',
+        icon: Icons.edit_outlined,
+        label: '编辑账户',
+      ),
+      if (closed)
+        _actionMenuItem(
+          key: Key('reopen_account_${entry.account}'),
+          value: 'reopen',
+          icon: Icons.lock_open_outlined,
+          label: '重新开启',
+        )
+      else
+        _actionMenuItem(
+          key: Key('close_account_${entry.account}'),
+          value: 'close',
+          icon: Icons.lock_outline,
+          label: '关闭账户',
+        ),
+    ];
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -257,33 +322,54 @@ class _AccountRow extends StatelessWidget {
             values,
             style: AppText.amountSm(theme.colorScheme.onSurface),
           ),
-          if (!closed)
-            IconButton(
-              key: Key('adjust_balance_${entry.account}'),
-              icon: const Icon(Icons.balance_outlined, size: 18),
-              tooltip: hasActivity ? '余额调整（对账）' : '设置初始金额',
-              onPressed: onAdjustBalance,
-            ),
-          IconButton(
-            key: Key('edit_account_${entry.account}'),
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            tooltip: '编辑账户',
-            onPressed: onEdit,
-          ),
-          if (closed)
-            IconButton(
-              key: Key('reopen_account_${entry.account}'),
-              icon: const Icon(Icons.lock_open_outlined, size: 18),
-              tooltip: '重新开启',
-              onPressed: onReopen,
+          if (compact)
+            PopupMenuButton<String>(
+              key: Key('account_more_${entry.account}'),
+              tooltip: '账户操作',
+              icon: const Icon(Icons.more_vert, size: 20),
+              onSelected: (action) {
+                switch (action) {
+                  case 'adjust':
+                    onAdjustBalance();
+                  case 'edit':
+                    onEdit();
+                  case 'close':
+                    onClose();
+                  case 'reopen':
+                    onReopen();
+                }
+              },
+              itemBuilder: (_) => menuItems,
             )
-          else
+          else ...[
+            if (!closed)
+              IconButton(
+                key: Key('adjust_balance_${entry.account}'),
+                icon: const Icon(Icons.balance_outlined, size: 18),
+                tooltip: adjustTooltip,
+                onPressed: onAdjustBalance,
+              ),
             IconButton(
-              key: Key('close_account_${entry.account}'),
-              icon: const Icon(Icons.lock_outline, size: 18),
-              tooltip: '关闭账户',
-              onPressed: onClose,
+              key: Key('edit_account_${entry.account}'),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              tooltip: '编辑账户',
+              onPressed: onEdit,
             ),
+            if (closed)
+              IconButton(
+                key: Key('reopen_account_${entry.account}'),
+                icon: const Icon(Icons.lock_open_outlined, size: 18),
+                tooltip: '重新开启',
+                onPressed: onReopen,
+              )
+            else
+              IconButton(
+                key: Key('close_account_${entry.account}'),
+                icon: const Icon(Icons.lock_outline, size: 18),
+                tooltip: '关闭账户',
+                onPressed: onClose,
+              ),
+          ],
         ],
       ),
     );
@@ -291,10 +377,13 @@ class _AccountRow extends StatelessWidget {
 }
 
 /// 投资平台汇总行：现金、持仓数、成本/市值；打开状态点击进入投资 tab。
+///
+/// 紧凑屏同样将管理/编辑/关闭收纳进溢出菜单，并保留进入详情的箭头。
 class _BrokerRow extends StatelessWidget {
   final LedgerController controller;
   final OpenEntry entry;
   final bool closed;
+  final bool compact;
   final VoidCallback? onOpen;
   final VoidCallback onManage;
   final VoidCallback onEdit;
@@ -305,6 +394,7 @@ class _BrokerRow extends StatelessWidget {
     required this.controller,
     required this.entry,
     required this.closed,
+    required this.compact,
     required this.onOpen,
     required this.onManage,
     required this.onEdit,
@@ -330,6 +420,34 @@ class _BrokerRow extends StatelessWidget {
       holdings,
       basis: ValuationBasis.cost,
     );
+    final menuItems = <PopupMenuItem<String>>[
+      _actionMenuItem(
+        key: Key('manage_broker_${entry.account}'),
+        value: 'manage',
+        icon: Icons.account_tree_outlined,
+        label: '管理子账户',
+      ),
+      _actionMenuItem(
+        key: Key('edit_account_${entry.account}'),
+        value: 'edit',
+        icon: Icons.edit_outlined,
+        label: '编辑投资平台',
+      ),
+      if (closed)
+        _actionMenuItem(
+          key: Key('reopen_account_${entry.account}'),
+          value: 'reopen',
+          icon: Icons.lock_open_outlined,
+          label: '重新开启投资平台',
+        )
+      else
+        _actionMenuItem(
+          key: Key('close_account_${entry.account}'),
+          value: 'close',
+          icon: Icons.lock_outline,
+          label: '关闭投资平台',
+        ),
+    ];
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       decoration: BoxDecoration(
@@ -384,32 +502,53 @@ class _BrokerRow extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                key: Key('manage_broker_${entry.account}'),
-                icon: const Icon(Icons.account_tree_outlined, size: 18),
-                tooltip: '管理子账户（调整余额/份额与成本）',
-                onPressed: onManage,
-              ),
-              IconButton(
-                key: Key('edit_account_${entry.account}'),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                tooltip: '编辑投资平台',
-                onPressed: onEdit,
-              ),
-              if (closed)
-                IconButton(
-                  key: Key('reopen_account_${entry.account}'),
-                  icon: const Icon(Icons.lock_open_outlined, size: 18),
-                  tooltip: '重新开启投资平台',
-                  onPressed: onReopen,
+              if (compact)
+                PopupMenuButton<String>(
+                  key: Key('account_more_${entry.account}'),
+                  tooltip: '投资平台操作',
+                  icon: const Icon(Icons.more_vert, size: 20),
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'manage':
+                        onManage();
+                      case 'edit':
+                        onEdit();
+                      case 'close':
+                        onClose?.call();
+                      case 'reopen':
+                        onReopen?.call();
+                    }
+                  },
+                  itemBuilder: (_) => menuItems,
                 )
-              else
+              else ...[
                 IconButton(
-                  key: Key('close_account_${entry.account}'),
-                  icon: const Icon(Icons.lock_outline, size: 18),
-                  tooltip: '关闭投资平台',
-                  onPressed: onClose,
+                  key: Key('manage_broker_${entry.account}'),
+                  icon: const Icon(Icons.account_tree_outlined, size: 18),
+                  tooltip: '管理子账户（调整余额/份额与成本）',
+                  onPressed: onManage,
                 ),
+                IconButton(
+                  key: Key('edit_account_${entry.account}'),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  tooltip: '编辑投资平台',
+                  onPressed: onEdit,
+                ),
+                if (closed)
+                  IconButton(
+                    key: Key('reopen_account_${entry.account}'),
+                    icon: const Icon(Icons.lock_open_outlined, size: 18),
+                    tooltip: '重新开启投资平台',
+                    onPressed: onReopen,
+                  )
+                else
+                  IconButton(
+                    key: Key('close_account_${entry.account}'),
+                    icon: const Icon(Icons.lock_outline, size: 18),
+                    tooltip: '关闭投资平台',
+                    onPressed: onClose,
+                  ),
+              ],
               if (!closed) const Icon(Icons.chevron_right),
             ],
           ),

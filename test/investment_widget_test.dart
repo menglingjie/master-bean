@@ -87,6 +87,94 @@ void main() {
     expect(sumReportLines(lines)['CNY'], d('120'));
   });
 
+  testWidgets('紧凑屏账户页：投资平台操作收纳进溢出菜单', (tester) async {
+    final controller = LedgerController();
+    controller.addBroker(date: '2026-01-01', code: 'HTZQ', name: '华泰证券');
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('account_more_Assets:Investments:HTZQ')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('manage_broker_Assets:Investments:HTZQ')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('edit_account_Assets:Investments:HTZQ')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('close_account_Assets:Investments:HTZQ')),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.byKey(const Key('account_more_Assets:Investments:HTZQ')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('管理子账户'), findsOneWidget);
+    expect(find.text('编辑投资平台'), findsOneWidget);
+    expect(find.text('关闭投资平台'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const Key('close_account_Assets:Investments:HTZQ')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('close_account_confirm')), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('close_account_confirm')), findsNothing);
+  });
+
+  testWidgets('紧凑屏管理子账户：全屏页展示且无溢出', (tester) async {
+    final controller = investmentController();
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('account_more_Assets:Investments:HTZQ')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('manage_broker_Assets:Investments:HTZQ')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('管理子账户'), findsOneWidget);
+    expect(find.byKey(const Key('manage_broker_list')), findsOneWidget);
+    expect(
+      find.byKey(const Key('manage_broker_account_$cashAccount')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('manage_broker_account_$securityAccount')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('manage_broker_adjust_$cashAccount')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('manage_broker_edit_$securityAccount')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('manage_broker_add_cash')), findsOneWidget);
+    expect(find.byKey(const Key('manage_broker_add_security')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('manage_broker_close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('manage_broker_list')), findsNothing);
+  });
+
   testWidgets('账户页可新建空投资平台，无需先发生买入', (tester) async {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));

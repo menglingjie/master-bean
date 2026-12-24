@@ -5,6 +5,7 @@ import '../account_templates.dart';
 import '../investment_accounts.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
+import 'widgets/section_card.dart';
 
 /// 账户页“添加账户”入口可选的动作。
 enum AddAccountAction { normal, platform, cash, security }
@@ -717,6 +718,8 @@ class _AddInvestmentSecurityDialogState
 }
 
 /// 投资平台子账户管理：列出被主列表隐藏的现金/证券账户，并提供新增入口。
+///
+/// 紧凑屏使用全屏页（卡片列表 + 底部新增栏），中/大屏使用居中对话框。
 class InvestmentPlatformAccountsDialog extends StatelessWidget {
   final LedgerController controller;
   final OpenEntry broker;
@@ -737,14 +740,10 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = AppTheme.colorsOf(context);
-    final securities = securityCommodities(controller.doc);
-    return AlertDialog(
-      title: Text('${accountDisplay(broker)} 的子账户'),
-      content: SizedBox(
-        width: 560,
-        child: ListenableBuilder(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < Breakpoints.compact;
+        return ListenableBuilder(
           listenable: controller,
           builder: (context, _) {
             final children = controller.brokerDescendants(broker);
@@ -756,115 +755,534 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
             final isClosed = controller.closedAccounts.contains(
               currentBroker.account,
             );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            final securities = securityCommodities(controller.doc);
+            if (compact) {
+              return _buildCompactPage(
+                context,
+                currentBroker: currentBroker,
+                children: children,
+                isClosed: isClosed,
+                securities: securities,
+              );
+            }
+            return _buildWideDialog(
+              context,
+              children: children,
+              currentBroker: currentBroker,
+              isClosed: isClosed,
+              securities: securities,
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildCompactPage(
+    BuildContext context, {
+    required OpenEntry currentBroker,
+    required List<OpenEntry> children,
+    required bool isClosed,
+    required Set<String> securities,
+  }) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final brokerName = currentBroker.name?.trim();
+    final title = brokerName == null || brokerName.isEmpty
+        ? currentBroker.account
+        : brokerName;
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          key: const Key('manage_broker_close'),
+          icon: const Icon(Icons.close),
+          tooltip: '关闭',
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('管理子账户'),
+      ),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          key: const Key('manage_broker_list'),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.xl,
+          ),
+          children: [
+            SectionCard(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(AppSpacing.md),
+                    ),
+                    child: Icon(
+                      Icons.account_balance_outlined,
+                      color: theme.colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (isClosed)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: AppSpacing.xs,
+                                ),
+                                child: Text(
+                                  '已关闭',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.muted,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          currentBroker.account,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isClosed) ...[
+              const SizedBox(height: AppSpacing.md),
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.lock_outline, size: 18, color: colors.muted),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        '平台已关闭，不能新增或交易；历史子账户仍可查看和编辑账户信息。',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            Row(
               children: [
+                Expanded(
+                  child: Text(
+                    '子账户',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
                 Text(
-                  currentBroker.account,
+                  '${children.length} 个',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
                 ),
-                if (isClosed)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.sm),
-                    child: Text(
-                      '平台已关闭，不能新增或交易；历史子账户仍可查看和编辑账户信息。',
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (children.isEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.xl,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.card,
+                  border: Border.all(color: colors.border),
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                ),
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.account_balance_wallet_outlined,
+                      size: 32,
+                      color: colors.muted,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      '还没有现金或证券子账户',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.muted,
+                      ),
+                    ),
+                    if (!isClosed) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        '可在下方添加现金账户或证券账户',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              )
+            else
+              for (final child in children)
+                _compactChildCard(
+                  context,
+                  child,
+                  platformClosed: isClosed,
+                  isSecurity: child.currencies.any(securities.contains),
+                ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: isClosed ? null : _compactAddBar(context),
+    );
+  }
+
+  Widget _compactChildCard(
+    BuildContext context,
+    OpenEntry child, {
+    required bool platformClosed,
+    required bool isSecurity,
+  }) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final childClosed = controller.closedAccounts.contains(child.account);
+    final childName = child.name?.trim();
+    final title = childName == null || childName.isEmpty
+        ? child.account
+        : childName;
+    final canAdjust = !platformClosed && !childClosed;
+
+    return Container(
+      key: Key('manage_broker_account_${child.account}'),
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border.all(color: colors.border),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  isSecurity
+                      ? Icons.candlestick_chart_outlined
+                      : Icons.account_balance_wallet_outlined,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall,
+                          ),
+                        ),
+                        if (childClosed)
+                          Padding(
+                            padding: const EdgeInsets.only(left: AppSpacing.xs),
+                            child: Text(
+                              '已关闭',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.muted,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      child.account,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.muted,
                       ),
                     ),
-                  ),
-                const SizedBox(height: AppSpacing.md),
-                if (children.isEmpty)
-                  const Text('还没有现金或证券子账户')
-                else
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 360),
-                    child: SingleChildScrollView(
-                      child: Column(
-                        children: [
-                          for (final child in children)
-                            ListTile(
-                              key: Key(
-                                'manage_broker_account_${child.account}',
-                              ),
-                              contentPadding: EdgeInsets.zero,
-                              leading: Icon(
-                                child.currencies.any(securities.contains)
-                                    ? Icons.candlestick_chart_outlined
-                                    : Icons.account_balance_wallet_outlined,
-                              ),
-                              title: Text(accountDisplay(child)),
-                              subtitle: Text(
-                                '${child.account}'
-                                '${child.currencies.isEmpty ? '' : ' · ${child.currencies.join(', ')}'}'
-                                '${controller.closedAccounts.contains(child.account) ? ' · 已关闭' : ''}',
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (onAdjust != null)
-                                    IconButton(
-                                      key: Key(
-                                        'manage_broker_adjust_${child.account}',
-                                      ),
-                                      icon: const Icon(
-                                        Icons.balance_outlined,
-                                        size: 18,
-                                      ),
-                                      tooltip: '调整余额/份额与成本',
-                                      onPressed:
-                                          isClosed ||
-                                              controller.closedAccounts
-                                                  .contains(child.account)
-                                          ? null
-                                          : () => onAdjust!(child),
-                                    ),
-                                  if (onEdit != null)
-                                    IconButton(
-                                      key: Key(
-                                        'manage_broker_edit_${child.account}',
-                                      ),
-                                      icon: const Icon(
-                                        Icons.edit_outlined,
-                                        size: 18,
-                                      ),
-                                      tooltip: '编辑子账户',
-                                      onPressed: () => onEdit!(child),
-                                    ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (!isClosed) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      OutlinedButton.icon(
-                        key: const Key('manage_broker_add_cash'),
-                        onPressed: onAddCash,
-                        icon: const Icon(Icons.add_card_outlined),
-                        label: const Text('新增现金账户'),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('manage_broker_add_security'),
-                        onPressed: onAddSecurity,
-                        icon: const Icon(Icons.add_chart_outlined),
-                        label: const Text('新增证券账户'),
+                    if (child.currencies.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '币种：${child.currencies.join(', ')}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.muted,
+                        ),
                       ),
                     ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (onAdjust != null || onEdit != null)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (onAdjust != null)
+                  TextButton.icon(
+                    key: Key('manage_broker_adjust_${child.account}'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                    ),
+                    icon: const Icon(Icons.balance_outlined, size: 18),
+                    label: Text(isSecurity ? '调整份额/成本' : '调整余额'),
+                    onPressed: canAdjust ? () => onAdjust!(child) : null,
+                  ),
+                if (onEdit != null)
+                  TextButton.icon(
+                    key: Key('manage_broker_edit_${child.account}'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('编辑'),
+                    onPressed: () => onEdit!(child),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _compactAddBar(BuildContext context) {
+    final colors = AppTheme.colorsOf(context);
+    return SafeArea(
+      top: false,
+      child: Container(
+        decoration: BoxDecoration(
+          color: colors.card,
+          border: Border(top: BorderSide(color: colors.border)),
+        ),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.md,
+          AppSpacing.lg,
+          AppSpacing.md,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('manage_broker_add_cash'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                ),
+                onPressed: onAddCash,
+                icon: const Icon(Icons.add_card_outlined, size: 18),
+                label: const Text(
+                  '新增现金账户',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('manage_broker_add_security'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                ),
+                onPressed: onAddSecurity,
+                icon: const Icon(Icons.add_chart_outlined, size: 18),
+                label: const Text(
+                  '新增证券账户',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWideDialog(
+    BuildContext context, {
+    required List<OpenEntry> children,
+    required OpenEntry currentBroker,
+    required bool isClosed,
+    required Set<String> securities,
+  }) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    return AlertDialog(
+      title: Text('${accountDisplay(broker)} 的子账户'),
+      content: SizedBox(
+        width: 560,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              currentBroker.account,
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+            ),
+            if (isClosed)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Text(
+                  '平台已关闭，不能新增或交易；历史子账户仍可查看和编辑账户信息。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.muted,
+                  ),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.md),
+            if (children.isEmpty)
+              const Text('还没有现金或证券子账户')
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 360),
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final child in children)
+                        ListTile(
+                          key: Key('manage_broker_account_${child.account}'),
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            child.currencies.any(securities.contains)
+                                ? Icons.candlestick_chart_outlined
+                                : Icons.account_balance_wallet_outlined,
+                          ),
+                          title: Text(accountDisplay(child)),
+                          subtitle: Text(
+                            '${child.account}'
+                            '${child.currencies.isEmpty ? '' : ' · ${child.currencies.join(', ')}'}'
+                            '${controller.closedAccounts.contains(child.account) ? ' · 已关闭' : ''}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (onAdjust != null)
+                                IconButton(
+                                  key: Key(
+                                    'manage_broker_adjust_${child.account}',
+                                  ),
+                                  icon: const Icon(
+                                    Icons.balance_outlined,
+                                    size: 18,
+                                  ),
+                                  tooltip: '调整余额/份额与成本',
+                                  onPressed:
+                                      isClosed ||
+                                          controller.closedAccounts.contains(
+                                            child.account,
+                                          )
+                                      ? null
+                                      : () => onAdjust!(child),
+                                ),
+                              if (onEdit != null)
+                                IconButton(
+                                  key: Key(
+                                    'manage_broker_edit_${child.account}',
+                                  ),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                  ),
+                                  tooltip: '编辑子账户',
+                                  onPressed: () => onEdit!(child),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            if (!isClosed) ...[
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  OutlinedButton.icon(
+                    key: const Key('manage_broker_add_cash'),
+                    onPressed: onAddCash,
+                    icon: const Icon(Icons.add_card_outlined),
+                    label: const Text('新增现金账户'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('manage_broker_add_security'),
+                    onPressed: onAddSecurity,
+                    icon: const Icon(Icons.add_chart_outlined),
+                    label: const Text('新增证券账户'),
                   ),
                 ],
-              ],
-            );
-          },
+              ),
+            ],
+          ],
         ),
       ),
       actions: [

@@ -1000,6 +1000,34 @@ void main() {
     expect(find.text('35.00 CNY'), findsOneWidget);
   });
 
+  testWidgets('紧凑屏账户页：行尾操作收纳进溢出菜单', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('账户'));
+    await tester.pumpAndSettle();
+
+    // 紧凑屏不再平铺三个图标按钮，只保留单个溢出菜单入口
+    expect(find.byKey(const Key('account_more_Assets:Cash')), findsOneWidget);
+    expect(find.byKey(const Key('adjust_balance_Assets:Cash')), findsNothing);
+    expect(find.byKey(const Key('edit_account_Assets:Cash')), findsNothing);
+    expect(find.byKey(const Key('close_account_Assets:Cash')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('account_more_Assets:Cash')));
+    await tester.pumpAndSettle();
+    expect(find.text('设置初始金额'), findsOneWidget);
+    expect(find.text('编辑账户'), findsOneWidget);
+    expect(find.text('关闭账户'), findsOneWidget);
+
+    // 菜单项仍执行原操作：打开编辑账户对话框
+    await tester.tap(find.byKey(const Key('edit_account_Assets:Cash')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('edit_account_submit')), findsOneWidget);
+  });
+
   testWidgets('响应式外壳：手机用底部导航，桌面用侧边导航，文件操作收纳进菜单', (tester) async {
     final controller = LedgerController()..newLedger();
     await tester.pumpWidget(MasterBeanApp(controller: controller));
