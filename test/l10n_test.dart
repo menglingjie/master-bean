@@ -3,7 +3,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean/l10n/app_localizations.dart';
+import 'package:master_bean/l10n/error_l10n.dart';
+import 'package:master_bean/ledger_controller.dart';
 import 'package:master_bean/locale_controller.dart';
+import 'package:master_bean/main.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 void main() {
@@ -54,6 +57,69 @@ void main() {
       ),
     );
     expect(text, '保存');
+  });
+
+  testWidgets('英文界面显示翻译后的导航、记账编辑器与设置页文案', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(
+      MasterBeanApp(locale: const Locale('en'), controller: controller),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Transactions'), findsOneWidget);
+    expect(find.text('Accounts'), findsOneWidget);
+    expect(find.text('Investments'), findsOneWidget);
+    expect(find.text('Reports'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('add_txn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add transaction'), findsWidgets);
+    expect(find.text('Amount'), findsWidgets);
+    expect(find.text('Postings'), findsOneWidget);
+    expect(find.text('Date YYYY-MM-DD'), findsOneWidget);
+    expect(find.text('Post'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('editor_cancel')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('Language'), findsOneWidget);
+    expect(find.text('Interface language'), findsOneWidget);
+    expect(find.text('English'), findsWidgets);
+  });
+
+  testWidgets('英文界面翻译 core 错误与脱敏提示', (tester) async {
+    var dateError = '';
+    var currencyError = '';
+    var maskIssue = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) {
+            dateError = context.localizeError(
+              ArgumentError('非法日期: 2026-01-01'),
+            );
+            currencyError = context.localizeError(
+              StateError('账户未 open: Assets:Cash'),
+            );
+            maskIssue = context.localizeCoreMessage('中文金额“三十五元”暂不支持自动处理');
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(dateError, 'Invalid date: 2026-01-01');
+    expect(currencyError, 'Account not open: Assets:Cash');
+    expect(
+      maskIssue,
+      'Chinese amount "三十五元" is not supported for automatic masking',
+    );
   });
 
   test('LocaleController 固定模式切换语言并通知监听者', () {

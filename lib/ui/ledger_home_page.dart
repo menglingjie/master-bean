@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../android_ledger_file.dart';
 import '../app_update.dart';
 import '../l10n/app_localizations.dart';
+import '../l10n/error_l10n.dart';
 import '../ledger_controller.dart';
 import '../locale_controller.dart';
 import 'account_entry_helpers.dart';
@@ -203,8 +204,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   void _showError(String prefix, Object e) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('$prefix: $e')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$prefix: ${context.localizeError(e)}')),
+    );
   }
 
   Future<void> _addTransaction() async {

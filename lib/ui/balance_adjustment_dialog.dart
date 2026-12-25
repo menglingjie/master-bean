@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import '../account_templates.dart';
 import '../l10n/app_localizations.dart';
+import '../l10n/error_l10n.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
 
@@ -118,7 +119,7 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
             negated: widget.negated,
           );
         } on Object catch (e) {
-          error = '$e';
+          error = context.localizeError(e);
         }
       }
     } else {

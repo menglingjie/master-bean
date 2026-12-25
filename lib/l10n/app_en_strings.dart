@@ -25,6 +25,7 @@ const Map<String, String> enStrings = {
   '自动保存': 'Auto-save',
   '设置': 'Settings',
   '设置已保存': 'Settings saved',
+  '无法打开上次账本：': 'Cannot open the last ledger: ',
   '保存失败：{error}': 'Save failed: {error}',
   '改动后自动写入账本文件': 'Automatically write changes to the ledger file',
   '默认开启；记账、增删账户等操作后立即保存': 'Enabled by default; saves immediately after adding transactions or changing accounts',

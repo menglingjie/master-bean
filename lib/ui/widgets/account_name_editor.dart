@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import '../../account_templates.dart';
 import '../../l10n/app_localizations.dart';
+import '../../l10n/error_l10n.dart';
 import '../theme.dart';
 
 /// AI 账户命名请求。账户列表用于避免模型建议已存在的路径。
@@ -208,7 +209,7 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
       if (!mounted) return;
       setState(() {
         _aiBusy = false;
-        _aiError = error.toString();
+        _aiError = context.localizeError(error);
       });
     }
   }

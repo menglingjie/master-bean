@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'android_ledger_file.dart';
 import 'app_update.dart';
 import 'l10n/app_localizations.dart';
+import 'l10n/error_l10n.dart';
 import 'ledger_controller.dart';
 import 'ledger_session.dart';
 import 'locale_controller.dart';
@@ -56,8 +57,15 @@ Future<void> main() async {
   );
   if (restoreError != null) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = messengerKey.currentContext;
+      if (context == null) return;
       messengerKey.currentState?.showSnackBar(
-        SnackBar(content: Text('无法打开上次账本：$restoreError')),
+        SnackBar(
+          content: Text(
+            '${context.tr('无法打开上次账本：')}'
+            '${context.localizeError(restoreError)}',
+          ),
+        ),
       );
     });
   }

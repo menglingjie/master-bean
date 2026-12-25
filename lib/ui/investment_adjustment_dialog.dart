@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import '../account_templates.dart';
 import '../l10n/app_localizations.dart';
+import '../l10n/error_l10n.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
 
@@ -225,7 +226,7 @@ class _InvestmentAdjustmentDialogState
         acquiredDate: acquiredText.isEmpty ? null : acquiredText,
       );
     } on Object catch (e) {
-      return fail(_messageOf(e));
+      return fail(context.localizeError(e));
     }
     return _AdjustmentEvaluation(
       date: date,
@@ -237,13 +238,6 @@ class _InvestmentAdjustmentDialogState
       plan: plan,
     );
   }
-
-  static String _messageOf(Object error) => switch (error) {
-    FormatException(:final message) => message,
-    StateError(:final message) => message,
-    ArgumentError(:final message) => message?.toString() ?? error.toString(),
-    _ => error.toString(),
-  };
 
   String _trim(Decimal value, {int scale = 6, int minScale = 2}) {
     final text = value.round(scale).toPlainString(minScale: minScale);

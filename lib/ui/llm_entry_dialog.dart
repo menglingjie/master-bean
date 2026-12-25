@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../l10n/app_localizations.dart';
+import '../l10n/error_l10n.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 
@@ -93,7 +94,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = context.localizeError(e);
         _busy = false;
       });
     }
@@ -160,7 +161,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                       child: Text(
-                        '· ${issue.message}',
+                        '· ${context.localizeCoreMessage(issue.message)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.error,
                         ),

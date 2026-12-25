@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import '../investment_accounts.dart';
 import '../l10n/app_localizations.dart';
+import '../l10n/error_l10n.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/account_picker_field.dart';
@@ -539,14 +540,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         );
       }
     } on Object catch (e) {
-      final message = e is FormatException
-          ? e.message
-          : e is StateError
-          ? e.message
-          : e is ArgumentError
-          ? e.message
-          : e.toString();
-      setState(() => _error = message);
+      setState(() => _error = context.localizeError(e));
     }
   }
 

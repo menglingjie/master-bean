@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../l10n/app_localizations.dart';
+import '../l10n/error_l10n.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 
@@ -168,7 +169,7 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
         throw FormatException(context.tr('日期应为有效的 YYYY-MM-DD'));
       }
     } on FormatException catch (e) {
-      setState(() => _error = e.message);
+      setState(() => _error = context.localizeCoreMessage(e.message));
       return;
     }
     var date = _date.text.trim();

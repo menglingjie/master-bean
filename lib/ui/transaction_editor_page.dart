@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../l10n/app_localizations.dart';
+import '../l10n/error_l10n.dart';
 import '../ledger_controller.dart';
 import 'account_entry_helpers.dart';
 import 'llm_entry_dialog.dart';
@@ -295,7 +296,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
         postings.add(_parsePosting(r, strict: true));
       }
     } on FormatException catch (e) {
-      setState(() => _amountError = e.message);
+      setState(() => _amountError = context.localizeCoreMessage(e.message));
       return;
     }
     if (postings.length < 2) {
