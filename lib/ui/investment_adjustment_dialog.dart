@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../account_templates.dart';
+import '../l10n/app_localizations.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
 
@@ -111,7 +112,7 @@ class _InvestmentAdjustmentDialogState
     final info = widget.doc.commodities
         .where((c) => c.currency == _commodity)
         .firstOrNull;
-    return info?.type == 'fund' ? '份' : '股';
+    return info?.type == 'fund' ? context.tr('份') : context.tr('股');
   }
 
   String get _securityName {
@@ -138,7 +139,7 @@ class _InvestmentAdjustmentDialogState
         currency: _currency,
         availableCurrencies: [_currency],
         opening: fallbackOpening,
-        error: '日期应为有效的 YYYY-MM-DD',
+        error: context.tr('日期应为有效的 YYYY-MM-DD'),
       );
     }
 
@@ -178,10 +179,10 @@ class _InvestmentAdjustmentDialogState
       try {
         targetUnits = Decimal.parse(unitsText);
       } on FormatException {
-        return fail('「$unitsText」不是合法份额');
+        return fail(context.tf('「{text}」不是合法份额', {'text': unitsText}));
       }
       if (targetUnits.compareTo(_zero) < 0) {
-        return fail('份额不能为负数');
+        return fail(context.tr('份额不能为负数'));
       }
     }
 
@@ -193,20 +194,20 @@ class _InvestmentAdjustmentDialogState
       } else if (currentUnits.compareTo(_zero) > 0) {
         targetCost = currentAverageCost;
       } else {
-        return fail('请填写每份成本');
+        return fail(context.tr('请填写每份成本'));
       }
     } else {
       try {
         targetCost = Decimal.parse(costText);
       } on FormatException {
-        return fail('「$costText」不是合法每份成本');
+        return fail(context.tf('「{text}」不是合法每份成本', {'text': costText}));
       }
       if (targetCost.compareTo(_zero) < 0) {
-        return fail('每份成本不能为负数');
+        return fail(context.tr('每份成本不能为负数'));
       }
       if (targetUnits.compareTo(_zero) > 0 &&
           targetCost.compareTo(_zero) <= 0) {
-        return fail('每份成本必须大于零');
+        return fail(context.tr('每份成本必须大于零'));
       }
     }
 
@@ -304,25 +305,31 @@ class _InvestmentAdjustmentDialogState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                opening ? '设置期初持仓' : '持仓调整（对账）',
+                opening ? context.tr('设置期初持仓') : context.tr('持仓调整（对账）'),
                 style: theme.textTheme.titleLarge,
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 opening
-                    ? '该证券账户还没有当前成本币种持仓，按真实份额与每份成本建立期初批次，不经过现金账户。'
-                    : '把当前持仓调整为实际份额与每份成本；会平掉旧批次并重建一个目标批次，成本差额计入权益，不计入收支或已实现盈亏。',
+                    ? context.tr('该证券账户还没有当前成本币种持仓，按真实份额与每份成本建立期初批次，不经过现金账户。')
+                    : context.tr(
+                        '把当前持仓调整为实际份额与每份成本；会平掉旧批次并重建一个目标批次，成本差额计入权益，不计入收支或已实现盈亏。',
+                      ),
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
               const SizedBox(height: AppSpacing.lg),
               Text(
-                '账户：${accountDisplay(widget.entry)} · $_securityName（$_commodity）',
+                context.tf('账户：{account} · {name}（{commodity}）', {
+                  'account': accountDisplay(widget.entry),
+                  'name': _securityName,
+                  'commodity': _commodity,
+                }),
                 style: theme.textTheme.titleSmall,
               ),
               const SizedBox(height: AppSpacing.md),
               if (evaluation.availableCurrencies.length > 1) ...[
                 Text(
-                  '成本币种',
+                  context.tr('成本币种'),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -356,8 +363,8 @@ class _InvestmentAdjustmentDialogState
                 controller: _date,
                 decoration: InputDecoration(
                   labelText: opening
-                      ? '期初日期 YYYY-MM-DD'
-                      : '调整日期 YYYY-MM-DD（只统计截至当日流水）',
+                      ? context.tr('期初日期 YYYY-MM-DD')
+                      : context.tr('调整日期 YYYY-MM-DD（只统计截至当日流水）'),
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -373,7 +380,7 @@ class _InvestmentAdjustmentDialogState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '账面持仓',
+                      context.tr('账面持仓'),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colors.muted,
                       ),
@@ -386,14 +393,23 @@ class _InvestmentAdjustmentDialogState
                         style: theme.textTheme.titleSmall,
                       ),
                       Text(
-                        '成本合计 ${formatCurrencyValue(current.costBasis)} $_currency'
-                        ' · 每份成本 ${_trim(current.averageCost)} $_currency',
+                        context.tf(
+                          '成本合计 {cost} {currency} · 每份成本 {avg} {currency}',
+                          {
+                            'cost': formatCurrencyValue(current.costBasis),
+                            'avg': _trim(current.averageCost),
+                            'currency': _currency,
+                          },
+                        ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.muted,
                         ),
                       ),
                     ] else
-                      Text('无持仓', style: theme.textTheme.titleSmall),
+                      Text(
+                        context.tr('无持仓'),
+                        style: theme.textTheme.titleSmall,
+                      ),
                   ],
                 ),
               ),
@@ -408,7 +424,9 @@ class _InvestmentAdjustmentDialogState
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: opening ? '期初$unitLabel' : '实际份额',
+                      labelText: opening
+                          ? context.tf('期初{unit}', {'unit': unitLabel})
+                          : context.tr('实际份额'),
                       suffixText: unitLabel,
                     ),
                   );
@@ -418,7 +436,11 @@ class _InvestmentAdjustmentDialogState
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: InputDecoration(labelText: '每份成本（$_currency）'),
+                    decoration: InputDecoration(
+                      labelText: context.tf('每份成本（{currency}）', {
+                        'currency': _currency,
+                      }),
+                    ),
                   );
                   if (constraints.maxWidth < 360 * scale) {
                     return Column(
@@ -443,7 +465,7 @@ class _InvestmentAdjustmentDialogState
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(
-                    '留空表示保持当前值；份额填 0 表示清空该成本币种持仓。',
+                    context.tr('留空表示保持当前值；份额填 0 表示清空该成本币种持仓。'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.muted,
                     ),
@@ -453,13 +475,13 @@ class _InvestmentAdjustmentDialogState
               TextField(
                 key: const Key('investment_adjust_acquired_date'),
                 controller: _acquiredDate,
-                decoration: const InputDecoration(labelText: '取得日期（可空）'),
+                decoration: InputDecoration(labelText: context.tr('取得日期（可空）')),
               ),
               if (plan != null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(
-                    '默认取得日期：${plan.acquiredDate}',
+                    context.tf('默认取得日期：{date}', {'date': plan.acquiredDate}),
                     key: const Key('investment_adjust_acquired_default'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.muted,
@@ -477,7 +499,7 @@ class _InvestmentAdjustmentDialogState
                 )
               else if (plan == null)
                 Text(
-                  '填写完整后显示调整预览',
+                  context.tr('填写完整后显示调整预览'),
                   key: const Key('investment_adjust_unchanged'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
@@ -485,7 +507,9 @@ class _InvestmentAdjustmentDialogState
                 )
               else if (!plan.hasAdjustment)
                 Text(
-                  opening ? '填写期初份额和每份成本' : '账面与实际一致，无需调整',
+                  opening
+                      ? context.tr('填写期初份额和每份成本')
+                      : context.tr('账面与实际一致，无需调整'),
                   key: const Key('investment_adjust_unchanged'),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.muted,
@@ -498,37 +522,59 @@ class _InvestmentAdjustmentDialogState
                   children: [
                     if (plan.isOpening)
                       Text(
-                        '建立期初持仓：${_trim(plan.targetUnits)} $unitLabel'
-                        ' · 每份成本 ${_trim(plan.targetCostPerUnit)} $_currency'
-                        ' · 成本合计 ${formatCurrencyValue(plan.targetCostBasis)} $_currency',
+                        context.tf(
+                          '建立期初持仓：{units} {unit} · 每份成本 {cost} {currency} · 成本合计 {total} {currency}',
+                          {
+                            'units': _trim(plan.targetUnits),
+                            'unit': unitLabel,
+                            'cost': _trim(plan.targetCostPerUnit),
+                            'currency': _currency,
+                            'total': formatCurrencyValue(plan.targetCostBasis),
+                          },
+                        ),
                         style: theme.textTheme.bodyMedium,
                       )
                     else ...[
                       Text(
-                        '份额：${_trim(plan.currentUnits)} → '
-                        '${_trim(plan.targetUnits)} $unitLabel'
-                        '（${_signed(plan.unitsDelta)}）',
+                        context.tf('份额：{from} → {to} {unit}（{delta}）', {
+                          'from': _trim(plan.currentUnits),
+                          'to': _trim(plan.targetUnits),
+                          'unit': unitLabel,
+                          'delta': _signed(plan.unitsDelta),
+                        }),
                         style: theme.textTheme.bodyMedium,
                       ),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
-                        '每份成本：${_trim(plan.currentAverageCost)} → '
-                        '${_trim(plan.targetCostPerUnit)} $_currency',
+                        context.tf('每份成本：{from} → {to} {currency}', {
+                          'from': _trim(plan.currentAverageCost),
+                          'to': _trim(plan.targetCostPerUnit),
+                          'currency': _currency,
+                        }),
                         style: theme.textTheme.bodyMedium,
                       ),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
-                        '成本合计：'
-                        '${formatCurrencyValue(plan.currentCostBasis)} → '
-                        '${formatCurrencyValue(plan.targetCostBasis)} $_currency'
-                        '（${_signedMoney(plan.costBasisDelta)} $_currency）',
+                        context.tf(
+                          '成本合计：{from} → {to} {currency}（{delta} {currency}）',
+                          {
+                            'from': formatCurrencyValue(plan.currentCostBasis),
+                            'to': formatCurrencyValue(plan.targetCostBasis),
+                            'currency': _currency,
+                            'delta': _signedMoney(plan.costBasisDelta),
+                          },
+                        ),
                         style: theme.textTheme.bodyMedium,
                       ),
                     ],
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      '取得日期 ${plan.acquiredDate} · '
-                      '对方账户 ${plan.isOpening ? openingEquityAccount : adjustmentEquityAccount}',
+                      context.tf('取得日期 {date} · 对方账户 {account}', {
+                        'date': plan.acquiredDate,
+                        'account': plan.isOpening
+                            ? openingEquityAccount
+                            : adjustmentEquityAccount,
+                      }),
                       key: const Key('investment_adjust_equity'),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.muted,
@@ -539,7 +585,7 @@ class _InvestmentAdjustmentDialogState
               ],
               const SizedBox(height: AppSpacing.sm),
               Text(
-                '调整交易不涉及现金、手续费或已实现收益；差额由权益承接，不改变月度收支统计。',
+                context.tr('调整交易不涉及现金、手续费或已实现收益；差额由权益承接，不改变月度收支统计。'),
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
               const SizedBox(height: AppSpacing.xl),
@@ -549,13 +595,15 @@ class _InvestmentAdjustmentDialogState
                   TextButton(
                     key: const Key('investment_adjust_cancel'),
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
+                    child: Text(context.tr('取消')),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   FilledButton(
                     key: const Key('investment_adjust_submit'),
                     onPressed: canSubmit ? () => _submit(evaluation) : null,
-                    child: Text(opening ? '设置期初' : '保存调整'),
+                    child: Text(
+                      opening ? context.tr('设置期初') : context.tr('保存调整'),
+                    ),
                   ),
                 ],
               ),

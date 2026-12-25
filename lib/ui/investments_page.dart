@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
@@ -66,14 +67,16 @@ class InvestmentsPage extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    '正在查看：${controller.accountByPath(focus)?.name ?? focus}',
+                    context.tf('正在查看：{broker}', {
+                      'broker': controller.accountByPath(focus)?.name ?? focus,
+                    }),
                     key: const Key('investment_focus_label'),
                   ),
                 ),
                 TextButton(
                   key: const Key('investment_clear_focus'),
                   onPressed: onClearFocus,
-                  child: const Text('查看全部平台'),
+                  child: Text(context.tr('查看全部平台')),
                 ),
               ],
             ),
@@ -92,7 +95,10 @@ class InvestmentsPage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('账本持仓警告', style: Theme.of(context).textTheme.titleSmall),
+                  Text(
+                    context.tr('账本持仓警告'),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
                   for (final warning in report.warnings)
                     Text(
                       warning,
@@ -109,8 +115,8 @@ class InvestmentsPage extends StatelessWidget {
             height: 360,
             child: EmptyState(
               icon: Icons.candlestick_chart_outlined,
-              message: '还没有投资持仓，可买入或到账户页设置期初持仓',
-              actionLabel: '买入证券',
+              message: context.tr('还没有投资持仓，可买入或到账户页设置期初持仓'),
+              actionLabel: context.tr('买入证券'),
               onAction: () => onBuy(null),
             ),
           )
@@ -135,7 +141,7 @@ class InvestmentsPage extends StatelessWidget {
               key: const Key('investment_update_prices'),
               onPressed: onUpdatePrices,
               icon: const Icon(Icons.price_change_outlined),
-              label: const Text('批量更新净值/价格'),
+              label: Text(context.tr('批量更新净值/价格')),
             ),
           ),
       ],
@@ -167,19 +173,19 @@ class _SummaryCard extends StatelessWidget {
       AmountTone.income,
     );
     return SectionCard(
-      title: Text('投资组合', style: theme.textTheme.titleMedium),
+      title: Text(context.tr('投资组合'), style: theme.textTheme.titleMedium),
       trailing: Wrap(
         spacing: AppSpacing.xs,
         children: [
           ChoiceChip(
             key: const Key('investment_basis_cost'),
-            label: const Text('成本'),
+            label: Text(context.tr('成本')),
             selected: basis == ValuationBasis.cost,
             onSelected: (_) => onBasisChanged(ValuationBasis.cost),
           ),
           ChoiceChip(
             key: const Key('investment_basis_market'),
-            label: const Text('市值'),
+            label: Text(context.tr('市值')),
             selected: basis == ValuationBasis.market,
             onSelected: (_) => onBasisChanged(ValuationBasis.market),
           ),
@@ -189,7 +195,9 @@ class _SummaryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            basis == ValuationBasis.market ? '总市值' : '总成本',
+            basis == ValuationBasis.market
+                ? context.tr('总市值')
+                : context.tr('总成本'),
             style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
           ),
           Align(
@@ -201,32 +209,32 @@ class _SummaryCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
-          _summaryRow(context, '总成本', report.totalCost),
-          _summaryRow(context, '总市值', report.totalMarketValue),
+          _summaryRow(context, context.tr('总成本'), report.totalCost),
+          _summaryRow(context, context.tr('总市值'), report.totalMarketValue),
           _summaryRow(
             context,
-            '浮动盈亏',
+            context.tr('浮动盈亏'),
             unrealizedMixed ? unrealized : absAmounts(unrealized),
             tone: unrealizedTone,
             showSign: !unrealizedMixed,
             emptyLabel: unconverted.isEmpty
                 ? null
-                : '未折算 ${unconverted.length} 只持仓',
+                : context.tf('未折算 {n} 只持仓', {'n': unconverted.length}),
           ),
           if (unconverted.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Text(
-                '成本币种与报价币种不同，未折算浮动盈亏',
+                context.tr('成本币种与报价币种不同，未折算浮动盈亏'),
                 key: const Key('investment_unrealized_gain_unconverted'),
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
             ),
-          _summaryRow(context, '累计收益', report.totalReturn),
-          _summaryRow(context, '已实现盈亏', report.realizedGain),
-          _summaryRow(context, '分红收入', report.dividends),
-          _summaryRow(context, '其他投资收入', report.otherIncome),
-          _summaryRow(context, '投资费用', report.fees),
+          _summaryRow(context, context.tr('累计收益'), report.totalReturn),
+          _summaryRow(context, context.tr('已实现盈亏'), report.realizedGain),
+          _summaryRow(context, context.tr('分红收入'), report.dividends),
+          _summaryRow(context, context.tr('其他投资收入'), report.otherIncome),
+          _summaryRow(context, context.tr('投资费用'), report.fees),
         ],
       ),
     );
@@ -340,7 +348,9 @@ class _BrokerSection extends StatelessWidget {
             Flexible(
               child: Text(
                 brokerOpen?.name ??
-                    (brokerAccount.isEmpty ? '未分组投资' : brokerAccount),
+                    (brokerAccount.isEmpty
+                        ? context.tr('未分组投资')
+                        : brokerAccount),
                 style: theme.textTheme.titleMedium,
               ),
             ),
@@ -348,7 +358,7 @@ class _BrokerSection extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(left: AppSpacing.xs),
                 child: Text(
-                  '已关闭',
+                  context.tr('已关闭'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -364,15 +374,18 @@ class _BrokerSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${cashAccounts.length} 个现金账户 · '
-              '现金 ${formatAmountsMap(cash)} · ${holdings.length} 只持仓',
+              context.tf('{accounts} 个现金账户 · 现金 {cash} · {holdings} 只持仓', {
+                'accounts': cashAccounts.length,
+                'cash': formatAmountsMap(cash),
+                'holdings': holdings.length,
+              }),
               style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
             ),
             if (closed)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.xs),
                 child: Text(
-                  '平台已关闭，历史持仓只读；请在账户页重新开启后再交易。',
+                  context.tr('平台已关闭，历史持仓只读；请在账户页重新开启后再交易。'),
                   key: Key('investment_closed_$brokerAccount'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
@@ -429,8 +442,8 @@ class _HoldingRow extends StatelessWidget {
     final colors = AppTheme.colorsOf(context);
     final info = controller.securityByCommodity[holding.commodity];
     final isFund = info?.type == 'fund';
-    final unitLabel = isFund ? '份' : '股';
-    final priceLabel = isFund ? '净值' : '现价';
+    final unitLabel = isFund ? context.tr('份') : context.tr('股');
+    final priceLabel = isFund ? context.tr('净值') : context.tr('现价');
     final basis = controller.valuationBasis;
     final value = basis == ValuationBasis.market
         ? holding.marketValue
@@ -454,16 +467,26 @@ class _HoldingRow extends StatelessWidget {
                   style: theme.textTheme.titleSmall,
                 ),
                 Text(
-                  '${holding.commodity} · ${formatDecimalValue(holding.units)} $unitLabel\n'
-                  '成本 ${formatCurrencyValue(holding.averageCost)} · '
-                  '$priceLabel ${holding.price == null ? '未更新' : formatCurrencyValue(holding.price!.amount.number)}',
+                  context.tf(
+                    '{commodity} · {units} {unit}\n成本 {cost} · {priceLabel} {price}',
+                    {
+                      'commodity': holding.commodity,
+                      'units': formatDecimalValue(holding.units),
+                      'unit': unitLabel,
+                      'cost': formatCurrencyValue(holding.averageCost),
+                      'priceLabel': priceLabel,
+                      'price': holding.price == null
+                          ? context.tr('未更新')
+                          : formatCurrencyValue(holding.price!.amount.number),
+                    },
+                  ),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
                 ),
                 if (holding.price != null)
                   Text(
-                    '价格日期 ${holding.price!.date}',
+                    context.tf('价格日期 {date}', {'date': holding.price!.date}),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.muted,
                     ),
@@ -478,7 +501,10 @@ class _HoldingRow extends StatelessWidget {
               AmountText(value, currency: currency),
               if (holding.hasCurrencyMismatch)
                 Text(
-                  '成本 ${holding.costCurrency} / 报价 ${holding.marketCurrency}，未折算',
+                  context.tf('成本 {cost} / 报价 {market}，未折算', {
+                    'cost': holding.costCurrency,
+                    'market': holding.marketCurrency,
+                  }),
                   key: Key(
                     'holding_unconverted_${holding.account}'
                     '_${holding.costCurrency}',
@@ -498,7 +524,7 @@ class _HoldingRow extends StatelessWidget {
           ),
           PopupMenuButton<String>(
             key: Key('holding_more_${holding.account}'),
-            tooltip: '持仓操作',
+            tooltip: context.tr('持仓操作'),
             onSelected: (value) {
               switch (value) {
                 case 'buy':
@@ -516,17 +542,31 @@ class _HoldingRow extends StatelessWidget {
               }
             },
             itemBuilder: (_) => closed
-                ? const [PopupMenuItem(value: 'detail', child: Text('详情'))]
-                : const [
-                    PopupMenuItem(value: 'buy', child: Text('买入')),
-                    PopupMenuItem(value: 'sell', child: Text('卖出')),
-                    PopupMenuItem(value: 'adjust', child: Text('调整份额/成本')),
-                    PopupMenuItem(value: 'cashDividend', child: Text('现金分红')),
+                ? [
+                    PopupMenuItem(
+                      value: 'detail',
+                      child: Text(context.tr('详情')),
+                    ),
+                  ]
+                : [
+                    PopupMenuItem(value: 'buy', child: Text(context.tr('买入'))),
+                    PopupMenuItem(value: 'sell', child: Text(context.tr('卖出'))),
+                    PopupMenuItem(
+                      value: 'adjust',
+                      child: Text(context.tr('调整份额/成本')),
+                    ),
+                    PopupMenuItem(
+                      value: 'cashDividend',
+                      child: Text(context.tr('现金分红')),
+                    ),
                     PopupMenuItem(
                       value: 'reinvestDividend',
-                      child: Text('红利再投'),
+                      child: Text(context.tr('红利再投')),
                     ),
-                    PopupMenuItem(value: 'detail', child: Text('详情')),
+                    PopupMenuItem(
+                      value: 'detail',
+                      child: Text(context.tr('详情')),
+                    ),
                   ],
           ),
         ],

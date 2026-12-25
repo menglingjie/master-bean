@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import '../account_templates.dart';
 import '../investment_accounts.dart';
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/section_card.dart';
@@ -23,7 +24,7 @@ Future<AddAccountAction?> showAddAccountActionSheet(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(
                 AppSpacing.lg,
                 AppSpacing.xs,
@@ -31,30 +32,34 @@ Future<AddAccountAction?> showAddAccountActionSheet(
                 AppSpacing.sm,
               ),
               child: Text(
-                '添加账户',
+                context.tr('添加账户'),
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
             ListTile(
               key: const Key('account_add_normal'),
               leading: const Icon(Icons.account_tree_outlined),
-              title: const Text('普通账户'),
-              subtitle: const Text('资产、负债、权益、收入、支出等账户'),
+              title: Text(context.tr('普通账户')),
+              subtitle: Text(context.tr('资产、负债、权益、收入、支出等账户')),
               onTap: () => Navigator.pop(context, AddAccountAction.normal),
             ),
             ListTile(
               key: const Key('add_investment_platform'),
               leading: const Icon(Icons.account_balance_outlined),
-              title: const Text('投资平台'),
-              subtitle: const Text('券商、基金销售平台等分组账户，可先建平台再设置期初持仓'),
+              title: Text(context.tr('投资平台')),
+              subtitle: Text(context.tr('券商、基金销售平台等分组账户，可先建平台再设置期初持仓')),
               onTap: () => Navigator.pop(context, AddAccountAction.platform),
             ),
             ListTile(
               key: const Key('add_investment_cash'),
               enabled: hasBrokers,
               leading: const Icon(Icons.account_balance_wallet_outlined),
-              title: const Text('平台现金账户'),
-              subtitle: Text(hasBrokers ? '在已有投资平台下新建现金账户，可指定币种' : '请先新增投资平台'),
+              title: Text(context.tr('平台现金账户')),
+              subtitle: Text(
+                hasBrokers
+                    ? context.tr('在已有投资平台下新建现金账户，可指定币种')
+                    : context.tr('请先新增投资平台'),
+              ),
               onTap: hasBrokers
                   ? () => Navigator.pop(context, AddAccountAction.cash)
                   : null,
@@ -63,8 +68,12 @@ Future<AddAccountAction?> showAddAccountActionSheet(
               key: const Key('add_investment_security'),
               enabled: hasBrokers,
               leading: const Icon(Icons.candlestick_chart_outlined),
-              title: const Text('证券账户'),
-              subtitle: Text(hasBrokers ? '先建立证券账户，稍后可买入或设置期初持仓' : '请先新增投资平台'),
+              title: Text(context.tr('证券账户')),
+              subtitle: Text(
+                hasBrokers
+                    ? context.tr('先建立证券账户，稍后可买入或设置期初持仓')
+                    : context.tr('请先新增投资平台'),
+              ),
               onTap: hasBrokers
                   ? () => Navigator.pop(context, AddAccountAction.security)
                   : null,
@@ -151,10 +160,10 @@ class _AddInvestmentPlatformDialogState
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('新增投资平台', style: theme.textTheme.titleLarge),
+                Text(context.tr('新增投资平台'), style: theme.textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  '平台代码用于账户路径 Assets:Investments:<代码>，名称用于展示。',
+                  context.tr('平台代码用于账户路径 Assets:Investments:<代码>，名称用于展示。'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: AppTheme.colorsOf(context).muted,
                   ),
@@ -163,28 +172,29 @@ class _AddInvestmentPlatformDialogState
                 TextFormField(
                   key: const Key('investment_platform_name'),
                   controller: _name,
-                  decoration: const InputDecoration(
-                    labelText: '平台名称',
-                    hintText: '如 华泰证券 / 支付宝',
+                  decoration: InputDecoration(
+                    labelText: context.tr('平台名称'),
+                    hintText: context.tr('如 华泰证券 / 支付宝'),
                   ),
-                  validator: (value) =>
-                      value?.trim().isEmpty ?? true ? '请填写平台名称' : null,
+                  validator: (value) => value?.trim().isEmpty ?? true
+                      ? context.tr('请填写平台名称')
+                      : null,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextFormField(
                   key: const Key('investment_platform_code'),
                   controller: _code,
                   textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: '平台代码',
-                    hintText: '如 HTZQ / ALIPAY',
+                  decoration: InputDecoration(
+                    labelText: context.tr('平台代码'),
+                    hintText: context.tr('如 HTZQ / ALIPAY'),
                   ),
                   validator: (value) {
                     final code = normalizedBrokerCode(value ?? '');
-                    if (code.isEmpty) return '请填写平台代码';
+                    if (code.isEmpty) return context.tr('请填写平台代码');
                     return RegExp(r'^[A-Z][A-Z0-9-]*$').hasMatch(code)
                         ? null
-                        : '以字母开头，只能包含字母、数字和短横线';
+                        : context.tr('以字母开头，只能包含字母、数字和短横线');
                   },
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -195,10 +205,10 @@ class _AddInvestmentPlatformDialogState
                       child: TextFormField(
                         key: const Key('investment_platform_date'),
                         controller: _date,
-                        decoration: const InputDecoration(
-                          labelText: '开户日期 YYYY-MM-DD',
+                        decoration: InputDecoration(
+                          labelText: context.tr('开户日期 YYYY-MM-DD'),
                         ),
-                        validator: _validateDate,
+                        validator: (value) => _validateDate(context, value),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -208,13 +218,15 @@ class _AddInvestmentPlatformDialogState
                         key: const Key('investment_platform_currency'),
                         controller: _currency,
                         textCapitalization: TextCapitalization.characters,
-                        decoration: const InputDecoration(labelText: '现金币种'),
+                        decoration: InputDecoration(
+                          labelText: context.tr('现金币种'),
+                        ),
                         validator: (value) =>
                             Amount.isValidCurrency(
                               (value ?? '').trim().toUpperCase(),
                             )
                             ? null
-                            : '如 CNY',
+                            : context.tr('如 CNY'),
                       ),
                     ),
                   ],
@@ -225,13 +237,13 @@ class _AddInvestmentPlatformDialogState
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('取消'),
+                      child: Text(context.tr('取消')),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('investment_platform_submit'),
                       onPressed: _submit,
-                      child: const Text('创建平台'),
+                      child: Text(context.tr('创建平台')),
                     ),
                   ],
                 ),
@@ -344,13 +356,13 @@ class _AddBrokerCashDialogState extends State<_AddBrokerCashDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('新增平台现金账户', style: theme.textTheme.titleLarge),
+                Text(context.tr('新增平台现金账户'), style: theme.textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.lg),
                 DropdownButtonFormField<String>(
                   key: const Key('broker_cash_platform'),
                   initialValue: _brokerAccount,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: '投资平台'),
+                  decoration: InputDecoration(labelText: context.tr('投资平台')),
                   items: [
                     for (final broker in widget.brokers)
                       DropdownMenuItem(
@@ -371,10 +383,10 @@ class _AddBrokerCashDialogState extends State<_AddBrokerCashDialog> {
                       child: TextFormField(
                         key: const Key('broker_cash_date'),
                         controller: _date,
-                        decoration: const InputDecoration(
-                          labelText: '开户日期 YYYY-MM-DD',
+                        decoration: InputDecoration(
+                          labelText: context.tr('开户日期 YYYY-MM-DD'),
                         ),
-                        validator: _validateDate,
+                        validator: (value) => _validateDate(context, value),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -384,13 +396,15 @@ class _AddBrokerCashDialogState extends State<_AddBrokerCashDialog> {
                         key: const Key('broker_cash_currency'),
                         controller: _currency,
                         textCapitalization: TextCapitalization.characters,
-                        decoration: const InputDecoration(labelText: '币种'),
+                        decoration: InputDecoration(
+                          labelText: context.tr('币种'),
+                        ),
                         validator: (value) =>
                             Amount.isValidCurrency(
                               (value ?? '').trim().toUpperCase(),
                             )
                             ? null
-                            : '如 CNY / USD',
+                            : context.tr('如 CNY / USD'),
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
@@ -400,14 +414,16 @@ class _AddBrokerCashDialogState extends State<_AddBrokerCashDialog> {
                 TextFormField(
                   key: const Key('broker_cash_name'),
                   controller: _name,
-                  decoration: const InputDecoration(
-                    labelText: '备注名称（可空）',
-                    hintText: '如 华泰美元现金',
+                  decoration: InputDecoration(
+                    labelText: context.tr('备注名称（可空）'),
+                    hintText: context.tr('如 华泰美元现金'),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  '账户路径：$_previewAccount（已有 Cash 时会按币种自动生成 Cash-USD 等）',
+                  context.tf('账户路径：{account}（已有 Cash 时会按币种自动生成 Cash-USD 等）', {
+                    'account': _previewAccount,
+                  }),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -418,13 +434,13 @@ class _AddBrokerCashDialogState extends State<_AddBrokerCashDialog> {
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('取消'),
+                      child: Text(context.tr('取消')),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('broker_cash_submit'),
                       onPressed: _submit,
-                      child: const Text('创建现金账户'),
+                      child: Text(context.tr('创建现金账户')),
                     ),
                   ],
                 ),
@@ -553,10 +569,10 @@ class _AddInvestmentSecurityDialogState
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('新增证券账户', style: theme.textTheme.titleLarge),
+                Text(context.tr('新增证券账户'), style: theme.textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  '只建立证券主数据和空账户，不产生持仓；之后可买入或通过持仓调整设置期初持仓。',
+                  context.tr('只建立证券主数据和空账户，不产生持仓；之后可买入或通过持仓调整设置期初持仓。'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -566,7 +582,7 @@ class _AddInvestmentSecurityDialogState
                   key: const Key('security_account_platform'),
                   initialValue: _brokerAccount,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: '投资平台'),
+                  decoration: InputDecoration(labelText: context.tr('投资平台')),
                   items: [
                     for (final broker in widget.brokers)
                       DropdownMenuItem(
@@ -586,12 +602,26 @@ class _AddInvestmentSecurityDialogState
                       child: DropdownButtonFormField<String>(
                         key: const Key('security_account_market'),
                         initialValue: _market,
-                        decoration: const InputDecoration(labelText: '市场'),
-                        items: const [
-                          DropdownMenuItem(value: 'A', child: Text('A股')),
-                          DropdownMenuItem(value: 'HK', child: Text('港股')),
-                          DropdownMenuItem(value: 'US', child: Text('美股')),
-                          DropdownMenuItem(value: 'FUND', child: Text('场外基金')),
+                        decoration: InputDecoration(
+                          labelText: context.tr('市场'),
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'A',
+                            child: Text(context.tr('A股')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'HK',
+                            child: Text(context.tr('港股')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'US',
+                            child: Text(context.tr('美股')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'FUND',
+                            child: Text(context.tr('场外基金')),
+                          ),
                         ],
                         onChanged: (value) {
                           if (value == null) return;
@@ -612,10 +642,18 @@ class _AddInvestmentSecurityDialogState
                       child: DropdownButtonFormField<String>(
                         key: const Key('security_account_type'),
                         initialValue: _type,
-                        decoration: const InputDecoration(labelText: '类型'),
-                        items: const [
-                          DropdownMenuItem(value: 'stock', child: Text('股票')),
-                          DropdownMenuItem(value: 'fund', child: Text('基金')),
+                        decoration: InputDecoration(
+                          labelText: context.tr('类型'),
+                        ),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'stock',
+                            child: Text(context.tr('股票')),
+                          ),
+                          DropdownMenuItem(
+                            value: 'fund',
+                            child: Text(context.tr('基金')),
+                          ),
                           DropdownMenuItem(value: 'etf', child: Text('ETF')),
                         ],
                         onChanged: (value) {
@@ -630,12 +668,13 @@ class _AddInvestmentSecurityDialogState
                 TextFormField(
                   key: const Key('security_account_name'),
                   controller: _name,
-                  decoration: const InputDecoration(
-                    labelText: '证券名称',
-                    hintText: '如 贵州茅台 / 易方达蓝筹精选混合',
+                  decoration: InputDecoration(
+                    labelText: context.tr('证券名称'),
+                    hintText: context.tr('如 贵州茅台 / 易方达蓝筹精选混合'),
                   ),
-                  validator: (value) =>
-                      value?.trim().isEmpty ?? true ? '请填写证券名称' : null,
+                  validator: (value) => value?.trim().isEmpty ?? true
+                      ? context.tr('请填写证券名称')
+                      : null,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Row(
@@ -647,13 +686,14 @@ class _AddInvestmentSecurityDialogState
                         key: const Key('security_account_code'),
                         controller: _code,
                         textCapitalization: TextCapitalization.characters,
-                        decoration: const InputDecoration(
-                          labelText: '代码',
-                          hintText: '如 600519 / 005827',
+                        decoration: InputDecoration(
+                          labelText: context.tr('代码'),
+                          hintText: context.tr('如 600519 / 005827'),
                         ),
                         onChanged: (_) => setState(() {}),
-                        validator: (value) =>
-                            value?.trim().isEmpty ?? true ? '请填写证券代码' : null,
+                        validator: (value) => value?.trim().isEmpty ?? true
+                            ? context.tr('请填写证券代码')
+                            : null,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -662,13 +702,15 @@ class _AddInvestmentSecurityDialogState
                         key: const Key('security_account_quote_currency'),
                         controller: _quoteCurrency,
                         textCapitalization: TextCapitalization.characters,
-                        decoration: const InputDecoration(labelText: '计价货币'),
+                        decoration: InputDecoration(
+                          labelText: context.tr('计价货币'),
+                        ),
                         validator: (value) =>
                             Amount.isValidCurrency(
                               (value ?? '').trim().toUpperCase(),
                             )
                             ? null
-                            : '如 CNY',
+                            : context.tr('如 CNY'),
                       ),
                     ),
                   ],
@@ -677,16 +719,16 @@ class _AddInvestmentSecurityDialogState
                 TextFormField(
                   key: const Key('security_account_date'),
                   controller: _date,
-                  decoration: const InputDecoration(
-                    labelText: '开户日期 YYYY-MM-DD',
+                  decoration: InputDecoration(
+                    labelText: context.tr('开户日期 YYYY-MM-DD'),
                   ),
-                  validator: _validateDate,
+                  validator: (value) => _validateDate(context, value),
                 ),
                 if (_commodity.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.sm),
                     child: Text(
-                      '账本代码：$_commodity',
+                      context.tf('账本代码：{code}', {'code': _commodity}),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.muted,
                       ),
@@ -698,13 +740,13 @@ class _AddInvestmentSecurityDialogState
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('取消'),
+                      child: Text(context.tr('取消')),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('security_account_submit'),
                       onPressed: _submit,
-                      child: const Text('创建证券账户'),
+                      child: Text(context.tr('创建证券账户')),
                     ),
                   ],
                 ),
@@ -797,10 +839,10 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
         leading: IconButton(
           key: const Key('manage_broker_close'),
           icon: const Icon(Icons.close),
-          tooltip: '关闭',
+          tooltip: context.tr('关闭'),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('管理子账户'),
+        title: Text(context.tr('管理子账户')),
       ),
       body: SafeArea(
         top: false,
@@ -852,7 +894,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                                   left: AppSpacing.xs,
                                 ),
                                 child: Text(
-                                  '已关闭',
+                                  context.tr('已关闭'),
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colors.muted,
                                   ),
@@ -888,7 +930,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        '平台已关闭，不能新增或交易；历史子账户仍可查看和编辑账户信息。',
+                        context.tr('平台已关闭，不能新增或交易；历史子账户仍可查看和编辑账户信息。'),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.muted,
                         ),
@@ -903,14 +945,14 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '子账户',
+                    context.tr('子账户'),
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
                 Text(
-                  '${children.length} 个',
+                  context.plural('{n} 个', children.length),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -938,7 +980,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Text(
-                      '还没有现金或证券子账户',
+                      context.tr('还没有现金或证券子账户'),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.muted,
                       ),
@@ -946,7 +988,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                     if (!isClosed) ...[
                       const SizedBox(height: AppSpacing.xs),
                       Text(
-                        '可在下方添加现金账户或证券账户',
+                        context.tr('可在下方添加现金账户或证券账户'),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.muted,
                         ),
@@ -1040,7 +1082,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.only(left: AppSpacing.xs),
                             child: Text(
-                              '已关闭',
+                              context.tr('已关闭'),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.muted,
                               ),
@@ -1060,7 +1102,9 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                     if (child.currencies.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
-                        '币种：${child.currencies.join(', ')}',
+                        context.tf('币种：{currencies}', {
+                          'currencies': child.currencies.join(', '),
+                        }),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.muted,
                         ),
@@ -1084,7 +1128,9 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                       ),
                     ),
                     icon: const Icon(Icons.balance_outlined, size: 18),
-                    label: Text(isSecurity ? '调整份额/成本' : '调整余额'),
+                    label: Text(
+                      isSecurity ? context.tr('调整份额/成本') : context.tr('调整余额'),
+                    ),
                     onPressed: canAdjust ? () => onAdjust!(child) : null,
                   ),
                 if (onEdit != null)
@@ -1096,7 +1142,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                       ),
                     ),
                     icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('编辑'),
+                    label: Text(context.tr('编辑')),
                     onPressed: () => onEdit!(child),
                   ),
               ],
@@ -1134,8 +1180,8 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                 ),
                 onPressed: onAddCash,
                 icon: const Icon(Icons.add_card_outlined, size: 18),
-                label: const Text(
-                  '新增现金账户',
+                label: Text(
+                  context.tr('新增现金账户'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1153,8 +1199,8 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                 ),
                 onPressed: onAddSecurity,
                 icon: const Icon(Icons.add_chart_outlined, size: 18),
-                label: const Text(
-                  '新增证券账户',
+                label: Text(
+                  context.tr('新增证券账户'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1176,7 +1222,9 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
     return AlertDialog(
-      title: Text('${accountDisplay(broker)} 的子账户'),
+      title: Text(
+        context.tf('{broker} 的子账户', {'broker': accountDisplay(broker)}),
+      ),
       content: SizedBox(
         width: 560,
         child: Column(
@@ -1191,7 +1239,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.sm),
                 child: Text(
-                  '平台已关闭，不能新增或交易；历史子账户仍可查看和编辑账户信息。',
+                  context.tr('平台已关闭，不能新增或交易；历史子账户仍可查看和编辑账户信息。'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -1199,7 +1247,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
               ),
             const SizedBox(height: AppSpacing.md),
             if (children.isEmpty)
-              const Text('还没有现金或证券子账户')
+              Text(context.tr('还没有现金或证券子账户'))
             else
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 360),
@@ -1219,7 +1267,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                           subtitle: Text(
                             '${child.account}'
                             '${child.currencies.isEmpty ? '' : ' · ${child.currencies.join(', ')}'}'
-                            '${controller.closedAccounts.contains(child.account) ? ' · 已关闭' : ''}',
+                            '${controller.closedAccounts.contains(child.account) ? context.tr(' · 已关闭') : ''}',
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -1233,7 +1281,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                                     Icons.balance_outlined,
                                     size: 18,
                                   ),
-                                  tooltip: '调整余额/份额与成本',
+                                  tooltip: context.tr('调整余额/份额与成本'),
                                   onPressed:
                                       isClosed ||
                                           controller.closedAccounts.contains(
@@ -1251,7 +1299,7 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                                     Icons.edit_outlined,
                                     size: 18,
                                   ),
-                                  tooltip: '编辑子账户',
+                                  tooltip: context.tr('编辑子账户'),
                                   onPressed: () => onEdit!(child),
                                 ),
                             ],
@@ -1271,13 +1319,13 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
                     key: const Key('manage_broker_add_cash'),
                     onPressed: onAddCash,
                     icon: const Icon(Icons.add_card_outlined),
-                    label: const Text('新增现金账户'),
+                    label: Text(context.tr('新增现金账户')),
                   ),
                   OutlinedButton.icon(
                     key: const Key('manage_broker_add_security'),
                     onPressed: onAddSecurity,
                     icon: const Icon(Icons.add_chart_outlined),
-                    label: const Text('新增证券账户'),
+                    label: Text(context.tr('新增证券账户')),
                   ),
                 ],
               ),
@@ -1289,13 +1337,15 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
         TextButton(
           key: const Key('manage_broker_close'),
           onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
+          child: Text(context.tr('关闭')),
         ),
       ],
     );
   }
 }
 
-String? _validateDate(String? value) {
-  return isValidIsoDate(value?.trim()) ? null : '请输入有效的 YYYY-MM-DD 日期';
+String? _validateDate(BuildContext context, String? value) {
+  return isValidIsoDate(value?.trim())
+      ? null
+      : context.tr('请输入有效的 YYYY-MM-DD 日期');
 }

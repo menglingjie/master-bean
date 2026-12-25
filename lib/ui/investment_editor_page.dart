@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../investment_accounts.dart';
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/account_picker_field.dart';
@@ -472,24 +473,24 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   void _submit() {
     try {
       if (!isValidIsoDate(_date.text.trim())) {
-        throw const FormatException('日期应为有效的 YYYY-MM-DD');
+        throw FormatException(context.tr('日期应为有效的 YYYY-MM-DD'));
       }
       if (_isBuy) {
         if (_effectiveBrokerAccount == null) {
-          throw const FormatException('请选择或新建投资平台');
+          throw FormatException(context.tr('请选择或新建投资平台'));
         }
         if (_brokerAccount == _newOption && _brokerName.text.trim().isEmpty) {
-          throw const FormatException('请填写平台名称');
+          throw FormatException(context.tr('请填写平台名称'));
         }
         if (_securityAccount == _newOption &&
             (_securityName.text.trim().isEmpty ||
                 _securityCode.text.trim().isEmpty)) {
-          throw const FormatException('请填写证券名称和代码');
+          throw FormatException(context.tr('请填写证券名称和代码'));
         }
-        if (_cashAccount == null) throw const FormatException('请选择付款账户');
+        if (_cashAccount == null) throw FormatException(context.tr('请选择付款账户'));
         final plan = _buyPreview();
         if (plan == null) {
-          throw const FormatException('请完整填写买入份额/金额和价格');
+          throw FormatException(context.tr('请完整填写买入份额/金额和价格'));
         }
         Navigator.pop(
           context,
@@ -516,7 +517,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           ),
         );
       } else {
-        if (_cashAccount == null) throw const FormatException('请选择收款账户');
+        if (_cashAccount == null) throw FormatException(context.tr('请选择收款账户'));
         final plan = _sellPreview();
         if (plan == null) {
           final units = _decimal(_units);
@@ -524,9 +525,13 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           if (units != null &&
               available != null &&
               units.compareTo(available) > 0) {
-            throw FormatException('可卖份额不足，当前 ${available.toPlainString()}');
+            throw FormatException(
+              context.tf('可卖份额不足，当前 {available}', {
+                'available': available.toPlainString(),
+              }),
+            );
           }
-          throw const FormatException('请完整填写卖出份额和价格');
+          throw FormatException(context.tr('请完整填写卖出份额和价格'));
         }
         Navigator.pop(
           context,
@@ -564,7 +569,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _isBuy ? '买入证券' : '卖出证券';
+    final title = _isBuy ? context.tr('买入证券') : context.tr('卖出证券');
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -590,7 +595,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               children: [
                 SectionCard(
                   title: Text(
-                    _isSell ? '选择持仓' : '投资标的',
+                    _isSell ? context.tr('选择持仓') : context.tr('投资标的'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   child: _isSell ? _sellTargetForm() : _buyTargetForm(),
@@ -598,7 +603,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                 const SizedBox(height: AppSpacing.md),
                 SectionCard(
                   title: Text(
-                    '交易信息',
+                    context.tr('交易信息'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   child: _transactionForm(),
@@ -642,7 +647,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                       child: TextButton(
                         key: const Key('investment_editor_cancel'),
                         onPressed: () => Navigator.pop(context),
-                        child: const Text('取消'),
+                        child: Text(context.tr('取消')),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -651,7 +656,9 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                       child: FilledButton(
                         key: const Key('investment_editor_submit'),
                         onPressed: _submit,
-                        child: Text(_isBuy ? '确认买入' : '确认卖出'),
+                        child: Text(
+                          _isBuy ? context.tr('确认买入') : context.tr('确认卖出'),
+                        ),
                       ),
                     ),
                   ],
@@ -676,12 +683,12 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           key: const Key('investment_broker'),
           accounts: brokers,
           value: _brokerAccount,
-          label: '投资平台',
-          dialogTitle: '选择投资平台',
-          additionalOptions: const [
+          label: context.tr('投资平台'),
+          dialogTitle: context.tr('选择投资平台'),
+          additionalOptions: [
             AccountPickerOption(
               value: _newOption,
-              label: '+ 新增投资平台',
+              label: context.tr('+ 新增投资平台'),
               icon: Icons.add_circle_outline,
             ),
           ],
@@ -708,13 +715,15 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             first: TextField(
               key: const Key('investment_new_broker_name'),
               controller: _brokerName,
-              decoration: const InputDecoration(labelText: '平台名称，如 华泰证券 / 支付宝'),
+              decoration: InputDecoration(
+                labelText: context.tr('平台名称，如 华泰证券 / 支付宝'),
+              ),
               onChanged: (_) => setState(() {}),
             ),
             second: TextField(
               key: const Key('investment_new_broker_code'),
               controller: _brokerCode,
-              decoration: const InputDecoration(labelText: '代码，如 HTZQ'),
+              decoration: InputDecoration(labelText: context.tr('代码，如 HTZQ')),
               textCapitalization: TextCapitalization.characters,
               onChanged: (_) => setState(() {
                 _cashAccount = _defaultCashAccount();
@@ -727,12 +736,12 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           key: const Key('investment_security'),
           accounts: securities,
           value: _securityAccount,
-          label: '证券',
-          dialogTitle: '选择证券',
-          additionalOptions: const [
+          label: context.tr('证券'),
+          dialogTitle: context.tr('选择证券'),
+          additionalOptions: [
             AccountPickerOption(
               value: _newOption,
-              label: '+ 新增证券',
+              label: context.tr('+ 新增证券'),
               icon: Icons.add_circle_outline,
             ),
           ],
@@ -765,13 +774,13 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                 child: DropdownMenu<String>(
                   key: const Key('investment_market'),
                   expandedInsets: EdgeInsets.zero,
-                  label: const Text('市场'),
+                  label: Text(context.tr('市场')),
                   initialSelection: _market,
-                  dropdownMenuEntries: const [
-                    DropdownMenuEntry(value: 'A', label: 'A股'),
-                    DropdownMenuEntry(value: 'HK', label: '港股'),
-                    DropdownMenuEntry(value: 'US', label: '美股'),
-                    DropdownMenuEntry(value: 'FUND', label: '场外基金'),
+                  dropdownMenuEntries: [
+                    DropdownMenuEntry(value: 'A', label: context.tr('A股')),
+                    DropdownMenuEntry(value: 'HK', label: context.tr('港股')),
+                    DropdownMenuEntry(value: 'US', label: context.tr('美股')),
+                    DropdownMenuEntry(value: 'FUND', label: context.tr('场外基金')),
                   ],
                   onSelected: (value) {
                     if (value == null) return;
@@ -794,11 +803,11 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                 child: DropdownMenu<String>(
                   key: const Key('investment_type'),
                   expandedInsets: EdgeInsets.zero,
-                  label: const Text('类型'),
+                  label: Text(context.tr('类型')),
                   initialSelection: _type,
-                  dropdownMenuEntries: const [
-                    DropdownMenuEntry(value: 'stock', label: '股票'),
-                    DropdownMenuEntry(value: 'fund', label: '基金'),
+                  dropdownMenuEntries: [
+                    DropdownMenuEntry(value: 'stock', label: context.tr('股票')),
+                    DropdownMenuEntry(value: 'fund', label: context.tr('基金')),
                     DropdownMenuEntry(value: 'etf', label: 'ETF'),
                   ],
                   onSelected: (value) => setState(() {
@@ -814,7 +823,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           TextField(
             key: const Key('investment_new_security_name'),
             controller: _securityName,
-            decoration: const InputDecoration(labelText: '证券名称，如 贵州茅台'),
+            decoration: InputDecoration(labelText: context.tr('证券名称，如 贵州茅台')),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -823,13 +832,13 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             first: TextField(
               key: const Key('investment_new_security_code'),
               controller: _securityCode,
-              decoration: const InputDecoration(labelText: '代码，如 600519'),
+              decoration: InputDecoration(labelText: context.tr('代码，如 600519')),
               onChanged: (_) => setState(() {}),
             ),
             second: TextField(
               key: const Key('investment_quote_currency'),
               controller: _quoteCurrency,
-              decoration: const InputDecoration(labelText: '计价货币'),
+              decoration: InputDecoration(labelText: context.tr('计价货币')),
               textCapitalization: TextCapitalization.characters,
               onChanged: (_) => setState(() {}),
             ),
@@ -838,7 +847,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
               child: Text(
-                '账本代码：${_commodityCode()}',
+                context.tf('账本代码：{code}', {'code': _commodityCode()}),
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: AppTheme.colorsOf(context).muted),
               ),
@@ -890,7 +899,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         )
         .toList();
     if (holdings.isEmpty) {
-      return const Text('当前没有可卖出的持仓');
+      return Text(context.tr('当前没有可卖出的持仓'));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -898,7 +907,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         DropdownMenu<String>(
           key: const Key('investment_holding'),
           expandedInsets: EdgeInsets.zero,
-          label: const Text('持仓'),
+          label: Text(context.tr('持仓')),
           initialSelection: _selectedHolding == null
               ? null
               : _holdingSelectionValue(_selectedHolding!),
@@ -906,9 +915,16 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             for (final holding in holdings)
               DropdownMenuEntry(
                 value: _holdingSelectionValue(holding),
-                label:
-                    '${widget.controller.securityByCommodity[holding.commodity]?.name ?? holding.commodity}'
-                    '（${holding.units.toPlainString()} · ${holding.costCurrency}）',
+                label: context.tf('{name}（{units} · {currency}）', {
+                  'name':
+                      widget
+                          .controller
+                          .securityByCommodity[holding.commodity]
+                          ?.name ??
+                      holding.commodity,
+                  'units': holding.units.toPlainString(),
+                  'currency': holding.costCurrency,
+                }),
               ),
           ],
           onSelected: (value) {
@@ -934,7 +950,10 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Text(
-              '可卖 ${_selectedHolding!.units.toPlainString()} $_selectedCommodity',
+              context.tf('可卖 {units} {commodity}', {
+                'units': _selectedHolding!.units.toPlainString(),
+                'commodity': _selectedCommodity,
+              }),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -950,7 +969,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           key: const Key('investment_date'),
           controller: _date,
           decoration: InputDecoration(
-            labelText: '日期 YYYY-MM-DD',
+            labelText: context.tr('日期 YYYY-MM-DD'),
             suffixIcon: IconButton(
               key: const Key('investment_date_pick'),
               icon: const Icon(Icons.calendar_today_outlined),
@@ -964,10 +983,10 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           key: const Key('investment_cash_account'),
           accounts: _cashAccounts,
           value: _cashAccount,
-          label: _isBuy ? '付款账户' : '收款账户',
-          hintText: _isBuy ? '选择付款账户' : '选择收款账户',
+          label: _isBuy ? context.tr('付款账户') : context.tr('收款账户'),
+          hintText: _isBuy ? context.tr('选择付款账户') : context.tr('选择收款账户'),
           enabled: _cashAccounts.isNotEmpty,
-          dialogTitle: _isBuy ? '选择付款账户' : '选择收款账户',
+          dialogTitle: _isBuy ? context.tr('选择付款账户') : context.tr('选择收款账户'),
           onSelected: (value) => setState(() => _cashAccount = value),
         ),
         if (_isFundSecurity)
@@ -975,8 +994,8 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Text(
               _isBuy
-                  ? '基金持仓平台与付款账户相互独立，可选择银行卡、余额宝或平台现金。'
-                  : '赎回款可到账银行卡、余额宝或平台现金，请按实际到账账户选择。',
+                  ? context.tr('基金持仓平台与付款账户相互独立，可选择银行卡、余额宝或平台现金。')
+                  : context.tr('赎回款可到账银行卡、余额宝或平台现金，请按实际到账账户选择。'),
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: AppTheme.colorsOf(context).muted),
             ),
@@ -985,9 +1004,9 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           const SizedBox(height: AppSpacing.md),
           SegmentedButton<bool>(
             key: const Key('investment_buy_mode'),
-            segments: const [
-              ButtonSegment(value: false, label: Text('按份额')),
-              ButtonSegment(value: true, label: Text('按金额')),
+            segments: [
+              ButtonSegment(value: false, label: Text(context.tr('按份额'))),
+              ButtonSegment(value: true, label: Text(context.tr('按金额'))),
             ],
             selected: {_byAmount},
             onSelectionChanged: (selection) =>
@@ -1009,7 +1028,9 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                   decimal: true,
                 ),
                 decoration: InputDecoration(
-                  labelText: _byAmount && _isBuy ? '买入金额' : '份额',
+                  labelText: _byAmount && _isBuy
+                      ? context.tr('买入金额')
+                      : context.tr('份额'),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -1023,7 +1044,10 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                   decimal: true,
                 ),
                 decoration: InputDecoration(
-                  labelText: '${_isFundSecurity ? '净值' : '成交价'}（$_currency）',
+                  labelText: context.tf('{label}（{currency}）', {
+                    'label': context.tr(_isFundSecurity ? '净值' : '成交价'),
+                    'currency': _currency,
+                  }),
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -1040,7 +1064,11 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: InputDecoration(labelText: '手续费（$_currency，可空）'),
+                decoration: InputDecoration(
+                  labelText: context.tf('手续费（{currency}，可空）', {
+                    'currency': _currency,
+                  }),
+                ),
                 onChanged: (_) => setState(() {}),
               ),
             ),
@@ -1049,7 +1077,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               child: TextField(
                 key: const Key('investment_payee'),
                 controller: _payee,
-                decoration: const InputDecoration(labelText: '对方（可空）'),
+                decoration: InputDecoration(labelText: context.tr('对方（可空）')),
                 onChanged: (_) => setState(() {}),
               ),
             ),
@@ -1060,7 +1088,9 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           key: const Key('investment_narration'),
           controller: _narration,
           decoration: InputDecoration(
-            labelText: '摘要（默认“${_isBuy ? '买入' : '卖出'} 证券名”）',
+            labelText: context.tf('摘要（默认“{action} 证券名”）', {
+              'action': context.tr(_isBuy ? '买入' : '卖出'),
+            }),
           ),
           onChanged: (_) => setState(() {}),
         ),
@@ -1073,44 +1103,71 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     final buy = _isBuy ? _buyPreview() : null;
     final sell = _isSell ? _sellPreview() : null;
     return SectionCard(
-      title: Text('入账预览', style: Theme.of(context).textTheme.titleMedium),
+      title: Text(
+        context.tr('入账预览'),
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (buy != null) ...[
-            Text('支出 ${formatCurrencyValue(buy.cashAmount)} ${buy.currency}'),
+            Text(
+              context.tf('支出 {amount} {currency}', {
+                'amount': formatCurrencyValue(buy.cashAmount),
+                'currency': buy.currency,
+              }),
+            ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '获得 ${_plannedUnits!.toPlainString()} $_selectedCommodity · '
-              '成本价 ${formatCurrencyValue(_decimal(_price)!)} ${buy.currency}',
+              context.tf('获得 {units} {commodity} · 成本价 {price} {currency}', {
+                'units': _plannedUnits!.toPlainString(),
+                'commodity': _selectedCommodity,
+                'price': formatCurrencyValue(_decimal(_price)!),
+                'currency': buy.currency,
+              }),
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
             ),
           ] else if (sell != null) ...[
             Text(
-              '预计到账 ${formatCurrencyValue(sell.cashAmount)} ${sell.currency}',
+              context.tf('预计到账 {amount} {currency}', {
+                'amount': formatCurrencyValue(sell.cashAmount),
+                'currency': sell.currency,
+              }),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '成本 ${formatCurrencyValue(sell.costBasis)} ${sell.currency} · '
-              '净盈亏 ${sell.netGain.isNegative ? '' : '+'}'
-              '${formatCurrencyValue(sell.netGain)} ${sell.currency}',
+              context.tf('成本 {cost} {currency} · 净盈亏 {pnl}', {
+                'cost': formatCurrencyValue(sell.costBasis),
+                'currency': sell.currency,
+                'pnl':
+                    '${sell.netGain.isNegative ? '' : '+'}'
+                    '${formatCurrencyValue(sell.netGain)} ${sell.currency}',
+              }),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: sell.netGain.isNegative ? colors.expense : colors.income,
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            Text('成本结转（先进先出）', style: Theme.of(context).textTheme.labelMedium),
+            Text(
+              context.tr('成本结转（先进先出）'),
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
             for (final lot in sell.lots)
               Text(
-                '${lot.lot.acquiredDate}  ${lot.units.toPlainString()} 份 @ '
-                '${lot.lot.costPerUnit.toPlainString(minScale: 2)} ${lot.lot.currency}',
+                context.tf('{date}  {units} {unit} @ {price} {currency}', {
+                  'date': lot.lot.acquiredDate,
+                  'units': lot.units.toPlainString(),
+                  'unit': context.tr('份'),
+                  'price': lot.lot.costPerUnit.toPlainString(minScale: 2),
+                  'currency': lot.lot.currency,
+                }),
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: colors.muted),
               ),
           ] else
             Text(
-              '填写完整后显示现金、成本与盈亏',
+              context.tr('填写完整后显示现金、成本与盈亏'),
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
             ),

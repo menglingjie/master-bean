@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/account_picker_field.dart';
@@ -220,20 +221,20 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
   void _submit() {
     try {
       if (!isValidIsoDate(_date.text.trim())) {
-        throw const FormatException('日期应为有效的 YYYY-MM-DD');
+        throw FormatException(context.tr('日期应为有效的 YYYY-MM-DD'));
       }
       if (_selectedHolding == null) {
-        throw const FormatException('请选择分红持仓');
+        throw FormatException(context.tr('请选择分红持仓'));
       }
       if (_isCash) {
-        if (_cashAccount == null) throw const FormatException('请选择收款账户');
+        if (_cashAccount == null) throw FormatException(context.tr('请选择收款账户'));
         final plan = _cashPreview();
-        if (plan == null) throw const FormatException('请填写大于零的分红金额');
+        if (plan == null) throw FormatException(context.tr('请填写大于零的分红金额'));
         Navigator.pop(context, plan.transaction);
       } else {
         final plan = _reinvestPreview();
         if (plan == null) {
-          throw const FormatException('请填写大于零的再投份额和价格/净值');
+          throw FormatException(context.tr('请填写大于零的再投份额和价格/净值'));
         }
         Navigator.pop(context, plan.transaction);
       }
@@ -271,10 +272,10 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
         leading: IconButton(
           key: const Key('dividend_editor_close'),
           icon: const Icon(Icons.close),
-          tooltip: '关闭',
+          tooltip: context.tr('关闭'),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('记录分红'),
+        title: Text(context.tr('记录分红')),
       ),
       body: SafeArea(
         top: false,
@@ -292,7 +293,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
               children: [
                 SectionCard(
                   title: Text(
-                    '分红持仓',
+                    context.tr('分红持仓'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   child: _holdingForm(),
@@ -300,7 +301,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
                 const SizedBox(height: AppSpacing.md),
                 SectionCard(
                   title: Text(
-                    '分红信息',
+                    context.tr('分红信息'),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   child: _transactionForm(),
@@ -344,7 +345,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
                       child: TextButton(
                         key: const Key('dividend_editor_cancel'),
                         onPressed: () => Navigator.pop(context),
-                        child: const Text('取消'),
+                        child: Text(context.tr('取消')),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -353,7 +354,9 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
                       child: FilledButton(
                         key: const Key('dividend_editor_submit'),
                         onPressed: _submit,
-                        child: Text(_isCash ? '确认现金分红' : '确认红利再投'),
+                        child: Text(
+                          _isCash ? context.tr('确认现金分红') : context.tr('确认红利再投'),
+                        ),
                       ),
                     ),
                   ],
@@ -368,14 +371,14 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
 
   Widget _holdingForm() {
     final holdings = _holdings;
-    if (holdings.isEmpty) return const Text('当前没有可记录分红的持仓');
+    if (holdings.isEmpty) return Text(context.tr('当前没有可记录分红的持仓'));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropdownMenu<String>(
           key: const Key('dividend_holding'),
           expandedInsets: EdgeInsets.zero,
-          label: const Text('持仓'),
+          label: Text(context.tr('持仓')),
           initialSelection: _selectedHolding == null
               ? null
               : _holdingSelectionValue(_selectedHolding!),
@@ -383,9 +386,16 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
             for (final holding in holdings)
               DropdownMenuEntry(
                 value: _holdingSelectionValue(holding),
-                label:
-                    '${widget.controller.securityByCommodity[holding.commodity]?.name ?? holding.commodity}'
-                    '（${holding.units.toPlainString()} · ${holding.costCurrency}）',
+                label: context.tf('{name}（{units} · {currency}）', {
+                  'name':
+                      widget
+                          .controller
+                          .securityByCommodity[holding.commodity]
+                          ?.name ??
+                      holding.commodity,
+                  'units': holding.units.toPlainString(),
+                  'currency': holding.costCurrency,
+                }),
               ),
           ],
           onSelected: (value) {
@@ -408,15 +418,15 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
         const SizedBox(height: AppSpacing.md),
         SegmentedButton<DividendEditorAction>(
           key: const Key('dividend_action'),
-          segments: const [
+          segments: [
             ButtonSegment(
               value: DividendEditorAction.cash,
-              label: Text('现金分红'),
+              label: Text(context.tr('现金分红')),
               icon: Icon(Icons.payments_outlined),
             ),
             ButtonSegment(
               value: DividendEditorAction.reinvest,
-              label: Text('红利再投'),
+              label: Text(context.tr('红利再投')),
               icon: Icon(Icons.autorenew),
             ),
           ],
@@ -438,11 +448,11 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
           key: const Key('dividend_date'),
           controller: _date,
           decoration: InputDecoration(
-            labelText: '日期 YYYY-MM-DD',
+            labelText: context.tr('日期 YYYY-MM-DD'),
             suffixIcon: IconButton(
               key: const Key('dividend_date_pick'),
               icon: const Icon(Icons.calendar_today_outlined),
-              tooltip: '选择日期',
+              tooltip: context.tr('选择日期'),
               onPressed: _pickDate,
             ),
           ),
@@ -454,8 +464,8 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
             key: const Key('dividend_cash_account'),
             accounts: widget.controller.investmentCashAccounts,
             value: _cashAccount,
-            label: '收款账户',
-            dialogTitle: '选择收款账户',
+            label: context.tr('收款账户'),
+            dialogTitle: context.tr('选择收款账户'),
             onSelected: (value) => setState(() => _cashAccount = value),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -463,7 +473,11 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
             key: const Key('dividend_amount'),
             controller: _amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(labelText: '分红金额（$_currency）'),
+            decoration: InputDecoration(
+              labelText: context.tf('分红金额（{currency}）', {
+                'currency': _currency,
+              }),
+            ),
             onChanged: (_) => setState(() {}),
           ),
         ] else ...[
@@ -477,7 +491,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(labelText: '再投份额'),
+                  decoration: InputDecoration(labelText: context.tr('再投份额')),
                   onChanged: (_) => setState(() {}),
                 ),
               ),
@@ -489,7 +503,11 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: InputDecoration(labelText: '再投价格/净值（$_currency）'),
+                  decoration: InputDecoration(
+                    labelText: context.tf('再投价格/净值（{currency}）', {
+                      'currency': _currency,
+                    }),
+                  ),
                   onChanged: (_) => setState(() {}),
                 ),
               ),
@@ -500,7 +518,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
         TextField(
           key: const Key('dividend_payee'),
           controller: _payee,
-          decoration: const InputDecoration(labelText: '对方（可空）'),
+          decoration: InputDecoration(labelText: context.tr('对方（可空）')),
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: AppSpacing.md),
@@ -508,7 +526,9 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
           key: const Key('dividend_narration'),
           controller: _narration,
           decoration: InputDecoration(
-            labelText: '摘要（默认“${_isCash ? '现金分红' : '红利再投'} 证券名”）',
+            labelText: context.tf('摘要（默认“{action} 证券名”）', {
+              'action': context.tr(_isCash ? '现金分红' : '红利再投'),
+            }),
           ),
           onChanged: (_) => setState(() {}),
         ),
@@ -521,32 +541,46 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
     final cash = _isCash ? _cashPreview() : null;
     final reinvest = _isCash ? null : _reinvestPreview();
     return SectionCard(
-      title: Text('入账预览', style: Theme.of(context).textTheme.titleMedium),
+      title: Text(
+        context.tr('入账预览'),
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (cash != null) ...[
-            Text('预计到账 ${formatCurrencyValue(cash.amount)} ${cash.currency}'),
+            Text(
+              context.tf('预计到账 {amount} {currency}', {
+                'amount': formatCurrencyValue(cash.amount),
+                'currency': cash.currency,
+              }),
+            ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '确认分红收入，不增加持仓',
+              context.tr('确认分红收入，不增加持仓'),
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
             ),
           ] else if (reinvest != null) ...[
             Text(
-              '新增 ${reinvest.units.toPlainString()} $_selectedCommodity · '
-              '再投 ${formatCurrencyValue(reinvest.amount)} ${reinvest.currency}',
+              context.tf('新增 {units} {commodity} · 再投 {amount} {currency}', {
+                'units': reinvest.units.toPlainString(),
+                'commodity': _selectedCommodity,
+                'amount': formatCurrencyValue(reinvest.amount),
+                'currency': reinvest.currency,
+              }),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '确认分红收入并形成新成本批次，不经过现金账户',
+              context.tr('确认分红收入并形成新成本批次，不经过现金账户'),
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
             ),
           ] else
             Text(
-              _isCash ? '填写完整后显示到账金额' : '填写完整后显示新增份额与再投金额',
+              _isCash
+                  ? context.tr('填写完整后显示到账金额')
+                  : context.tr('填写完整后显示新增份额与再投金额'),
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
             ),

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../investment_accounts.dart';
+import '../l10n/app_localizations.dart';
+import '../l10n/date_labels.dart';
 import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
@@ -97,16 +99,16 @@ class _ReportPageState extends State<ReportPage>
     final names = {
       for (final a in controller.accounts) a.account: a.name,
       // 资产卡片中的投资汇总行；明细在下方投资卡片中按券商展开。
-      'Assets:Investments': '投资',
+      'Assets:Investments': context.tr('投资'),
     };
     return Column(
       children: [
         TabBar(
           controller: _tabs,
-          tabs: const [
-            Tab(text: '资产负债'),
-            Tab(text: '收支'),
-            Tab(text: '试算平衡'),
+          tabs: [
+            Tab(text: context.tr('资产负债')),
+            Tab(text: context.tr('收支')),
+            Tab(text: context.tr('试算平衡')),
           ],
         ),
         Expanded(
@@ -215,14 +217,14 @@ class _BalanceSheet extends StatelessWidget {
             children: [
               ChoiceChip(
                 key: const Key('report_basis_cost'),
-                label: const Text('按成本'),
+                label: Text(context.tr('按成本')),
                 selected: basis == ValuationBasis.cost,
                 onSelected: (_) =>
                     controller.setValuationBasis(ValuationBasis.cost),
               ),
               ChoiceChip(
                 key: const Key('report_basis_market'),
-                label: const Text('按市值'),
+                label: Text(context.tr('按市值')),
                 selected: basis == ValuationBasis.market,
                 onSelected: (_) =>
                     controller.setValuationBasis(ValuationBasis.market),
@@ -234,7 +236,7 @@ class _BalanceSheet extends StatelessWidget {
         // 净资产大卡
         SectionCard(
           title: Text(
-            '净资产（资产 - 负债）',
+            context.tr('净资产（资产 - 负债）'),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           child: Column(
@@ -259,8 +261,18 @@ class _BalanceSheet extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    '${basis == ValuationBasis.market ? '成本' : '市值'}口径 '
-                    '${formatAmountsMap(_netWith(basis == ValuationBasis.market ? ValuationBasis.cost : ValuationBasis.market))}',
+                    context.tf('{basis}口径 {amounts}', {
+                      'basis': context.tr(
+                        basis == ValuationBasis.market ? '成本' : '市值',
+                      ),
+                      'amounts': formatAmountsMap(
+                        _netWith(
+                          basis == ValuationBasis.market
+                              ? ValuationBasis.cost
+                              : ValuationBasis.market,
+                        ),
+                      ),
+                    }),
                     style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: AppTheme.colorsOf(context).muted),
                   ),
@@ -269,14 +281,19 @@ class _BalanceSheet extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        _Section(title: '资产', lines: assetLines, total: assets, names: names),
+        _Section(
+          title: context.tr('资产'),
+          lines: assetLines,
+          total: assets,
+          names: names,
+        ),
         if (hasInvestmentActivity) ...[
           const SizedBox(height: AppSpacing.md),
           _InvestmentBalanceSection(controller: controller),
         ],
         const SizedBox(height: AppSpacing.md),
         _Section(
-          title: '负债',
+          title: context.tr('负债'),
           lines: report.linesUnder('Liabilities'),
           total: liabilities,
           names: names,
@@ -313,7 +330,7 @@ class _InvestmentBalanceSection extends StatelessWidget {
       InvestmentReport.totalsFor(investment.holdings, basis: basis),
     );
     return SectionCard(
-      title: Text('投资明细', style: theme.textTheme.titleMedium),
+      title: Text(context.tr('投资明细'), style: theme.textTheme.titleMedium),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -336,13 +353,20 @@ class _InvestmentBalanceSection extends StatelessWidget {
                   brokerCashLines(report, brokerAccount),
                 );
                 final total = _addAmounts(cash, value);
-                final holdingsText =
-                    '持仓${basis == ValuationBasis.market ? '市值' : '成本'} '
-                    '${formatAmountsMap(value)}'
-                    '${basis == ValuationBasis.market ? ' · 成本 ${formatAmountsMap(cost)}' : ''}';
+                final holdingsText = basis == ValuationBasis.market
+                    ? context.tf('{label} {value} · 成本 {cost}', {
+                        'label': context.tr('持仓市值'),
+                        'value': formatAmountsMap(value),
+                        'cost': formatAmountsMap(cost),
+                      })
+                    : context.tf('{label} {value}', {
+                        'label': context.tr('持仓成本'),
+                        'value': formatAmountsMap(value),
+                      });
                 final closed =
                     open != null &&
                     controller.closedAccounts.contains(open.account);
+                final brokerName = open?.name ?? brokerAccount;
                 return Row(
                   children: [
                     Expanded(
@@ -350,11 +374,18 @@ class _InvestmentBalanceSection extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${open?.name ?? brokerAccount}${closed ? '（已关闭）' : ''}',
+                            closed
+                                ? context.tf('{name}（已关闭）', {
+                                    'name': brokerName,
+                                  })
+                                : brokerName,
                             style: theme.textTheme.bodyMedium,
                           ),
                           Text(
-                            '平台现金 ${formatAmountsMap(cash)}\n$holdingsText',
+                            context.tf('平台现金 {cash}\n{holdings}', {
+                              'cash': formatAmountsMap(cash),
+                              'holdings': holdingsText,
+                            }),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.muted,
                             ),
@@ -373,29 +404,39 @@ class _InvestmentBalanceSection extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
           ],
           const Divider(),
-          _reportTotalRow(context, '投资合计', investmentAssets),
+          _reportTotalRow(context, context.tr('投资合计'), investmentAssets),
           _reportTotalRow(
             context,
-            '浮动盈亏',
+            context.tr('浮动盈亏'),
             investment.totalUnrealizedGain,
             colored: true,
             emptyLabel: investment.unconvertedHoldings.isEmpty
                 ? null
-                : '未折算 ${investment.unconvertedHoldings.length} 只持仓',
+                : context.tf('未折算 {n} 只持仓', {
+                    'n': investment.unconvertedHoldings.length,
+                  }),
           ),
           if (investment.unconvertedHoldings.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Text(
-                '成本币种与报价币种不同，未折算浮动盈亏',
+                context.tr('成本币种与报价币种不同，未折算浮动盈亏'),
                 key: const Key('report_unrealized_gain_unconverted'),
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
             ),
-          _reportTotalRow(context, '已实现盈亏', investment.realizedGain),
-          _reportTotalRow(context, '分红收入', investment.dividends),
-          _reportTotalRow(context, '其他投资收入', investment.otherIncome),
-          _reportTotalRow(context, '投资费用', investment.fees),
+          _reportTotalRow(
+            context,
+            context.tr('已实现盈亏'),
+            investment.realizedGain,
+          ),
+          _reportTotalRow(context, context.tr('分红收入'), investment.dividends),
+          _reportTotalRow(
+            context,
+            context.tr('其他投资收入'),
+            investment.otherIncome,
+          ),
+          _reportTotalRow(context, context.tr('投资费用'), investment.fees),
         ],
       ),
     );
@@ -523,7 +564,7 @@ class _IncomeStatement extends StatelessWidget {
                   ),
                   children: [
                     _Section(
-                      title: '支出',
+                      title: context.tr('支出'),
                       lines: expenseLines,
                       total: report.totalUnder('Expenses'),
                       names: names,
@@ -533,7 +574,7 @@ class _IncomeStatement extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.md),
                     _Section(
-                      title: '收入',
+                      title: context.tr('收入'),
                       lines: incomeLines,
                       total: sumReportLines(incomeLines),
                       names: names,
@@ -544,9 +585,9 @@ class _IncomeStatement extends StatelessWidget {
                     ),
                   ],
                 )
-              : const EmptyState(
+              : EmptyState(
                   icon: Icons.bar_chart_outlined,
-                  message: '该时间范围内暂无收支记录',
+                  message: context.tr('该时间范围内暂无收支记录'),
                 ),
         ),
       ],
@@ -600,7 +641,7 @@ class _RangeChipState extends State<_RangeChip> {
         : theme.colorScheme.onSurface;
     return PopupMenuButton<_RangePick>(
       key: const Key('report_range'),
-      tooltip: '时间范围',
+      tooltip: context.tr('时间范围'),
       onSelected: _select,
       itemBuilder: (context) => _items(context),
       child: Container(
@@ -647,43 +688,52 @@ class _RangeChipState extends State<_RangeChip> {
     return [
       PopupMenuItem(
         value: const _RangePick(_RangeKind.thisMonth),
-        child: Text('本月 · ${now.year}年${now.month}月'),
+        child: Text(
+          context.tf('本月 · {month}', {
+            'month': monthKeyLabel(
+              context,
+              '${now.year}-${now.month.toString().padLeft(2, '0')}',
+            ),
+          }),
+        ),
       ),
       PopupMenuItem(
         value: const _RangePick(_RangeKind.thisYear),
-        child: Text('本年 · ${now.year}年'),
+        child: Text(
+          context.tf('本年 · {year}', {'year': yearLabel(context, now.year)}),
+        ),
       ),
       const PopupMenuDivider(),
       if (widget.months.isNotEmpty) ...[
         PopupMenuItem<_RangePick>(
           enabled: false,
           height: 36,
-          child: Text('按自然月份', style: headerStyle),
+          child: Text(context.tr('按自然月份'), style: headerStyle),
         ),
         for (final m in widget.months)
           PopupMenuItem(
             value: _RangePick(_RangeKind.month, key: m),
-            child: Text(_monthLabel(m)),
+            child: Text(monthKeyLabel(context, m)),
           ),
         PopupMenuItem<_RangePick>(
           enabled: false,
           height: 36,
-          child: Text('按自然年份', style: headerStyle),
+          child: Text(context.tr('按自然年份'), style: headerStyle),
         ),
         for (final y in years)
           PopupMenuItem(
             value: _RangePick(_RangeKind.year, key: y),
-            child: Text('$y年'),
+            child: Text(yearLabel(context, int.tryParse(y) ?? 0)),
           ),
         const PopupMenuDivider(),
       ],
-      const PopupMenuItem(
-        value: _RangePick(_RangeKind.custom),
-        child: Text('自定义范围…'),
+      PopupMenuItem(
+        value: const _RangePick(_RangeKind.custom),
+        child: Text(context.tr('自定义范围…')),
       ),
-      const PopupMenuItem(
-        value: _RangePick(_RangeKind.all),
-        child: Text('全部时间'),
+      PopupMenuItem(
+        value: const _RangePick(_RangeKind.all),
+        child: Text(context.tr('全部时间')),
       ),
     ];
   }
@@ -724,10 +774,10 @@ class _RangeChipState extends State<_RangeChip> {
       initialDateRange: widget.from != null && widget.to != null
           ? DateTimeRange(start: widget.from!, end: widget.to!)
           : null,
-      helpText: '选择收支时间范围',
+      helpText: context.tr('选择收支时间范围'),
       // 全屏日历模式的确认按钮文案取 saveText（confirmText 仅输入模式用）。
-      saveText: '确定',
-      cancelText: '取消',
+      saveText: context.tr('确定'),
+      cancelText: context.tr('取消'),
     );
     if (picked == null || !mounted) return;
     _pickRange(
@@ -768,7 +818,7 @@ class _TrialBalance extends StatelessWidget {
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Text(
-                  balanced ? '试算平衡' : '存在不平衡',
+                  balanced ? context.tr('试算平衡') : context.tr('存在不平衡'),
                   style: theme.textTheme.titleMedium,
                 ),
               ),
@@ -782,25 +832,27 @@ class _TrialBalance extends StatelessWidget {
             children: [
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('不平衡交易（不含 complex）'),
-                trailing: Text('${report.unbalancedCount} 笔'),
+                title: Text(context.tr('不平衡交易（不含 complex）')),
+                trailing: Text(context.plural('{n} 笔', report.unbalancedCount)),
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('complex 交易（已跳过）'),
-                trailing: Text('${report.complexCount} 笔'),
+                title: Text(context.tr('complex 交易（已跳过）')),
+                trailing: Text(context.plural('{n} 笔', report.complexCount)),
               ),
               const Divider(),
               for (final e in report.trialResiduals.entries)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text('${e.key} 总差额'),
+                  title: Text(
+                    context.tf('{currency} 总差额', {'currency': e.key}),
+                  ),
                   trailing: AmountText(e.value, currency: e.key),
                 ),
               if (report.trialResiduals.isEmpty)
-                const ListTile(
+                ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text('暂无交易'),
+                  title: Text(context.tr('暂无交易')),
                 ),
             ],
           ),
@@ -884,7 +936,7 @@ class _Section extends StatelessWidget {
           Row(
             children: [
               Text(
-                '$title合计',
+                context.tf('{title}合计', {'title': title}),
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -1034,12 +1086,4 @@ class _Line extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 月份 key（YYYY-MM）→ `2026年12月`。
-String _monthLabel(String month) {
-  final p = month.split('-');
-  if (p.length != 2) return month;
-  final m = int.tryParse(p[1]);
-  return m == null ? month : '${p[0]}年$m月';
 }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
@@ -72,7 +73,7 @@ class InvestmentDetailPage extends StatelessWidget {
               IconButton(
                 key: const Key('detail_update_price'),
                 icon: const Icon(Icons.price_change_outlined),
-                tooltip: '更新净值/价格',
+                tooltip: context.tr('更新净值/价格'),
                 onPressed: onUpdatePrices,
               ),
             ],
@@ -83,7 +84,7 @@ class InvestmentDetailPage extends StatelessWidget {
               if (isClosed) ...[
                 SectionCard(
                   child: Text(
-                    '所属投资平台已关闭，当前为只读；请在账户页重新开启后再交易。',
+                    context.tr('所属投资平台已关闭，当前为只读；请在账户页重新开启后再交易。'),
                     key: const Key('detail_broker_closed'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.muted,
@@ -101,56 +102,64 @@ class InvestmentDetailPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      '${holding.units.toPlainString()} ${info?.type == 'fund' ? '份' : '股'}'
-                      ' · 成本 ${holding.averageCost.toPlainString(minScale: 2)} ${holding.costCurrency}',
+                      context.tf('{units} {unit} · 成本 {cost} {currency}', {
+                        'units': holding.units.toPlainString(),
+                        'unit': context.tr(info?.type == 'fund' ? '份' : '股'),
+                        'cost': holding.averageCost.toPlainString(minScale: 2),
+                        'currency': holding.costCurrency,
+                      }),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     _amountRow(
                       context,
-                      '持仓成本',
+                      context.tr('持仓成本'),
                       holding.costBasis,
                       holding.costCurrency,
                     ),
                     _amountRow(
                       context,
-                      '持仓市值',
+                      context.tr('持仓市值'),
                       holding.marketValue,
                       holding.marketCurrency,
                     ),
                     if (holding.hasCurrencyMismatch)
                       _amountRow(
                         context,
-                        '浮动盈亏',
+                        context.tr('浮动盈亏'),
                         null,
                         holding.costCurrency,
-                        unconvertedLabel:
-                            '成本 ${holding.costCurrency} 与报价 '
-                            '${holding.marketCurrency} 币种不同，未折算',
+                        unconvertedLabel: context.tf(
+                          '成本 {costCurrency} 与报价 {marketCurrency} 币种不同，未折算',
+                          {
+                            'costCurrency': holding.costCurrency,
+                            'marketCurrency': holding.marketCurrency,
+                          },
+                        ),
                       )
                     else
                       _amountRow(
                         context,
-                        '浮动盈亏',
+                        context.tr('浮动盈亏'),
                         holding.unrealizedGain,
                         holding.costCurrency,
                         colored: true,
                       ),
                     _multiAmountRow(
                       context,
-                      '累计分红',
+                      context.tr('累计分红'),
                       dividends,
                       rowKey: 'detail_dividends',
                     ),
                     _multiAmountRow(
                       context,
-                      '已实现盈亏',
+                      context.tr('已实现盈亏'),
                       realized,
                       rowKey: 'detail_realized_gain',
                       colored: true,
                     ),
                     _multiAmountRow(
                       context,
-                      '累计收益',
+                      context.tr('累计收益'),
                       totalReturn,
                       rowKey: 'detail_total_return',
                       colored: true,
@@ -159,7 +168,7 @@ class InvestmentDetailPage extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: AppSpacing.xs),
                         child: Text(
-                          '累计分红与已实现盈亏按当前证券账户统计（不含其他平台）',
+                          context.tr('累计分红与已实现盈亏按当前证券账户统计（不含其他平台）'),
                           key: const Key('detail_security_aggregate_note'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.muted,
@@ -169,8 +178,7 @@ class InvestmentDetailPage extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: AppSpacing.xs),
                       child: Text(
-                        '累计收益 = 浮动盈亏 + 已实现盈亏 + 累计分红；'
-                        '除息导致的价格回落不是亏损',
+                        context.tr('累计收益 = 浮动盈亏 + 已实现盈亏 + 累计分红；除息导致的价格回落不是亏损'),
                         key: const Key('detail_total_return_note'),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.muted,
@@ -179,15 +187,20 @@ class InvestmentDetailPage extends StatelessWidget {
                     ),
                     if (holding.price == null)
                       Text(
-                        '净值未更新，当前按成本估值',
+                        context.tr('净值未更新，当前按成本估值'),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.muted,
                         ),
                       )
                     else
                       Text(
-                        '价格 ${holding.price!.amount.number.toPlainString(minScale: 2)}'
-                        ' ${holding.price!.amount.currency}（${holding.price!.date}）',
+                        context.tf('价格 {price} {currency}（{date}）', {
+                          'price': holding.price!.amount.number.toPlainString(
+                            minScale: 2,
+                          ),
+                          'currency': holding.price!.amount.currency,
+                          'date': holding.price!.date,
+                        }),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.muted,
                         ),
@@ -203,7 +216,7 @@ class InvestmentDetailPage extends StatelessWidget {
                       key: const Key('detail_buy'),
                       onPressed: isClosed ? null : onBuy,
                       icon: const Icon(Icons.add),
-                      label: const Text('买入'),
+                      label: Text(context.tr('买入')),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -212,7 +225,7 @@ class InvestmentDetailPage extends StatelessWidget {
                       key: const Key('detail_sell'),
                       onPressed: isClosed ? null : onSell,
                       icon: const Icon(Icons.remove),
-                      label: const Text('卖出'),
+                      label: Text(context.tr('卖出')),
                     ),
                   ),
                 ],
@@ -225,7 +238,7 @@ class InvestmentDetailPage extends StatelessWidget {
                       key: const Key('detail_cash_dividend'),
                       onPressed: isClosed ? null : onCashDividend,
                       icon: const Icon(Icons.payments_outlined),
-                      label: const Text('现金分红'),
+                      label: Text(context.tr('现金分红')),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -234,7 +247,7 @@ class InvestmentDetailPage extends StatelessWidget {
                       key: const Key('detail_reinvest_dividend'),
                       onPressed: isClosed ? null : onReinvestDividend,
                       icon: const Icon(Icons.autorenew),
-                      label: const Text('红利再投'),
+                      label: Text(context.tr('红利再投')),
                     ),
                   ),
                 ],
@@ -246,14 +259,17 @@ class InvestmentDetailPage extends StatelessWidget {
                   key: const Key('detail_adjust_position'),
                   onPressed: isClosed ? null : onAdjust,
                   icon: const Icon(Icons.tune_outlined),
-                  label: const Text('调整份额/每份成本'),
+                  label: Text(context.tr('调整份额/每份成本')),
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
               SectionCard(
-                title: Text('交易记录', style: theme.textTheme.titleMedium),
+                title: Text(
+                  context.tr('交易记录'),
+                  style: theme.textTheme.titleMedium,
+                ),
                 child: transactions.isEmpty
-                    ? const Text('暂无交易')
+                    ? Text(context.tr('暂无交易'))
                     : Column(
                         children: [
                           for (final (index, entry) in transactions.indexed)
@@ -264,7 +280,7 @@ class InvestmentDetailPage extends StatelessWidget {
                                 onTap: () => onEdit(entry),
                                 title: Text(
                                   entry.txn.narration.isEmpty
-                                      ? '投资交易'
+                                      ? context.tr('投资交易')
                                       : entry.txn.narration,
                                 ),
                                 subtitle: Text(entry.txn.date),
@@ -280,7 +296,7 @@ class InvestmentDetailPage extends StatelessWidget {
                                         'detail_edit_transaction_$index',
                                       ),
                                       icon: const Icon(Icons.edit_outlined),
-                                      tooltip: '编辑投资记录',
+                                      tooltip: context.tr('编辑投资记录'),
                                       onPressed: () => onEdit(entry),
                                     ),
                                   ],
@@ -292,9 +308,12 @@ class InvestmentDetailPage extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               SectionCard(
-                title: Text('净值记录', style: theme.textTheme.titleMedium),
+                title: Text(
+                  context.tr('净值记录'),
+                  style: theme.textTheme.titleMedium,
+                ),
                 child: prices.isEmpty
-                    ? const Text('暂无净值记录')
+                    ? Text(context.tr('暂无净值记录'))
                     : Column(
                         children: [
                           for (final price in prices)
@@ -302,7 +321,11 @@ class InvestmentDetailPage extends StatelessWidget {
                               contentPadding: EdgeInsets.zero,
                               title: Text(price.amount.toString()),
                               subtitle: Text(
-                                '${price.date}${price.fromPriceDirective ? '' : ' · 来自交易'}',
+                                price.fromPriceDirective
+                                    ? price.date
+                                    : context.tf('{date} · 来自交易', {
+                                        'date': price.date,
+                                      }),
                               ),
                             ),
                         ],
@@ -368,7 +391,7 @@ class InvestmentDetailPage extends StatelessWidget {
             Text(label),
             const Spacer(),
             Text(
-              unconvertedLabel ?? '未折算',
+              unconvertedLabel ?? context.tr('未折算'),
               key: const Key('detail_unrealized_gain_unconverted'),
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: colors.muted),
