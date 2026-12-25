@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'account_entry_helpers.dart';
 import 'llm_entry_dialog.dart';
@@ -239,7 +240,9 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
         return Amount(Decimal.parse(value), currency.trim());
       } on Object {
         if (strict) {
-          throw FormatException('金额格式不正确: $value');
+          throw FormatException(
+            context.tf('金额格式不正确: {value}', {'value': value}),
+          );
         }
         return null;
       }
@@ -251,7 +254,9 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     if (costText.isNotEmpty) {
       final date = row.costDate.text.trim();
       if (date.isNotEmpty && !isValidIsoDate(date)) {
-        if (strict) throw const FormatException('成本日期应为有效的 YYYY-MM-DD');
+        if (strict) {
+          throw FormatException(context.tr('成本日期应为有效的 YYYY-MM-DD'));
+        }
       } else {
         try {
           cost = Cost(
@@ -266,7 +271,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     } else if (strict &&
         (row.costDate.text.trim().isNotEmpty ||
             row.costCurrency.text.trim() != 'CNY')) {
-      throw const FormatException('填写成本日期前请先填写成本价');
+      throw FormatException(context.tr('填写成本日期前请先填写成本价'));
     }
     final price = parseAmount(row.priceAmount.text, row.priceCurrency.text);
     final posting = Posting(row.account!, amount, cost, price);
@@ -280,7 +285,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
   void _submit() {
     final date = _date.text.trim();
     if (!isValidIsoDate(date)) {
-      setState(() => _amountError = '日期应为有效的 YYYY-MM-DD');
+      setState(() => _amountError = context.tr('日期应为有效的 YYYY-MM-DD'));
       return;
     }
     final postings = <Posting>[];
@@ -294,7 +299,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
       return;
     }
     if (postings.length < 2) {
-      setState(() => _amountError = '请至少选择两条分录（账户）后再入账');
+      setState(() => _amountError = context.tr('请至少选择两条分录（账户）后再入账'));
       return;
     }
     Navigator.pop(
@@ -349,15 +354,17 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
         leading: IconButton(
           key: const Key('editor_close'),
           icon: const Icon(Icons.close),
-          tooltip: '放弃',
+          tooltip: context.tr('放弃'),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(widget.initial == null ? '记一笔' : '编辑交易'),
+        title: Text(
+          widget.initial == null ? context.tr('记一笔') : context.tr('编辑交易'),
+        ),
         actions: [
           IconButton(
             key: const Key('editor_ai'),
             icon: const Icon(Icons.auto_awesome),
-            tooltip: 'AI 填充（自然语言生成）',
+            tooltip: context.tr('AI 填充（自然语言生成）'),
             onPressed: _aiFill,
           ),
         ],
@@ -386,7 +393,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                 child: TextButton(
                   key: const Key('editor_cancel'),
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
+                  child: Text(context.tr('取消')),
                 ),
               ),
               const SizedBox(width: AppSpacing.md),
@@ -395,7 +402,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                 child: FilledButton(
                   key: const Key('editor_submit'),
                   onPressed: _submit,
-                  child: const Text('入账'),
+                  child: Text(context.tr('入账')),
                 ),
               ),
             ],
@@ -425,14 +432,16 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
             Row(
               children: [
                 Text(
-                  widget.initial == null ? '记一笔' : '编辑交易',
+                  widget.initial == null
+                      ? context.tr('记一笔')
+                      : context.tr('编辑交易'),
                   style: theme.textTheme.titleLarge,
                 ),
                 const Spacer(),
                 IconButton(
                   key: const Key('editor_ai'),
                   icon: const Icon(Icons.auto_awesome),
-                  tooltip: 'AI 填充（自然语言生成）',
+                  tooltip: context.tr('AI 填充（自然语言生成）'),
                   onPressed: _aiFill,
                 ),
               ],
@@ -448,13 +457,13 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                 TextButton(
                   key: const Key('editor_cancel'),
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
+                  child: Text(context.tr('取消')),
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 FilledButton(
                   key: const Key('editor_submit'),
                   onPressed: _submit,
-                  child: const Text('入账'),
+                  child: Text(context.tr('入账')),
                 ),
               ],
             ),
@@ -480,13 +489,13 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
             child: Text(
-              '还没有账户，点击账户选择栏即可新增并选中',
+              context.tr('还没有账户，点击账户选择栏即可新增并选中'),
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
         // hero 金额卡：与第一行分录双向联动。
         SectionCard(
-          title: Text('金额', style: theme.textTheme.titleMedium),
+          title: Text(context.tr('金额'), style: theme.textTheme.titleMedium),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
@@ -533,7 +542,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(
-                    '默认填入第一行分录金额',
+                    context.tr('默认填入第一行分录金额'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.muted,
                     ),
@@ -545,7 +554,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
         const SizedBox(height: AppSpacing.md),
         // 基本信息。
         SectionCard(
-          title: Text('基本信息', style: theme.textTheme.titleMedium),
+          title: Text(context.tr('基本信息'), style: theme.textTheme.titleMedium),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -554,11 +563,11 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                 key: const Key('editor_date'),
                 controller: _date,
                 decoration: InputDecoration(
-                  labelText: '日期 YYYY-MM-DD',
+                  labelText: context.tr('日期 YYYY-MM-DD'),
                   suffixIcon: IconButton(
                     key: const Key('editor_date_pick'),
                     icon: const Icon(Icons.calendar_today_outlined),
-                    tooltip: '选择日期',
+                    tooltip: context.tr('选择日期'),
                     onPressed: _pickDate,
                   ),
                 ),
@@ -567,13 +576,13 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
               TextField(
                 key: const Key('editor_payee'),
                 controller: _payee,
-                decoration: const InputDecoration(labelText: '收款方（可空）'),
+                decoration: InputDecoration(labelText: context.tr('收款方（可空）')),
               ),
               const SizedBox(height: AppSpacing.md),
               TextField(
                 key: const Key('editor_narration'),
                 controller: _narration,
-                decoration: const InputDecoration(labelText: '摘要'),
+                decoration: InputDecoration(labelText: context.tr('摘要')),
               ),
             ],
           ),
@@ -581,7 +590,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
         const SizedBox(height: AppSpacing.md),
         // 分录行 + 实时平衡指示。
         SectionCard(
-          title: Text('分录', style: theme.textTheme.titleMedium),
+          title: Text(context.tr('分录'), style: theme.textTheme.titleMedium),
           trailing: _BalanceBadge(preview: _preview()),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -614,13 +623,15 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
                     key: const Key('editor_add_row'),
                     onPressed: () => setState(() => _rows.add(_PostingRow())),
                     icon: const Icon(Icons.add),
-                    label: const Text('添加账户行'),
+                    label: Text(context.tr('添加账户行')),
                   ),
                   TextButton.icon(
                     key: const Key('editor_advanced'),
                     onPressed: () => setState(() => _advanced = !_advanced),
                     icon: const Icon(Icons.tune, size: 18),
-                    label: Text(_advanced ? '隐藏成本/价格' : '成本/价格'),
+                    label: Text(
+                      _advanced ? context.tr('隐藏成本/价格') : context.tr('成本/价格'),
+                    ),
                   ),
                 ],
               ),
@@ -643,7 +654,7 @@ class _CurrencyChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupMenuButton<String>(
       key: const Key('editor_currency_top'),
-      tooltip: '货币',
+      tooltip: context.tr('货币'),
       padding: EdgeInsets.zero,
       onSelected: (v) {
         controller.text = v;
@@ -715,8 +726,8 @@ class _PostingRowEditor extends StatelessWidget {
       key: Key('editor_account_$index'),
       accounts: accounts,
       value: row.account,
-      label: '账户',
-      hintText: '选择账户',
+      label: context.tr('账户'),
+      hintText: context.tr('选择账户'),
       enabled: accounts.isNotEmpty || onAddAccount != null,
       onAddAccount: onAddAccount,
       onSelected: (v) {
@@ -730,7 +741,9 @@ class _PostingRowEditor extends StatelessWidget {
       key: Key('editor_amount_$index'),
       controller: row.amount,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(labelText: index == 0 ? '金额' : '金额（留空自动平衡）'),
+      decoration: InputDecoration(
+        labelText: index == 0 ? context.tr('金额') : context.tr('金额（留空自动平衡）'),
+      ),
       onChanged: (_) => onAmountChanged(),
     );
 
@@ -739,7 +752,7 @@ class _PostingRowEditor extends StatelessWidget {
       child: TextField(
         key: Key('editor_currency_$index'),
         controller: row.currency,
-        decoration: const InputDecoration(labelText: '货币'),
+        decoration: InputDecoration(labelText: context.tr('货币')),
         onChanged: (_) => onCurrencyChanged(),
       ),
     );
@@ -747,7 +760,7 @@ class _PostingRowEditor extends StatelessWidget {
     final removeButton = IconButton(
       key: Key('editor_remove_$index'),
       icon: const Icon(Icons.remove_circle_outline),
-      tooltip: '删除此行',
+      tooltip: context.tr('删除此行'),
       onPressed: onRemove,
     );
 
@@ -767,7 +780,7 @@ class _PostingRowEditor extends StatelessWidget {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(labelText: '每份成本'),
+                    decoration: InputDecoration(labelText: context.tr('每份成本')),
                     onChanged: (_) => onCurrencyChanged(),
                   ),
                 ),
@@ -776,7 +789,7 @@ class _PostingRowEditor extends StatelessWidget {
                   child: TextField(
                     key: Key('editor_cost_currency_$index'),
                     controller: row.costCurrency,
-                    decoration: const InputDecoration(labelText: '成本货币'),
+                    decoration: InputDecoration(labelText: context.tr('成本货币')),
                     onChanged: (_) => onCurrencyChanged(),
                   ),
                 ),
@@ -785,7 +798,9 @@ class _PostingRowEditor extends StatelessWidget {
                   child: TextField(
                     key: Key('editor_cost_date_$index'),
                     controller: row.costDate,
-                    decoration: const InputDecoration(labelText: '成本日期（可空）'),
+                    decoration: InputDecoration(
+                      labelText: context.tr('成本日期（可空）'),
+                    ),
                     onChanged: (_) => onCurrencyChanged(),
                   ),
                 ),
@@ -804,7 +819,9 @@ class _PostingRowEditor extends StatelessWidget {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(labelText: '每份成交价 @'),
+                    decoration: InputDecoration(
+                      labelText: context.tr('每份成交价 @'),
+                    ),
                     onChanged: (_) => onCurrencyChanged(),
                   ),
                 ),
@@ -813,7 +830,7 @@ class _PostingRowEditor extends StatelessWidget {
                   child: TextField(
                     key: Key('editor_price_currency_$index'),
                     controller: row.priceCurrency,
-                    decoration: const InputDecoration(labelText: '价格货币'),
+                    decoration: InputDecoration(labelText: context.tr('价格货币')),
                     onChanged: (_) => onCurrencyChanged(),
                   ),
                 ),
@@ -878,7 +895,7 @@ class _BalanceBadge extends StatelessWidget {
           Icon(Icons.edit_note_outlined, size: 14, color: colors.muted),
           const SizedBox(width: AppSpacing.xs),
           Text(
-            '待填写',
+            context.tr('待填写'),
             style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
           ),
         ],
@@ -891,7 +908,7 @@ class _BalanceBadge extends StatelessWidget {
           Icon(Icons.autorenew, size: 14, color: colors.muted),
           const SizedBox(width: AppSpacing.xs),
           Text(
-            '自动平衡',
+            context.tr('自动平衡'),
             style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
           ),
         ],
@@ -904,7 +921,7 @@ class _BalanceBadge extends StatelessWidget {
           Icon(Icons.check_circle_outline, size: 14, color: colors.income),
           const SizedBox(width: AppSpacing.xs),
           Text(
-            '已平衡',
+            context.tr('已平衡'),
             style: theme.textTheme.bodySmall?.copyWith(color: colors.income),
           ),
         ],
@@ -920,7 +937,9 @@ class _BalanceBadge extends StatelessWidget {
         Icon(Icons.error_outline, size: 14, color: colors.expense),
         const SizedBox(width: AppSpacing.xs),
         Text(
-          '差额 ${formatCurrencyValue(residual.value)} ${residual.key}',
+          context.tf('差额 {amount}', {
+            'amount': '${formatCurrencyValue(residual.value)} ${residual.key}',
+          }),
           style: theme.textTheme.bodySmall?.copyWith(color: colors.expense),
         ),
       ],

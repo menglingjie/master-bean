@@ -621,7 +621,7 @@ class _RangeChipState extends State<_RangeChip> {
             const Icon(Icons.date_range, size: 18),
             const SizedBox(width: AppSpacing.xs),
             Text(
-              formatDateRangeLabel(widget.from, widget.to),
+              formatDateRangeLabel(context, widget.from, widget.to),
               style: theme.textTheme.labelLarge?.copyWith(
                 color: fg,
                 fontWeight: _filtered ? FontWeight.w600 : null,

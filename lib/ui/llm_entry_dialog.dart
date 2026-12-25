@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 
@@ -47,7 +48,11 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
   bool _busy = false;
   String? _error;
 
-  static const _examples = ['午饭 35 元', '昨天打车 12.5', '工资 20000'];
+  List<String> get _examples => [
+    context.tr('午饭 35 元'),
+    context.tr('昨天打车 12.5'),
+    context.tr('工资 20000'),
+  ];
 
   bool get _configured => LlmConfig.load() != null;
 
@@ -112,7 +117,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
   }) async {
     final config = LlmConfig.load();
     if (config == null) {
-      throw StateError('未配置 LLM，请先在设置中填写 API 地址与模型');
+      throw StateError(context.tr('未配置 LLM，请先在设置中填写 API 地址与模型'));
     }
     return LlmClient(
       config,
@@ -128,7 +133,9 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
     final config = LlmConfig.load();
     final uri = config == null ? null : Uri.tryParse(config.baseUrl);
     final host = uri?.host;
-    final service = host == null || host.isEmpty ? '你配置的 LLM 服务' : host;
+    final service = host == null || host.isEmpty
+        ? context.tr('你配置的 LLM 服务')
+        : host;
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -136,14 +143,17 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
         final theme = Theme.of(dialogContext);
         return AlertDialog(
           key: const Key('llm_mask_dialog'),
-          title: const Text('已暂停发送：有内容无法安全脱敏'),
+          title: Text(context.tr('已暂停发送：有内容无法安全脱敏')),
           content: SizedBox(
             width: 420,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('你的描述尚未发送给 LLM。', style: theme.textTheme.bodyMedium),
+                Text(
+                  context.tr('你的描述尚未发送给 LLM。'),
+                  style: theme.textTheme.bodyMedium,
+                ),
                 if (error.issues.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.sm),
                   for (final issue in error.issues.take(4))
@@ -158,7 +168,9 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                     ),
                   if (error.issues.length > 4)
                     Text(
-                      '· 还有 ${error.issues.length - 4} 项未安全处理',
+                      context.tf('· 还有 {n} 项未安全处理', {
+                        'n': error.issues.length - 4,
+                      }),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.error,
                       ),
@@ -166,13 +178,15 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                 ],
                 const SizedBox(height: AppSpacing.md),
                 Text(
-                  '建议返回并改为标准金额格式，例如「20000元」「35.50元」。',
+                  context.tr('建议返回并改为标准金额格式，例如「20000元」「35.50元」。'),
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  '如果选择仅本次发送原文，描述中的所有金额和其他内容'
-                  '都会发送给 $service，且不会保存这次选择。',
+                  context.tf(
+                    '如果选择仅本次发送原文，描述中的所有金额和其他内容都会发送给 {service}，且不会保存这次选择。',
+                    {'service': service},
+                  ),
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -185,12 +199,12 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                 foregroundColor: theme.colorScheme.error,
               ),
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('仅本次发送原文'),
+              child: Text(context.tr('仅本次发送原文')),
             ),
             FilledButton(
               key: const Key('llm_mask_edit'),
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('返回修改'),
+              child: Text(context.tr('返回修改')),
             ),
           ],
         );
@@ -233,7 +247,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                 ),
               ),
             ),
-          Text('一句话记账', style: theme.textTheme.titleLarge),
+          Text(context.tr('一句话记账'), style: theme.textTheme.titleLarge),
           const SizedBox(height: AppSpacing.lg),
           TextField(
             key: const Key('llm_input'),
@@ -242,9 +256,9 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
             enabled: !_busy,
             maxLines: 2,
             minLines: 1,
-            decoration: const InputDecoration(
-              hintText: '如：午饭 35 元 / 昨天打车 12.5 / 工资 20000',
-              labelText: '用自然语言描述这笔账',
+            decoration: InputDecoration(
+              hintText: context.tr('如：午饭 35 元 / 昨天打车 12.5 / 工资 20000'),
+              labelText: context.tr('用自然语言描述这笔账'),
             ),
             onSubmitted: (_) => _generate(),
           ),
@@ -280,13 +294,16 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: Text(
-                    '未配置 LLM',
+                    context.tr('未配置 LLM'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.error,
                     ),
                   ),
                 ),
-                TextButton(onPressed: _openSettings, child: const Text('去设置')),
+                TextButton(
+                  onPressed: _openSettings,
+                  child: Text(context.tr('去设置')),
+                ),
               ],
             ),
           ],
@@ -300,7 +317,10 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Text('正在请 LLM 生成…', style: theme.textTheme.bodySmall),
+                Text(
+                  context.tr('正在请 LLM 生成…'),
+                  style: theme.textTheme.bodySmall,
+                ),
               ],
             ),
           ],
@@ -316,7 +336,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
           if (!_busy && _error == null && _configured) ...[
             const SizedBox(height: AppSpacing.sm),
             Text(
-              '生成后会进入记账页面，确认或修改后再保存。',
+              context.tr('生成后会进入记账页面，确认或修改后再保存。'),
               style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
             ),
           ],
@@ -326,7 +346,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
               Expanded(
                 child: TextButton(
                   onPressed: _busy ? null : () => Navigator.pop(context),
-                  child: const Text('取消'),
+                  child: Text(context.tr('取消')),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -336,7 +356,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                   key: const Key('llm_generate'),
                   onPressed: _busy ? null : _generate,
                   icon: const Icon(Icons.auto_awesome, size: 18),
-                  label: const Text('生成'),
+                  label: Text(context.tr('生成')),
                 ),
               ),
             ],

@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/app_localizations.dart';
+import '../../l10n/date_labels.dart';
+
 /// 日期 → YYYY-MM-DD（账本日期同为定长 ISO 字符串，可直接字典序比较）。
 String isoDateOf(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-'
@@ -21,22 +24,23 @@ String? fullMonthKeyOf(DateTime? from, DateTime? to) {
   return null;
 }
 
-/// 范围标签：整月 → `2026年12月`；整年 → `2026年`；
+/// 范围标签：整月 → `2026年12月` / `Dec 2026`；整年 → `2026年` / `2026`；
 /// 其余 → `起 ~ 止`（同日只显示一天）；无范围 → `全部时间`。
-String formatDateRangeLabel(DateTime? from, DateTime? to) {
-  if (from == null || to == null) return '全部时间';
+String formatDateRangeLabel(
+  BuildContext context,
+  DateTime? from,
+  DateTime? to,
+) {
+  if (from == null || to == null) return context.tr('全部时间');
   final monthKey = fullMonthKeyOf(from, to);
-  if (monthKey != null) {
-    final month = int.tryParse(monthKey.substring(5));
-    return month == null ? monthKey : '${from.year}年$month月';
-  }
+  if (monthKey != null) return monthKeyLabel(context, monthKey);
   final fullYear =
       from.day == 1 &&
       from.month == 1 &&
       to.day == 31 &&
       to.month == 12 &&
       from.year == to.year;
-  if (fullYear) return '${from.year}年';
+  if (fullYear) return yearLabel(context, from.year);
   final f = isoDateOf(from);
   final t = isoDateOf(to);
   return f == t ? f : '$f ~ $t';

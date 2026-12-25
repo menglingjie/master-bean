@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../android_ledger_file.dart';
 import '../app_update.dart';
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import '../locale_controller.dart';
 import 'account_entry_helpers.dart';
@@ -177,11 +178,11 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         mode: LaunchMode.externalApplication,
       );
       if (!opened && mounted) {
-        _showError('无法打开下载页面', '系统未找到可用浏览器');
+        _showError(context.tr('无法打开下载页面'), context.tr('系统未找到可用浏览器'));
       }
     } on Object catch (e, st) {
       AppLogger.instance.error('update.open_failed', e, stackTrace: st);
-      if (mounted) _showError('无法打开下载页面', e);
+      if (mounted) _showError(context.tr('无法打开下载页面'), e);
     }
   }
 
@@ -216,7 +217,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     try {
       controller.addTransaction(txn);
     } on Object catch (e) {
-      _showError('入账失败', e);
+      _showError(context.tr('入账失败'), e);
     }
   }
 
@@ -254,7 +255,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     try {
       controller.addTransaction(txn);
     } on Object catch (e) {
-      _showError('入账失败', e);
+      _showError(context.tr('入账失败'), e);
     }
   }
 
@@ -276,14 +277,14 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('复杂交易（只读）'),
+          title: Text(context.tr('复杂交易（只读）')),
           content: SingleChildScrollView(
             child: SelectableText(entry.rawLines.join('\n')),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
+              child: Text(context.tr('关闭')),
             ),
           ],
         ),
@@ -302,7 +303,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     try {
       controller.updateTransaction(entry, txn);
     } on Object catch (e) {
-      _showError('保存修改失败', e);
+      _showError(context.tr('保存修改失败'), e);
     }
   }
 
@@ -312,7 +313,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }) async {
     if (holding != null &&
         controller.isBrokerClosedByAccount(holding.brokerAccount)) {
-      _showError('投资平台已关闭', '请先在账户页重新开启平台后再操作');
+      _showError(context.tr('投资平台已关闭'), context.tr('请先在账户页重新开启平台后再操作'));
       return;
     }
     if (action == InvestmentEditorAction.sell &&
@@ -323,7 +324,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                   !controller.isBrokerClosedByAccount(h.brokerAccount),
             )
             .isEmpty) {
-      _showError('无法卖出', '当前没有可卖出的持仓');
+      _showError(context.tr('无法卖出'), context.tr('当前没有可卖出的持仓'));
       return;
     }
     final result = await showInvestmentEditor(
@@ -359,7 +360,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       }
       controller.addTransaction(result.transaction);
     } on Object catch (e) {
-      _showError('投资入账失败', e);
+      _showError(context.tr('投资入账失败'), e);
     }
   }
 
@@ -369,7 +370,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }) async {
     if (holding != null &&
         controller.isBrokerClosedByAccount(holding.brokerAccount)) {
-      _showError('投资平台已关闭', '请先在账户页重新开启平台后再操作');
+      _showError(context.tr('投资平台已关闭'), context.tr('请先在账户页重新开启平台后再操作'));
       return;
     }
     if (controller.investmentReport.holdings
@@ -379,7 +380,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               !controller.isBrokerClosedByAccount(h.brokerAccount),
         )
         .isEmpty) {
-      _showError('无法记录分红', '当前没有可记录分红的持仓');
+      _showError(context.tr('无法记录分红'), context.tr('当前没有可记录分红的持仓'));
       return;
     }
     final txn = await showDividendEditor(
@@ -392,7 +393,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     try {
       controller.addTransaction(txn, withInvestmentAccounts: true);
     } on Object catch (e) {
-      _showError('分红入账失败', e);
+      _showError(context.tr('分红入账失败'), e);
     }
   }
 
@@ -406,8 +407,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     try {
       if (changed.prices.isEmpty) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('没有需要更新的净值/价格')));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(context.tr('没有需要更新的净值/价格'))));
         }
         return;
       }
@@ -434,11 +436,15 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已更新 ${changed.prices.length} 项净值/价格')),
+          SnackBar(
+            content: Text(
+              context.plural('已更新 {n} 项净值/价格', changed.prices.length),
+            ),
+          ),
         );
       }
     } on Object catch (e) {
-      _showError('更新净值失败', e);
+      _showError(context.tr('更新净值失败'), e);
     }
   }
 
@@ -475,14 +481,18 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除交易'),
+        title: Text(context.tr('删除交易')),
         content: Text(
-          '确定删除「${entry.txn.narration.isEmpty ? entry.txn.date : entry.txn.narration}」吗？此操作保存后不可恢复。',
+          context.tf('确定删除「{name}」吗？此操作保存后不可恢复。', {
+            'name': entry.txn.narration.isEmpty
+                ? entry.txn.date
+                : entry.txn.narration,
+          }),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             key: const Key('delete_txn_confirm'),
@@ -490,7 +500,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
               backgroundColor: Theme.of(context).colorScheme.error,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.tr('删除')),
           ),
         ],
       ),
@@ -499,7 +509,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     try {
       controller.deleteTransaction(entry);
     } on Object catch (e) {
-      _showError('删除失败', e);
+      _showError(context.tr('删除失败'), e);
     }
   }
 
@@ -536,7 +546,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         cashCurrency: draft.cashCurrency,
       );
     } on Object catch (e) {
-      _showError('新增投资平台失败', e);
+      _showError(context.tr('新增投资平台失败'), e);
     }
   }
 
@@ -555,7 +565,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         name: draft.name,
       );
     } on Object catch (e) {
-      _showError('新增现金账户失败', e);
+      _showError(context.tr('新增现金账户失败'), e);
     }
   }
 
@@ -578,7 +588,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         quoteCurrency: draft.quoteCurrency,
       );
     } on Object catch (e) {
-      _showError('新增证券账户失败', e);
+      _showError(context.tr('新增证券账户失败'), e);
     }
   }
 
@@ -664,7 +674,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   }
 
   /// 返回按钮文案：账户页 → 投资页回账户；报表收支 → 交易页回报表。
-  String get _backTooltip => _returnTab == _tabAccounts ? '返回账户' : '返回报表';
+  String get _backTooltip =>
+      _returnTab == _tabAccounts ? context.tr('返回账户') : context.tr('返回报表');
 
   /// 返回按钮 key：区分来源，便于测试与无障碍定位。
   Key get _backKey => _returnTab == _tabAccounts
@@ -693,7 +704,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         name: result.$4 == (entry.name ?? '') ? null : result.$4,
       );
     } on Object catch (e) {
-      _showError('编辑账户失败', e);
+      _showError(context.tr('编辑账户失败'), e);
     }
   }
 
@@ -701,24 +712,26 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('关闭账户'),
+        title: Text(context.tr('关闭账户')),
         content: Text(
           entry.isBroker
-              ? '确定关闭「${entry.name ?? entry.account}」吗？'
-                    '平台及其现金、证券子账户会一并关闭；关闭后不能继续买卖或记账，'
-                    '历史持仓和报表仍保留，可随时重新开启。'
-              : '确定关闭「${entry.name ?? entry.account}」吗？'
-                    '关闭后不会再出现在记账账户列表中（历史交易保留）。',
+              ? context.tf(
+                  '确定关闭「{name}」吗？平台及其现金、证券子账户会一并关闭；关闭后不能继续买卖或记账，历史持仓和报表仍保留，可随时重新开启。',
+                  {'name': entry.name ?? entry.account},
+                )
+              : context.tf('确定关闭「{name}」吗？关闭后不会再出现在记账账户列表中（历史交易保留）。', {
+                  'name': entry.name ?? entry.account,
+                }),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             key: const Key('close_account_confirm'),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('关闭'),
+            child: Text(context.tr('关闭')),
           ),
         ],
       ),
@@ -727,7 +740,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     try {
       controller.closeAccount(entry);
     } on Object catch (e) {
-      _showError('关闭账户失败', e);
+      _showError(context.tr('关闭账户失败'), e);
     }
   }
 
@@ -735,23 +748,25 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('重新开启账户'),
+        title: Text(context.tr('重新开启账户')),
         content: Text(
           entry.isBroker
-              ? '确定重新开启「${entry.name ?? entry.account}」吗？'
-                    '平台及其现金、证券子账户会一并重新开启，之后可继续买卖和记账。'
-              : '确定重新开启「${entry.name ?? entry.account}」吗？'
-                    '重新开启后可继续记账，历史交易保留。',
+              ? context.tf('确定重新开启「{name}」吗？平台及其现金、证券子账户会一并重新开启，之后可继续买卖和记账。', {
+                  'name': entry.name ?? entry.account,
+                })
+              : context.tf('确定重新开启「{name}」吗？重新开启后可继续记账，历史交易保留。', {
+                  'name': entry.name ?? entry.account,
+                }),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             key: const Key('reopen_account_confirm'),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('重新开启'),
+            child: Text(context.tr('重新开启')),
           ),
         ],
       ),
@@ -760,7 +775,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     try {
       controller.reopenAccount(entry);
     } on Object catch (e) {
-      _showError('重新开启账户失败', e);
+      _showError(context.tr('重新开启账户失败'), e);
     }
   }
 
@@ -783,7 +798,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         negated: isNegatedAccount(entry.account),
       );
     } on Object catch (e) {
-      _showError('余额调整失败', e);
+      _showError(context.tr('余额调整失败'), e);
     }
   }
 
@@ -816,7 +831,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _adjustHolding(Holding holding) async {
     final account = controller.accountByPath(holding.account);
     if (account == null) {
-      _showError('持仓调整失败', '找不到证券账户 ${holding.account}');
+      _showError(
+        context.tr('持仓调整失败'),
+        context.tf('找不到证券账户 {account}', {'account': holding.account}),
+      );
       return;
     }
     await _adjustInvestmentPosition(account: account, holding: holding);
@@ -828,7 +846,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     Holding? holding,
   }) async {
     if (controller.closedAccounts.contains(account.account)) {
-      _showError('持仓调整失败', '账户已关闭，请先在账户页重新开启');
+      _showError(context.tr('持仓调整失败'), context.tr('账户已关闭，请先在账户页重新开启'));
       return;
     }
     final draft = await showDialog<InvestmentAdjustmentDraft>(
@@ -851,7 +869,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         acquiredDate: draft.acquiredDate,
       );
     } on Object catch (e) {
-      _showError('持仓调整失败', e);
+      _showError(context.tr('持仓调整失败'), e);
     }
   }
 
@@ -864,7 +882,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         if (opened == null || !mounted) return;
         // 系统文件选择器无法可靠按 .bean 过滤，选中后按扩展名校验。
         if (!isSupportedLedgerFileName(opened.name)) {
-          _showError('打开失败', '请选择 .bean、.beancount 或 .txt 账本文件');
+          _showError(
+            context.tr('打开失败'),
+            context.tr('请选择 .bean、.beancount 或 .txt 账本文件'),
+          );
           return;
         }
         controller.openText(
@@ -876,7 +897,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         return;
       }
       final file = await FilePicker.pickFile(
-        dialogTitle: '打开账本',
+        dialogTitle: context.tr('打开账本'),
         type: FileType.custom,
         allowedExtensions: _ledgerFileExtensions,
       );
@@ -891,7 +912,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         controller.openText(utf8.decode(bytes), null);
       }
     } on Object catch (e) {
-      _showError('打开失败', e);
+      _showError(context.tr('打开失败'), e);
     }
   }
 
@@ -918,7 +939,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         } else {
           // file_picker v13：saveFile 直接写入字节内容，返回保存位置
           final uri = await FilePicker.saveFile(
-            dialogTitle: '保存账本',
+            dialogTitle: context.tr('保存账本'),
             fileName: 'main.bean',
             bytes: Uint8List.fromList(utf8.encode(text)),
           );
@@ -930,9 +951,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('已保存')));
+          .showSnackBar(SnackBar(content: Text(context.tr('已保存'))));
     } on Object catch (e) {
-      _showError('保存失败', e);
+      _showError(context.tr('保存失败'), e);
     }
   }
 
@@ -948,7 +969,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           FloatingActionButton.small(
             key: const Key('ai_entry'),
             heroTag: 'ai_entry',
-            tooltip: '一句话记账（LLM）',
+            tooltip: context.tr('一句话记账（LLM）'),
             onPressed: _aiEntry,
             child: const Icon(Icons.auto_awesome),
           ),
@@ -958,7 +979,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
             heroTag: 'add_txn',
             onPressed: _addTransaction,
             icon: const Icon(Icons.add),
-            label: const Text('记账'),
+            label: Text(context.tr('记账')),
           ),
         ],
       ),
@@ -969,7 +990,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   String _ledgerTitle() {
     final path = controller.filePath;
     if (path == null) {
-      return controller.displayName ?? '未命名账本';
+      return controller.displayName ?? context.tr('未命名账本');
     }
     final name = path.replaceAll(r'\', '/').split('/').last;
     return name.isEmpty ? path : name;
@@ -1026,12 +1047,12 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                     IconButton(
                       key: const Key('settings'),
                       icon: const Icon(Icons.settings_outlined),
-                      tooltip: '设置',
+                      tooltip: context.tr('设置'),
                       onPressed: _openSettings,
                     ),
                     PopupMenuButton<String>(
                       key: const Key('ledger_menu'),
-                      tooltip: '账本操作',
+                      tooltip: context.tr('账本操作'),
                       icon: const Icon(Icons.more_vert),
                       onSelected: (value) {
                         switch (value) {
@@ -1045,13 +1066,13 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                             _save(saveAs: true);
                         }
                       },
-                      itemBuilder: (_) => const [
+                      itemBuilder: (_) => [
                         PopupMenuItem(
                           key: Key('new_ledger'),
                           value: 'new',
                           child: ListTile(
                             leading: Icon(Icons.note_add_outlined),
-                            title: Text('新建账本'),
+                            title: Text(context.tr('新建账本')),
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
@@ -1060,7 +1081,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                           value: 'open',
                           child: ListTile(
                             leading: Icon(Icons.folder_open_outlined),
-                            title: Text('打开账本'),
+                            title: Text(context.tr('打开账本')),
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
@@ -1069,7 +1090,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                           value: 'save',
                           child: ListTile(
                             leading: Icon(Icons.save_outlined),
-                            title: Text('保存'),
+                            title: Text(context.tr('保存')),
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
@@ -1078,7 +1099,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                           value: 'save_as',
                           child: ListTile(
                             leading: Icon(Icons.save_as_outlined),
-                            title: Text('另存为'),
+                            title: Text(context.tr('另存为')),
                             contentPadding: EdgeInsets.zero,
                           ),
                         ),
@@ -1094,22 +1115,22 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                             selectedIndex: _tab,
                             onDestinationSelected: _selectTab,
                             labelType: NavigationRailLabelType.all,
-                            destinations: const [
+                            destinations: [
                               NavigationRailDestination(
                                 icon: Icon(Icons.receipt_long_outlined),
-                                label: Text('交易'),
+                                label: Text(context.tr('交易')),
                               ),
                               NavigationRailDestination(
                                 icon: Icon(Icons.account_tree_outlined),
-                                label: Text('账户'),
+                                label: Text(context.tr('账户')),
                               ),
                               NavigationRailDestination(
                                 icon: Icon(Icons.candlestick_chart_outlined),
-                                label: Text('投资'),
+                                label: Text(context.tr('投资')),
                               ),
                               NavigationRailDestination(
                                 icon: Icon(Icons.bar_chart_outlined),
-                                label: Text('报表'),
+                                label: Text(context.tr('报表')),
                               ),
                             ],
                           ),
@@ -1132,26 +1153,26 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                     ? NavigationBar(
                         selectedIndex: _tab,
                         onDestinationSelected: _selectTab,
-                        destinations: const [
+                        destinations: [
                           NavigationDestination(
                             icon: Icon(Icons.receipt_long_outlined),
                             selectedIcon: Icon(Icons.receipt_long),
-                            label: '交易',
+                            label: context.tr('交易'),
                           ),
                           NavigationDestination(
                             icon: Icon(Icons.account_tree_outlined),
                             selectedIcon: Icon(Icons.account_tree),
-                            label: '账户',
+                            label: context.tr('账户'),
                           ),
                           NavigationDestination(
                             icon: Icon(Icons.candlestick_chart_outlined),
                             selectedIcon: Icon(Icons.candlestick_chart),
-                            label: '投资',
+                            label: context.tr('投资'),
                           ),
                           NavigationDestination(
                             icon: Icon(Icons.bar_chart_outlined),
                             selectedIcon: Icon(Icons.bar_chart),
-                            label: '报表',
+                            label: context.tr('报表'),
                           ),
                         ],
                       )
@@ -1169,7 +1190,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                         heroTag: 'add_account',
                         onPressed: _addAccount,
                         icon: const Icon(Icons.add),
-                        label: const Text('添加账户'),
+                        label: Text(context.tr('添加账户')),
                       ),
                     ],
                   ),
@@ -1180,7 +1201,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                         FloatingActionButton.small(
                           key: const Key('sell_investment'),
                           heroTag: 'sell_investment',
-                          tooltip: '卖出证券',
+                          tooltip: context.tr('卖出证券'),
                           onPressed: () => _openInvestmentEditor(
                             InvestmentEditorAction.sell,
                           ),
@@ -1190,7 +1211,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                         FloatingActionButton.extended(
                           key: const Key('sell_investment'),
                           heroTag: 'sell_investment',
-                          tooltip: '卖出证券',
+                          tooltip: context.tr('卖出证券'),
                           onPressed: () => _openInvestmentEditor(
                             InvestmentEditorAction.sell,
                           ),
@@ -1199,14 +1220,14 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                             letterSpacing: 0,
                           ),
                           icon: const Icon(Icons.remove),
-                          label: const Text('卖出'),
+                          label: Text(context.tr('卖出')),
                         ),
                       const SizedBox(width: AppSpacing.md),
                       if (compact)
                         FloatingActionButton.small(
                           key: const Key('dividend_investment'),
                           heroTag: 'dividend_investment',
-                          tooltip: '记录分红',
+                          tooltip: context.tr('记录分红'),
                           onPressed: () =>
                               _openDividendEditor(DividendEditorAction.cash),
                           child: const Icon(Icons.payments_outlined),
@@ -1215,7 +1236,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                         FloatingActionButton.extended(
                           key: const Key('dividend_investment'),
                           heroTag: 'dividend_investment',
-                          tooltip: '记录分红',
+                          tooltip: context.tr('记录分红'),
                           onPressed: () =>
                               _openDividendEditor(DividendEditorAction.cash),
                           extendedTextStyle: const TextStyle(
@@ -1223,7 +1244,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                             letterSpacing: 0,
                           ),
                           icon: const Icon(Icons.payments_outlined),
-                          label: const Text('分红'),
+                          label: Text(context.tr('分红')),
                         ),
                       const SizedBox(width: AppSpacing.md),
                       FloatingActionButton.extended(
@@ -1236,7 +1257,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                           letterSpacing: 0,
                         ),
                         icon: const Icon(Icons.add),
-                        label: const Text('买入'),
+                        label: Text(context.tr('买入')),
                       ),
                     ],
                   ),

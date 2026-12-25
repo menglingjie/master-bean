@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
+import '../l10n/date_labels.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 import 'widgets/account_picker_field.dart';
@@ -83,8 +85,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
     return accounts;
   }
 
-  String get _emptyMessage =>
-      widget.controller.hasTransactions ? '没有符合筛选条件的交易' : '还没有交易，点击右下角"记账"开始';
+  String get _emptyMessage => widget.controller.hasTransactions
+      ? context.tr('没有符合筛选条件的交易')
+      : context.tr('还没有交易，点击右下角"记账"开始');
 
   void _toggle(_FilterPanel panel) {
     setState(() => _panel = _panel == panel ? _FilterPanel.none : panel);
@@ -177,7 +180,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
               ? EmptyState(
                   icon: Icons.receipt_long_outlined,
                   message: _emptyMessage,
-                  actionLabel: '记一笔',
+                  actionLabel: context.tr('记一笔'),
                   onAction: widget.onAdd,
                 )
               : _GroupedList(
@@ -268,9 +271,10 @@ class _FilterBar extends StatelessWidget {
   });
 
   /// 时间筛选标签：显式范围优先，其次月份，最后全部月份。
-  String get _timeLabel => rangeFrom != null || rangeTo != null
-      ? formatDateRangeLabel(rangeFrom, rangeTo)
-      : (month ?? '全部月份');
+  String _timeLabel(BuildContext context) =>
+      rangeFrom != null || rangeTo != null
+      ? formatDateRangeLabel(context, rangeFrom, rangeTo)
+      : (month ?? context.tr('全部月份'));
 
   @override
   Widget build(BuildContext context) {
@@ -290,7 +294,7 @@ class _FilterBar extends StatelessWidget {
               _FilterToggle(
                 key: const Key('txn_toggle_overview'),
                 icon: Icons.query_stats_outlined,
-                label: '概览',
+                label: context.tr('概览'),
                 active: openPanel == _FilterPanel.overview,
                 onTap: () => onToggle(_FilterPanel.overview),
               ),
@@ -298,7 +302,7 @@ class _FilterBar extends StatelessWidget {
               _FilterToggle(
                 key: const Key('txn_toggle_search'),
                 icon: Icons.search,
-                label: '搜索',
+                label: context.tr('搜索'),
                 active: openPanel == _FilterPanel.search,
                 // 面板收起但关键词仍生效时，用角标提示。
                 dot: query.isNotEmpty,
@@ -308,7 +312,7 @@ class _FilterBar extends StatelessWidget {
               _FilterToggle(
                 key: const Key('txn_toggle_account'),
                 icon: Icons.account_balance_wallet_outlined,
-                label: '按账户',
+                label: context.tr('按账户'),
                 active: openPanel == _FilterPanel.account,
                 dot: account != null,
                 onTap: () => onToggle(_FilterPanel.account),
@@ -322,7 +326,7 @@ class _FilterBar extends StatelessWidget {
               child: _FilterToggle(
                 key: const Key('txn_toggle_month'),
                 icon: Icons.calendar_today_outlined,
-                label: _timeLabel,
+                label: _timeLabel(context),
                 active: openPanel == _FilterPanel.month,
                 chevron: true,
                 onTap: () => onToggle(_FilterPanel.month),
@@ -449,23 +453,37 @@ class _OverviewCard extends StatelessWidget {
         final big = constraints.maxWidth >= 600 ? 28.0 : 22.0;
         return SectionCard(
           title: Text(
-            m == null ? '全部月份 · 收支概览' : '${_monthLabel(m)} · 收支概览',
+            m == null
+                ? context.tr('全部月份 · 收支概览')
+                : context.tf('{month} · 收支概览', {
+                    'month': monthKeyLabel(context, m),
+                  }),
             style: theme.textTheme.titleMedium,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              _statRow(context, '支出', summary.expense, AmountTone.expense),
+              _statRow(
+                context,
+                context.tr('支出'),
+                summary.expense,
+                AmountTone.expense,
+              ),
               const SizedBox(height: AppSpacing.xs),
-              _statRow(context, '收入', summary.income, AmountTone.income),
+              _statRow(
+                context,
+                context.tr('收入'),
+                summary.income,
+                AmountTone.income,
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                 child: Divider(height: 1, color: colors.border),
               ),
               _statRow(
                 context,
-                '结余',
+                context.tr('结余'),
                 summary.net,
                 AmountTone.income,
                 size: big,
@@ -564,7 +582,7 @@ class _SearchFieldState extends State<_SearchField> {
         // 搜索框没有可见边框，文字需相对前后图标显式垂直居中。
         textAlignVertical: TextAlignVertical.center,
         decoration: InputDecoration(
-          hintText: '搜索摘要 / 收款方 / 账户或别名',
+          hintText: context.tr('搜索摘要 / 收款方 / 账户或别名'),
           contentPadding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _controller.text.isEmpty
@@ -572,7 +590,7 @@ class _SearchFieldState extends State<_SearchField> {
               : IconButton(
                   key: const Key('txn_search_clear'),
                   icon: const Icon(Icons.close, size: 18),
-                  tooltip: '清空搜索',
+                  tooltip: context.tr('清空搜索'),
                   onPressed: _clear,
                 ),
           border: InputBorder.none,
@@ -609,13 +627,13 @@ class _AccountFilterDropdown extends StatelessWidget {
         key: const Key('txn_account_filter'),
         accounts: options,
         value: account,
-        label: '按账户筛选',
+        label: context.tr('按账户筛选'),
         optionKeyPrefix: 'txn_account',
-        additionalOptions: const [
+        additionalOptions: [
           AccountPickerOption(
-            key: Key('txn_account_all'),
+            key: const Key('txn_account_all'),
             value: null,
-            label: '全部账户',
+            label: context.tr('全部账户'),
             icon: Icons.account_tree_outlined,
           ),
         ],
@@ -672,7 +690,7 @@ class _MonthChips extends StatelessWidget {
           children: [
             ChoiceChip(
               key: const Key('txn_month_all'),
-              label: const Text('全部月份'),
+              label: Text(context.tr('全部月份')),
               // 显式日期范围生效时，月份筛选并未选中。
               selected: month == null && !rangeActive,
               onSelected: (_) => onChanged(null),
@@ -681,7 +699,7 @@ class _MonthChips extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               ChoiceChip(
                 key: Key('txn_month_$m'),
-                label: Text(m),
+                label: Text(monthKeyLabel(context, m)),
                 selected: month == m,
                 onSelected: (v) => onChanged(v ? m : null),
               ),
@@ -783,14 +801,14 @@ class _DateGroupHeader extends StatelessWidget {
       child: Row(
         children: [
           Text(
-            _dateLabel(date),
+            dateGroupLabel(context, date),
             style: theme.textTheme.labelLarge?.copyWith(
               fontWeight: FontWeight.w600,
             ),
           ),
           const Spacer(),
           Text(
-            '$count 笔',
+            context.plural('{n} 笔', count),
             style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
           ),
         ],
@@ -821,7 +839,7 @@ class _TxnCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
     final title = t.payee == null || t.payee!.isEmpty
-        ? (t.narration.isEmpty ? '（无摘要）' : t.narration)
+        ? (t.narration.isEmpty ? context.tr('（无摘要）') : t.narration)
         : '${t.payee} · ${t.narration}';
     var accounts = t.postings
         .map((p) => names[p.account] ?? p.account)
@@ -859,9 +877,11 @@ class _TxnCard extends StatelessWidget {
           '${info?.name ?? commodity}';
       if (units.isNegative && first.price != null) {
         final gain = costBasis - proceeds;
-        accounts +=
-            ' · 盈亏 ${gain.isNegative ? '' : '+'}'
-            '${formatCurrencyValue(gain.abs)} ${first.price!.currency}';
+        accounts += context.tf(' · 盈亏 {amount}', {
+          'amount':
+              '${gain.isNegative ? '' : '+'}'
+              '${formatCurrencyValue(gain.abs)} ${first.price!.currency}',
+        });
       }
       final cash = t.postings
           .where(
@@ -989,23 +1009,26 @@ class _TxnCard extends StatelessWidget {
                       ),
                     PopupMenuButton<String>(
                       key: Key('txn_more_${t.date}'),
-                      tooltip: '更多操作',
+                      tooltip: context.tr('更多操作'),
                       padding: EdgeInsets.zero,
                       splashRadius: 18,
                       icon: const Icon(Icons.more_horiz, size: 18),
                       onSelected: (v) =>
                           v == 'edit' ? onEdit(entry) : onDelete(entry),
                       itemBuilder: (_) => [
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'edit',
-                          child: _MenuRow(Icons.edit_outlined, '编辑'),
+                          child: _MenuRow(
+                            Icons.edit_outlined,
+                            context.tr('编辑'),
+                          ),
                         ),
                         PopupMenuItem(
                           key: Key('txn_delete_${t.date}'),
                           value: 'delete',
                           child: _MenuRow(
                             Icons.delete_outline,
-                            '删除',
+                            context.tr('删除'),
                             color: theme.colorScheme.error,
                           ),
                         ),
@@ -1052,23 +1075,4 @@ Posting? _primaryPosting(Transaction t) {
     if (p.amount != null) return p;
   }
   return null;
-}
-
-/// 日期分组头：`12月06日 周六`。
-String _dateLabel(String date) {
-  final d = tryParseIsoDate(date);
-  if (d == null) return date;
-  const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-  final md =
-      '${d.month.toString().padLeft(2, '0')}月'
-      '${d.day.toString().padLeft(2, '0')}日';
-  return '$md 周${weekdays[d.weekday - 1]}';
-}
-
-/// 月份 key（YYYY-MM）→ `2026年12月`。
-String _monthLabel(String month) {
-  final parts = month.split('-');
-  if (parts.length != 2) return month;
-  final m = int.tryParse(parts[1]);
-  return m == null ? month : '${parts[0]}年$m月';
 }
