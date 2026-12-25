@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'theme.dart';
 
@@ -20,7 +21,8 @@ Future<PriceUpdateResult?> showUpdatePricesDialog(
 }) {
   return showDialog<PriceUpdateResult>(
     context: context,
-    builder: (_) => UpdatePricesDialog(controller: controller, gateway: gateway),
+    builder: (_) =>
+        UpdatePricesDialog(controller: controller, gateway: gateway),
   );
 }
 
@@ -104,12 +106,17 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
         final success = _online.length;
         final failed = _onlineErrors.length;
         _fetchSummary = success == 0 && failed > 0
-            ? '未获取到有效行情'
-            : '已获取 $success 项${failed > 0 ? '，$failed 项失败' : ''}';
+            ? context.tr('未获取到有效行情')
+            : failed > 0
+            ? context.tf('已获取 {success} 项，{failed} 项失败', {
+                'success': success,
+                'failed': failed,
+              })
+            : context.plural('已获取 {n} 项', success);
       });
     } on Object catch (e) {
       if (!mounted) return;
-      setState(() => _error = '获取行情失败：$e');
+      setState(() => _error = context.tf('获取行情失败：{error}', {'error': e}));
     } finally {
       if (mounted) setState(() => _fetching = false);
     }
@@ -128,13 +135,17 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
             original?.amount.currency ?? info?.quoteCurrency ?? 'CNY';
         if (text.isEmpty) {
           if (original != null) {
-            throw FormatException('${info?.name ?? commodity} 价格不能为空');
+            throw FormatException(
+              context.tf('{name} 价格不能为空', {'name': info?.name ?? commodity}),
+            );
           }
           continue;
         }
         final number = Decimal.parse(text);
         if (number.compareTo(Decimal.fromInt(0)) <= 0) {
-          throw FormatException('${info?.name ?? commodity} 价格必须大于零');
+          throw FormatException(
+            context.tf('{name} 价格必须大于零', {'name': info?.name ?? commodity}),
+          );
         }
         if (original != null &&
             original.amount.number == number &&
@@ -144,7 +155,9 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
         changed[commodity] = Amount(number, currency);
         // 用户改动过数值就视为手工价格，不再使用网关来源。
         final quote = _online[commodity];
-        if (quote != null && quote.price == number && quote.currency == currency) {
+        if (quote != null &&
+            quote.price == number &&
+            quote.currency == currency) {
           online[commodity] = quote;
         }
       }
@@ -152,7 +165,7 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
         (commodity) => !online.containsKey(commodity),
       );
       if (needsManualDate && !isValidIsoDate(_date.text.trim())) {
-        throw const FormatException('日期应为有效的 YYYY-MM-DD');
+        throw FormatException(context.tr('日期应为有效的 YYYY-MM-DD'));
       }
     } on FormatException catch (e) {
       setState(() => _error = e.message);
@@ -164,10 +177,7 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
           ? LedgerController.today()
           : online.values.first.date;
     }
-    Navigator.pop(
-      context,
-      (date: date, prices: changed, online: online),
-    );
+    Navigator.pop(context, (date: date, prices: changed, online: online));
   }
 
   @override
@@ -182,12 +192,12 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('更新净值/价格', style: theme.textTheme.titleLarge),
+              Text(context.tr('更新净值/价格'), style: theme.textTheme.titleLarge),
               const SizedBox(height: AppSpacing.lg),
               TextField(
                 key: const Key('price_update_date'),
                 controller: _date,
-                decoration: const InputDecoration(labelText: '价格日期'),
+                decoration: InputDecoration(labelText: context.tr('价格日期')),
               ),
               const SizedBox(height: AppSpacing.md),
               Flexible(
@@ -204,10 +214,7 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
               if (_fetchSummary != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: Text(
-                    _fetchSummary!,
-                    style: theme.textTheme.bodySmall,
-                  ),
+                  child: Text(_fetchSummary!, style: theme.textTheme.bodySmall),
                 ),
               if (_error != null)
                 Padding(
@@ -230,18 +237,20 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.cloud_download_outlined),
-                      label: Text(_fetching ? '获取中…' : '从网络获取'),
+                      label: Text(
+                        _fetching ? context.tr('获取中…') : context.tr('从网络获取'),
+                      ),
                     ),
                   const Spacer(),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
+                    child: Text(context.tr('取消')),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   FilledButton(
                     key: const Key('price_update_save'),
                     onPressed: _submit,
-                    child: const Text('保存'),
+                    child: Text(context.tr('保存')),
                   ),
                 ],
               ),
@@ -269,21 +278,39 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
               Text(info?.name ?? commodity, style: theme.textTheme.titleSmall),
               Text(
                 original == null
-                    ? '$commodity · 暂无价格'
-                    : '$commodity · 上次 ${original.amount.number.toPlainString(minScale: 2)}'
-                          ' $currency（${original.date}）',
+                    ? context.tf('{commodity} · 暂无价格', {'commodity': commodity})
+                    : context.tf(
+                        '{commodity} · 上次 {price} {currency}（{date}）',
+                        {
+                          'commodity': commodity,
+                          'price': original.amount.number.toPlainString(
+                            minScale: 2,
+                          ),
+                          'currency': currency,
+                          'date': original.date,
+                        },
+                      ),
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
               if (online != null)
                 Text(
-                  '网络 ${online.date} · ${online.source}'
-                  '${online.stale ? ' · 数据可能过期' : ''}',
+                  online.stale
+                      ? context.tf('网络 {date} · {source} · 数据可能过期', {
+                          'date': online.date,
+                          'source': online.source,
+                        })
+                      : context.tf('网络 {date} · {source}', {
+                          'date': online.date,
+                          'source': online.source,
+                        }),
                   key: Key('price_online_$commodity'),
-                  style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.muted,
+                  ),
                 ),
               if (onlineError != null)
                 Text(
-                  '获取失败：$onlineError',
+                  context.tf('获取失败：{error}', {'error': onlineError}),
                   key: Key('price_online_error_$commodity'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.error,
@@ -300,7 +327,9 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
             controller: input,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              labelText: info?.type == 'fund' ? '最新净值' : '最新价格',
+              labelText: info?.type == 'fund'
+                  ? context.tr('最新净值')
+                  : context.tr('最新价格'),
               suffixText: currency,
             ),
           ),

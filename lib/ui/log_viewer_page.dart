@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
 import 'theme.dart';
 import 'widgets/empty_state.dart';
 
@@ -12,9 +13,8 @@ import 'widgets/empty_state.dart';
 /// 日志文件位于应用自己的目录（移动端在沙盒内，普通文件管理器不可见），
 /// 因此在 App 内直接读取，无需 root / adb。
 Future<void> showLogViewer(BuildContext context) {
-  return Navigator.of(
-    context,
-  ).push(MaterialPageRoute(builder: (_) => const LogViewerPage()));
+  return Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => const LogViewerPage()));
 }
 
 class LogViewerPage extends StatefulWidget {
@@ -64,16 +64,18 @@ class _LogViewerPageState extends State<LogViewerPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除全部日志'),
-        content: Text('确定删除全部 ${_files.length} 个日志文件吗？此操作不可撤销。'),
+        title: Text(context.tr('删除全部日志')),
+        content: Text(
+          context.tf('确定删除全部 {n} 个日志文件吗？此操作不可撤销。', {'n': _files.length}),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.tr('删除')),
           ),
         ],
       ),
@@ -95,17 +97,17 @@ class _LogViewerPageState extends State<LogViewerPage> {
     final colors = AppTheme.colorsOf(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('诊断日志'),
+        title: Text(context.tr('诊断日志')),
         actions: [
           IconButton(
-            tooltip: '刷新',
+            tooltip: context.tr('刷新'),
             icon: const Icon(Icons.refresh),
             onPressed: _refresh,
           ),
           if (_files.isNotEmpty)
             IconButton(
               key: const Key('log_delete_all'),
-              tooltip: '删除全部',
+              tooltip: context.tr('删除全部'),
               icon: const Icon(Icons.delete_sweep_outlined),
               onPressed: _deleteAll,
             ),
@@ -125,7 +127,7 @@ class _LogViewerPageState extends State<LogViewerPage> {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  '目录：$_directory',
+                  context.tf('目录：{directory}', {'directory': _directory}),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -141,13 +143,16 @@ class _LogViewerPageState extends State<LogViewerPage> {
 
   Widget _body(BuildContext context) {
     if (_loadFailed) {
-      return const EmptyState(icon: Icons.error_outline, message: '读取日志目录失败');
+      return EmptyState(
+        icon: Icons.error_outline,
+        message: context.tr('读取日志目录失败'),
+      );
     }
     if (_files.isEmpty) {
       return EmptyState(
         icon: Icons.receipt_long_outlined,
-        message: '暂无日志文件。\n可在设置中开启「启用本地日志」。',
-        actionLabel: '刷新',
+        message: context.tr('暂无日志文件。\n可在设置中开启「启用本地日志」。'),
+        actionLabel: context.tr('刷新'),
         onAction: _refresh,
       );
     }
@@ -197,7 +202,8 @@ class _LogFileTileState extends State<_LogFileTile> {
   void _open() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => LogFilePage(file: widget.file, onDelete: widget.onChanged),
+        builder: (_) =>
+            LogFilePage(file: widget.file, onDelete: widget.onChanged),
       ),
     );
     widget.onChanged();
@@ -207,16 +213,20 @@ class _LogFileTileState extends State<_LogFileTile> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除日志文件'),
-        content: Text('确定删除 ${_fileName(widget.file)} 吗？此操作不可撤销。'),
+        title: Text(context.tr('删除日志文件')),
+        content: Text(
+          context.tf('确定删除 {file} 吗？此操作不可撤销。', {
+            'file': _fileName(widget.file),
+          }),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.tr('删除')),
           ),
         ],
       ),
@@ -253,7 +263,7 @@ class _LogFileTileState extends State<_LogFileTile> {
         onTap: _open,
         trailing: IconButton(
           key: const Key('log_file_delete'),
-          tooltip: '删除',
+          tooltip: context.tr('删除'),
           icon: Icon(Icons.delete_outline, color: colors.expense),
           onPressed: _delete,
         ),
@@ -332,16 +342,20 @@ class _LogFilePageState extends State<LogFilePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除日志文件'),
-        content: Text('确定删除 ${_fileName(widget.file)} 吗？此操作不可撤销。'),
+        title: Text(context.tr('删除日志文件')),
+        content: Text(
+          context.tf('确定删除 {file} 吗？此操作不可撤销。', {
+            'file': _fileName(widget.file),
+          }),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.tr('删除')),
           ),
         ],
       ),
@@ -364,13 +378,13 @@ class _LogFilePageState extends State<LogFilePage> {
         actions: [
           IconButton(
             key: const Key('log_toggle_raw'),
-            tooltip: _showRaw ? '格式化视图' : '原始视图',
+            tooltip: _showRaw ? context.tr('格式化视图') : context.tr('原始视图'),
             icon: Icon(_showRaw ? Icons.view_list_outlined : Icons.code),
             onPressed: () => setState(() => _showRaw = !_showRaw),
           ),
           IconButton(
             key: const Key('log_file_delete_detail'),
-            tooltip: '删除',
+            tooltip: context.tr('删除'),
             icon: const Icon(Icons.delete_outline),
             onPressed: _delete,
           ),
@@ -385,11 +399,11 @@ class _LogFilePageState extends State<LogFilePage> {
     if (_readError != null) {
       return EmptyState(
         icon: Icons.error_outline,
-        message: '读取文件失败：$_readError',
+        message: context.tf('读取文件失败：{error}', {'error': _readError}),
       );
     }
     if (_records.isEmpty) {
-      return const EmptyState(icon: Icons.notes, message: '该日志文件为空');
+      return EmptyState(icon: Icons.notes, message: context.tr('该日志文件为空'));
     }
     return ListView.separated(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -443,7 +457,10 @@ class _LogRecordTile extends StatelessWidget {
                   vertical: 2,
                 ),
                 decoration: BoxDecoration(
-                  color: _levelColor(context, record.level).withValues(alpha: 0.12),
+                  color: _levelColor(
+                    context,
+                    record.level,
+                  ).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(AppRadius.chip),
                 ),
                 child: Text(
