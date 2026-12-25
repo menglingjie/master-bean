@@ -12,6 +12,7 @@
 - **Beancount 兼容**：以 beancount 纯文本为账本事实来源，可版本管理、不被厂商锁定
 - **一句话记账**：OpenAI 兼容大模型 API（可接本地 Ollama），默认在发送前隐藏金额、由本机还原，LLM 只负责填充记账表单；已有账户都不适合时可建议新增一个账户，经用户确认预填的新增账户界面并保存后，再进入记账页填入交易草稿；账户合法性、金额、借贷平衡均由核心库校验，用户确认后才入账（ADR-0004、ADR-0011、ADR-0018）
 - **记账内联新增账户**：记账页的账户选择器可直接「新增账户」，添加成功后返回记账页并自动选中新账户；账本没有账户时点击账户栏即可新建（ADR-0018）
+- **多语言界面**：支持简体中文与英文，跟随系统或手动切换（设置页 → 语言），偏好保存在统一配置 `locale` 分区；已有账本中的别名/摘要等数据不翻译，Material 内置组件同步本地化（ADR-0021）
 - **数据自主**：账本即文件，同步交给 iCloud / WebDAV / Git 等用户自选方式
 - **会话恢复**：自动记住上次打开/编辑的账本，再次启动直接恢复；Android 通过持久化的 SAF 授权恢复原文档
 
@@ -66,7 +67,7 @@ GUI 设置页（右上角齿轮 → 诊断日志）可直接开关，保存后�
 
 ## 统一配置文件
 
-软件设置统一保存在一个 JSON 文件 `~/.master_bean/config.json`（Windows 为 `%USERPROFILE%\.master_bean\config.json`；移动端为应用文档目录下的 `config.json`），包含 `llm`、`autoSave`、`logging`、`investment`、`quoteGateway` 分区，互不覆盖。旧版本遗留的独立配置文件（`save.json`、`logging.json`、`investment.json`、`quotes.json`）会在启动时自动合并进 `config.json` 并清理。
+软件设置统一保存在一个 JSON 文件 `~/.master_bean/config.json`（Windows 为 `%USERPROFILE%\.master_bean\config.json`；移动端为应用文档目录下的 `config.json`），包含 `llm`、`autoSave`、`logging`、`investment`、`quoteGateway`、`locale` 分区，互不覆盖。旧版本遗留的独立配置文件（`save.json`、`logging.json`、`investment.json`、`quotes.json`）会在启动时自动合并进 `config.json` 并清理。
 
 ## 上次账本自动恢复
 
