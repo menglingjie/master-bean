@@ -92,7 +92,7 @@ void main() {
     controller.addBroker(date: '2026-01-01', code: 'HTZQ', name: '华泰证券');
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -135,7 +135,7 @@ void main() {
     final controller = investmentController();
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -179,7 +179,7 @@ void main() {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -216,7 +216,7 @@ void main() {
     controller.addBroker(date: '2026-01-01', code: 'HTZQ', name: '华泰证券');
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -258,7 +258,7 @@ void main() {
     controller.addBroker(date: '2026-01-01', code: 'ALIPAY', name: '支付宝');
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -282,7 +282,7 @@ void main() {
     controller.addBroker(date: '2026-01-01', code: 'HTZQ', name: '华泰证券');
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     Future<void> openFocusedBroker() async {
       await tester.tap(find.text('账户'));
@@ -343,7 +343,7 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -367,7 +367,7 @@ void main() {
     controller.closeAccount(broker);
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -403,7 +403,7 @@ void main() {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
@@ -417,7 +417,7 @@ void main() {
     final controller = investmentController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
@@ -432,7 +432,7 @@ void main() {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
@@ -507,7 +507,7 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
@@ -582,7 +582,7 @@ void main() {
 
   testWidgets('跨批次卖出：表单预览 FIFO，入账后剩余 50 股且已实现 22000', (tester) async {
     final controller = investmentController(secondBuy: true);
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sell_investment')));
@@ -746,7 +746,7 @@ void main() {
 
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
 
@@ -786,7 +786,7 @@ void main() {
       controller.doc.openDirectives.map((a) => a.account),
       isNot(contains(dividendAccount)),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('dividend_investment')));
@@ -837,7 +837,7 @@ void main() {
 
   testWidgets('红利再投：新增成本批次并确认分红收入，不经过现金账户', (tester) async {
     final controller = investmentController();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('dividend_investment')));
@@ -905,7 +905,7 @@ void main() {
       ),
       withInvestmentAccounts: true,
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('holding_$securityAccount')));
@@ -994,7 +994,7 @@ void main() {
       ),
       withInvestmentAccounts: true,
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
     await visible(tester, find.byKey(const Key('holding_$secondSecurity')));
@@ -1038,7 +1038,7 @@ void main() {
     final controller = investmentController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('investment_update_prices')));
@@ -1093,7 +1093,7 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -1144,7 +1144,7 @@ void main() {
         narration: '卖出 贵州茅台',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('报表'));
     await tester.pumpAndSettle();
@@ -1172,7 +1172,7 @@ void main() {
         '  Assets:Cash                  20 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
@@ -1191,7 +1191,7 @@ void main() {
 
   testWidgets('投资详情交易记录提供修改入口', (tester) async {
     final controller = investmentController();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
@@ -1235,7 +1235,7 @@ void main() {
         narration: '较早补记买入',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
@@ -1273,7 +1273,7 @@ void main() {
         narration: '买入 贵州茅台',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('买入 贵州茅台'));
     await tester.pumpAndSettle();
 
@@ -1299,7 +1299,7 @@ void main() {
     final controller = investmentController();
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationBar), findsOneWidget);
@@ -1317,7 +1317,7 @@ void main() {
     final controller = investmentController();
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('dividend_investment')));
@@ -1349,7 +1349,7 @@ void main() {
         narration: '卖出 贵州茅台',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     expect(find.text('卖出 贵州茅台'), findsOneWidget);
     expect(find.textContaining('盈亏 +22,000.00 CNY'), findsOneWidget);
@@ -1362,7 +1362,7 @@ void main() {
     final controller = investmentController();
     await tester.binding.setSurfaceSize(const Size(1200, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
 
@@ -1394,7 +1394,7 @@ void main() {
     final controller = investmentController();
     await tester.binding.setSurfaceSize(const Size(1200, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
 
@@ -1416,7 +1416,7 @@ void main() {
     final controller = investmentController();
     await tester.binding.setSurfaceSize(const Size(1200, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();
 
@@ -1444,7 +1444,7 @@ void main() {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();

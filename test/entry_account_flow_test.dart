@@ -20,7 +20,7 @@ void main() {
 
   testWidgets('记账页账户选择器可直接新增账户并自动选中', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.byKey(const Key('add_txn')));
     await tester.pumpAndSettle();
@@ -55,7 +55,7 @@ void main() {
 
   testWidgets('空账本记账时点击账户栏直接新增并选中', (tester) async {
     final controller = LedgerController();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.byKey(const Key('add_txn')));
     await tester.pumpAndSettle();
@@ -84,7 +84,7 @@ void main() {
       ],
     );
     await tester.pumpWidget(
-      MasterBeanApp(
+      MasterBeanApp(locale: const Locale('zh'), 
         controller: controller,
         llmParser: (input) async => LlmEntryDraft(
           transaction: draft,
@@ -189,7 +189,7 @@ void main() {
       ],
     );
     await tester.pumpWidget(
-      MasterBeanApp(
+      MasterBeanApp(locale: const Locale('zh'), 
         controller: controller,
         llmParser: (input) async => LlmEntryDraft(
           transaction: draft,
@@ -241,7 +241,7 @@ void main() {
       ],
     );
     await tester.pumpWidget(
-      MasterBeanApp(
+      MasterBeanApp(locale: const Locale('zh'), 
         controller: controller,
         llmParser: (input) async => LlmEntryDraft(
           transaction: draft,

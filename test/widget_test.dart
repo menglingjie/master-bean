@@ -60,12 +60,15 @@ void main() {
   ];
 
   /// 日期区间选择器中「当月 d 日」的单元格（按语义标签定位，避免相邻月份干扰）。
+  ///
+  /// 同时兼容中文与英文 Material 本地化的完整日期格式。
   Finder dayCell(WidgetTester tester, int day) {
     final now = DateTime.now();
     return find.bySemanticsLabel(
       RegExp(
-        '^$day, [A-Za-z]+, '
-        '${monthNamesEn[now.month - 1]} $day, ${now.year}',
+        '^$day, (?:[A-Za-z]+, '
+        '${monthNamesEn[now.month - 1]} $day, ${now.year}'
+        '|${now.year}年${now.month}月$day日)',
       ),
     );
   }
@@ -86,7 +89,7 @@ void main() {
 
   testWidgets('新建账本带常用账户，记账下拉选择账户并自动平衡', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     expect(controller.accounts, hasLength(10));
 
     await tester.tap(find.byKey(const Key('add_txn')));
@@ -146,7 +149,7 @@ void main() {
 
   testWidgets('交易编辑器拒绝非法币种并保留表单内容', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.byKey(const Key('add_txn')));
     await tester.pumpAndSettle();
@@ -217,7 +220,7 @@ void main() {
 
   testWidgets('交易编辑器拒绝提交少于两条分录的空交易', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.byKey(const Key('add_txn')));
     await tester.pumpAndSettle();
@@ -276,7 +279,7 @@ void main() {
         '2026-06-01 close Expenses:Old\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -288,7 +291,7 @@ void main() {
 
   testWidgets('交易、账户、投资的右下角按钮使用一致的切换动画', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.pumpAndSettle();
 
     Future<void> expectSameFabTransition(String tab, Key buttonKey) async {
@@ -315,7 +318,7 @@ void main() {
 
   testWidgets('添加自定义账户后出现在账户列表', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -353,7 +356,7 @@ void main() {
 
   testWidgets('添加账户可指定开户日期与中文备注名称', (tester) async {
     final controller = LedgerController();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -396,7 +399,7 @@ void main() {
 
   testWidgets('编辑交易：预填并保存修改', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     // 先记一笔
     await tester.tap(find.byKey(const Key('add_txn')));
@@ -467,7 +470,7 @@ void main() {
         '  Assets:Bank  -35 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     // 时间筛选默认当前自然月：先展开面板切到全部月份
     await openTxnPanel(tester, 'txn_toggle_month');
     await tester.tap(find.byKey(const Key('txn_month_all')));
@@ -507,7 +510,7 @@ void main() {
         '  Assets:Bank  -35 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('报表'));
     await tester.pumpAndSettle();
@@ -545,7 +548,7 @@ void main() {
         '  Assets:Bank  -5.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     // 搜索框自身也匹配文本，断言一律限定在交易列表内
     Finder txnRow(String text) =>
         find.descendant(of: find.byType(ListView), matching: find.text(text));
@@ -612,7 +615,7 @@ void main() {
         '  Assets:Bank  -8.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     Finder txnRow(String text) =>
         find.descendant(of: find.byType(ListView), matching: find.text(text));
 
@@ -669,7 +672,7 @@ void main() {
         '  Assets:Bank  12000.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     // 概览卡默认收起：先切到全部月份，再展开概览卡
     await openTxnPanel(tester, 'txn_toggle_month');
@@ -711,7 +714,7 @@ void main() {
         '  Assets:Cash  100 USD\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await openTxnPanel(tester, 'txn_toggle_month');
     await tester.tap(find.byKey(const Key('txn_month_all')));
     await tester.pumpAndSettle();
@@ -761,7 +764,7 @@ void main() {
         '  Assets:Bank  -200.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await openTxnPanel(tester, 'txn_toggle_month');
     await tester.tap(find.byKey(const Key('txn_month_all')));
@@ -823,7 +826,7 @@ void main() {
         '  Assets:Bank  20000.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     // 概览卡默认收起：先切到全部月份，再展开概览卡
     await openTxnPanel(tester, 'txn_toggle_month');
@@ -864,7 +867,7 @@ void main() {
         '  Assets:Bank  -35.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('报表'));
     await tester.pumpAndSettle();
@@ -874,7 +877,7 @@ void main() {
 
   testWidgets('关闭账户后不再出现在可选账户中', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     expect(controller.activeAccounts.length, 10);
 
     await tester.tap(find.text('账户'));
@@ -898,7 +901,7 @@ void main() {
 
   testWidgets('已关闭账户可重新开启', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -935,7 +938,7 @@ void main() {
         '  Assets:Bank  -35.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -980,7 +983,7 @@ void main() {
         '  Assets:Bank  -35 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -1002,7 +1005,7 @@ void main() {
 
   testWidgets('紧凑屏账户页：行尾操作收纳进溢出菜单', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.binding.setSurfaceSize(const Size(360, 800));
     await tester.pumpAndSettle();
@@ -1030,7 +1033,7 @@ void main() {
 
   testWidgets('响应式外壳：手机用底部导航，桌面用侧边导航，文件操作收纳进菜单', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     // 手机宽度：底部导航，无侧边栏
@@ -1058,7 +1061,7 @@ void main() {
 
   testWidgets('紧凑屏记账：全屏编辑器 + hero金额联动 + 实时平衡徽标', (tester) async {
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.binding.setSurfaceSize(const Size(360, 800));
     await tester.pumpAndSettle();
@@ -1157,7 +1160,7 @@ void main() {
     });
 
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.byKey(const Key('settings')));
     await tester.pumpAndSettle();
 
@@ -1196,7 +1199,7 @@ void main() {
     );
 
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.byKey(const Key('settings')));
     await tester.pumpAndSettle();
 
@@ -1242,7 +1245,7 @@ void main() {
     });
 
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.byKey(const Key('settings')));
     await tester.pumpAndSettle();
 
@@ -1274,7 +1277,7 @@ void main() {
     });
 
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.byKey(const Key('settings')));
     await tester.pumpAndSettle();
 
@@ -1314,7 +1317,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.byKey(const Key('settings')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('llm_settings_save')));
@@ -1356,7 +1359,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.byKey(const Key('settings')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('llm_settings_save')));
@@ -1384,7 +1387,7 @@ void main() {
         '  Assets:Bank  -22.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     // 默认收起：四枚开关在，面板内容一律不渲染（不占用列表空间）
     for (final key in [
@@ -1463,7 +1466,7 @@ void main() {
         '  Assets:Bank  -5.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     // 当前月无数据 → 筛选空态（而非引导空态）
     expect(find.text('没有符合筛选条件的交易'), findsOneWidget);
@@ -1511,7 +1514,7 @@ void main() {
         '  Assets:Bank  5000.00 CNY\n',
       ),
     );
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('报表'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('收支'));
@@ -1633,7 +1636,7 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('报表'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('收支'));
@@ -1689,7 +1692,7 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('报表'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('收支'));
@@ -1747,7 +1750,7 @@ void main() {
     );
     String? receivedInput;
     await tester.pumpWidget(
-      MasterBeanApp(
+      MasterBeanApp(locale: const Locale('zh'), 
         controller: controller,
         llmParser: (input) async {
           receivedInput = input;
@@ -1791,7 +1794,7 @@ void main() {
     );
     var calls = 0;
     await tester.pumpWidget(
-      MasterBeanApp(
+      MasterBeanApp(locale: const Locale('zh'), 
         controller: controller,
         llmParser: (input) async {
           calls++;

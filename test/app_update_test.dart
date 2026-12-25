@@ -104,7 +104,7 @@ void main() {
         httpGet: (_) async => releaseJson(),
       );
       await tester.pumpWidget(
-        MasterBeanApp(controller: LedgerController(), updateChecker: checker),
+        MasterBeanApp(locale: const Locale('zh'), controller: LedgerController(), updateChecker: checker),
       );
       await tester.pumpAndSettle();
 
@@ -125,7 +125,7 @@ void main() {
         httpGet: (_) async => releaseJson(tag: 'v0.6.0'),
       );
       await tester.pumpWidget(
-        MasterBeanApp(controller: LedgerController(), updateChecker: checker),
+        MasterBeanApp(locale: const Locale('zh'), controller: LedgerController(), updateChecker: checker),
       );
       await tester.pumpAndSettle();
 
@@ -142,7 +142,7 @@ void main() {
         ),
       );
       await tester.pumpWidget(
-        MasterBeanApp(controller: LedgerController(), updateChecker: checker),
+        MasterBeanApp(locale: const Locale('zh'), controller: LedgerController(), updateChecker: checker),
       );
       await tester.pumpAndSettle();
 
@@ -157,7 +157,7 @@ void main() {
         httpGet: (_) async => throw const FormatException('bad response'),
       );
       await tester.pumpWidget(
-        MasterBeanApp(controller: LedgerController(), updateChecker: checker),
+        MasterBeanApp(locale: const Locale('zh'), controller: LedgerController(), updateChecker: checker),
       );
       await tester.pumpAndSettle();
 

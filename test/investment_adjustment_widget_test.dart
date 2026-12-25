@@ -287,7 +287,7 @@ void main() {
     final controller = emptyController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
@@ -355,7 +355,7 @@ void main() {
     final controller = controllerWithBuy();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
 
     await tester.tap(find.text('投资'));
     await tester.pumpAndSettle();

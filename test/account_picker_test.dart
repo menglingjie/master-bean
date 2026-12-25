@@ -145,7 +145,7 @@ void main() {
       document: LedgerDocument.parse(document.toString()),
     );
 
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await tester.tap(find.text('账户'));
     await tester.pumpAndSettle();
 

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../android_ledger_file.dart';
 import '../app_update.dart';
 import '../ledger_controller.dart';
+import '../locale_controller.dart';
 import 'account_entry_helpers.dart';
 import 'balance_adjustment_dialog.dart';
 import 'edit_account_dialog.dart';
@@ -44,12 +45,16 @@ class LedgerHomePage extends StatefulWidget {
   /// 行情网关客户端（设置页配置后自动生效）；测试可注入。
   final QuoteGatewayClient? quoteGateway;
 
+  /// 界面语言控制器；传递给设置页以支持运行时切换。
+  final LocaleController? localeController;
+
   const LedgerHomePage({
     super.key,
     required this.controller,
     this.llmParser,
     this.updateChecker,
     this.quoteGateway,
+    this.localeController,
   });
 
   @override
@@ -257,6 +262,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     final saved = await showSettings(
       context,
       accounts: controller.postingAccounts,
+      localeController: widget.localeController,
     );
     if (saved == true && mounted) {
       // 自动保存等开关保存后立即生效，无需重启。

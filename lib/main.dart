@@ -6,8 +6,10 @@ import 'package:path_provider/path_provider.dart';
 
 import 'android_ledger_file.dart';
 import 'app_update.dart';
+import 'l10n/app_localizations.dart';
 import 'ledger_controller.dart';
 import 'ledger_session.dart';
+import 'locale_controller.dart';
 import 'ui/ledger_home_page.dart';
 import 'ui/theme.dart';
 
@@ -67,7 +69,7 @@ Future<({String text, String name})> _readAndroidLedger(Uri uri) async {
   return (text: file.text, name: file.name);
 }
 
-class MasterBeanApp extends StatelessWidget {
+class MasterBeanApp extends StatefulWidget {
   final LedgerController controller;
 
   /// 测试注入用：替代真实 LLM 调用的解析函数。
@@ -82,6 +84,12 @@ class MasterBeanApp extends StatelessWidget {
   /// 行情网关（批量更新净值/价格）；未配置时隐藏“从网络获取”入口。
   final QuoteGatewayClient? quoteGateway;
 
+  /// 固定界面语言（测试/预览用）：不读取也不改动用户配置。
+  final Locale? locale;
+
+  /// 语言控制器（由应用入口注入以支持设置页切换）；缺省自动创建。
+  final LocaleController? localeController;
+
   const MasterBeanApp({
     super.key,
     required this.controller,
@@ -89,22 +97,58 @@ class MasterBeanApp extends StatelessWidget {
     this.scaffoldMessengerKey,
     this.updateChecker,
     this.quoteGateway,
+    this.locale,
+    this.localeController,
   });
 
   @override
+  State<MasterBeanApp> createState() => _MasterBeanAppState();
+}
+
+class _MasterBeanAppState extends State<MasterBeanApp> {
+  late final LocaleController _localeController;
+  late final bool _ownsLocaleController;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsLocaleController =
+        widget.locale == null && widget.localeController == null;
+    _localeController = widget.locale != null
+        ? LocaleController.fixed(widget.locale!)
+        : (widget.localeController ?? LocaleController());
+  }
+
+  @override
+  void dispose() {
+    if (_ownsLocaleController) _localeController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'MasterBean',
-      scaffoldMessengerKey: scaffoldMessengerKey,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.system,
-      home: LedgerHomePage(
-        controller: controller,
-        llmParser: llmParser,
-        updateChecker: updateChecker,
-        quoteGateway: quoteGateway,
+    return ListenableBuilder(
+      listenable: _localeController,
+      builder: (context, _) => MaterialApp(
+        title: 'MasterBean',
+        scaffoldMessengerKey: widget.scaffoldMessengerKey,
+        debugShowCheckedModeBanner: false,
+        locale: _localeController.locale,
+        localizationsDelegates: [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: ThemeMode.system,
+        home: LedgerHomePage(
+          controller: widget.controller,
+          llmParser: widget.llmParser,
+          updateChecker: widget.updateChecker,
+          quoteGateway: widget.quoteGateway,
+          localeController: _localeController,
+        ),
       ),
     );
   }

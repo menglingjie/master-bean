@@ -209,7 +209,7 @@ void main() {
     });
 
     final controller = LedgerController()..newLedger();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     expect(controller.autoSave, isTrue);
 
     await tester.tap(find.byKey(const Key('settings')));

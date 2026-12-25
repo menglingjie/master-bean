@@ -22,9 +22,7 @@ class LocaleConfig {
   factory LocaleConfig.fromJson(Map<String, dynamic> json) {
     final raw = json['language'];
     final value = raw is String ? raw.trim() : '';
-    return LocaleConfig(
-      language: supported.contains(value) ? value : system,
-    );
+    return LocaleConfig(language: supported.contains(value) ? value : system);
   }
 
   Map<String, dynamic> toJson() => {'language': language};

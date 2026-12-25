@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
+import '../locale_controller.dart';
 import 'log_viewer_page.dart';
 import 'theme.dart';
 import 'widgets/account_picker_field.dart';
@@ -11,11 +13,13 @@ import 'widgets/section_card.dart';
 Future<bool?> showSettings(
   BuildContext context, {
   required List<OpenEntry> accounts,
+  LocaleController? localeController,
 }) {
   return Navigator.of(context).push<bool>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => SettingsPage(accounts: accounts),
+      builder: (_) =>
+          SettingsPage(accounts: accounts, localeController: localeController),
     ),
   );
 }
@@ -25,7 +29,14 @@ Future<bool?> showSettings(
 class SettingsPage extends StatefulWidget {
   final List<OpenEntry> accounts;
 
-  const SettingsPage({super.key, required this.accounts});
+  /// 语言控制器；为空时只保存配置，不即时切换界面。
+  final LocaleController? localeController;
+
+  const SettingsPage({
+    super.key,
+    required this.accounts,
+    this.localeController,
+  });
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -43,6 +54,7 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _logDirectory;
   bool _autoSave = true;
   bool _quoteEnabled = false;
+  String _language = LocaleConfig.system;
 
   /// 行情网关超时（UI 暂未暴露）；加载后原样保留，避免保存时被重置。
   int _quoteTimeoutMs = 8000;
@@ -62,6 +74,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _logDirectory = logConfig.directory;
 
     _autoSave = AutoSaveConfig.load().enabled;
+    _language =
+        widget.localeController?.language ?? LocaleConfig.load().language;
 
     final quoteConfig = QuoteGatewayConfig.load();
     _quoteEnabled = quoteConfig.enabled;
@@ -90,8 +104,10 @@ class _SettingsPageState extends State<SettingsPage> {
         maskAmounts: _maskAmounts,
       ).save();
 
-      final logConfig =
-          LogConfig(enabled: _loggingEnabled, directory: _logDirectory);
+      final logConfig = LogConfig(
+        enabled: _loggingEnabled,
+        directory: _logDirectory,
+      );
       logConfig.save();
       // 立即生效，无需重启。
       AppLogger.instance.configure(
@@ -106,6 +122,11 @@ class _SettingsPageState extends State<SettingsPage> {
         apiKey: _quoteApiKey.text.trim(),
         timeoutMs: _quoteTimeoutMs,
       ).save();
+      if (widget.localeController != null) {
+        widget.localeController!.setLanguage(_language);
+      } else {
+        LocaleConfig(language: _language).save();
+      }
     } on Object catch (e) {
       // 某个配置写盘失败时也不能让页面卡死：提示错误后照常关闭设置页。
       // 图标用 onInverseSurface，深色主题下 SnackBar 背景偏亮也能看清。
@@ -115,9 +136,11 @@ class _SettingsPageState extends State<SettingsPage> {
           SnackBar(
             content: Row(
               children: [
-                Icon(Icons.error_outline,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.onInverseSurface),
+                Icon(
+                  Icons.error_outline,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.onInverseSurface,
+                ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(child: Text('保存失败：$e')),
               ],
@@ -137,9 +160,11 @@ class _SettingsPageState extends State<SettingsPage> {
         SnackBar(
           content: Row(
             children: [
-              Icon(Icons.check_circle,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.onInverseSurface),
+              Icon(
+                Icons.check_circle,
+                size: 18,
+                color: Theme.of(context).colorScheme.onInverseSurface,
+              ),
               const SizedBox(width: AppSpacing.sm),
               const Text('设置已保存'),
             ],
@@ -190,7 +215,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 decoration: BoxDecoration(
                   color: AppTheme.colorsOf(context).card,
                   border: Border(
-                      top: BorderSide(color: AppTheme.colorsOf(context).border)),
+                    top: BorderSide(color: AppTheme.colorsOf(context).border),
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -264,7 +290,45 @@ class _SettingsPageState extends State<SettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionCard(
-          title: Text('自动保存', style: theme.textTheme.titleMedium),
+          title: Text(context.tr('语言'), style: theme.textTheme.titleMedium),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<String>(
+                key: const Key('locale_language'),
+                initialValue: _language,
+                decoration: InputDecoration(labelText: context.tr('界面语言')),
+                items: [
+                  DropdownMenuItem(
+                    value: LocaleConfig.system,
+                    child: Text(context.tr('跟随系统')),
+                  ),
+                  DropdownMenuItem(
+                    value: LocaleConfig.chinese,
+                    child: const Text('简体中文'),
+                  ),
+                  DropdownMenuItem(
+                    value: LocaleConfig.english,
+                    child: const Text('English'),
+                  ),
+                ],
+                onChanged: (v) =>
+                    setState(() => _language = v ?? LocaleConfig.system),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                context.tr('使用系统语言；不支持的语言回退中文。'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppTheme.colorsOf(context).muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        SectionCard(
+          title: Text(context.tr('自动保存'), style: theme.textTheme.titleMedium),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -275,13 +339,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('改动后自动写入账本文件',
-                            style: theme.textTheme.titleSmall),
+                        Text('改动后自动写入账本文件', style: theme.textTheme.titleSmall),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           '默认开启；记账、增删账户等操作后立即保存',
                           style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppTheme.colorsOf(context).muted),
+                            color: AppTheme.colorsOf(context).muted,
+                          ),
                         ),
                       ],
                     ),
@@ -297,16 +361,16 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(
                 '自动保存需要有已保存的账本文件：新建未命名账本，或移动端'
                 '通过系统选择器打开、尚未保存过的账本，仍需手动保存一次。',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: AppTheme.colorsOf(context).muted),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppTheme.colorsOf(context).muted,
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: AppSpacing.md),
         SectionCard(
-          title:
-              Text('LLM 服务（一句话记账）', style: theme.textTheme.titleMedium),
+          title: Text('LLM 服务（一句话记账）', style: theme.textTheme.titleMedium),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -316,8 +380,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 controller: _baseUrl,
                 decoration: const InputDecoration(
                   labelText: 'API 地址（OpenAI 兼容）',
-                  hintText:
-                      'https://api.openai.com/v1、https://opencode.ai/zen/go/v1 或 http://localhost:11434/v1',
+                  hintText: 'https://api.openai.com/v1、https://opencode.ai/zen/go/v1 或 http://localhost:11434/v1',
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -345,15 +408,15 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('发送前隐藏金额',
-                            style: theme.textTheme.titleSmall),
+                        Text('发送前隐藏金额', style: theme.textTheme.titleSmall),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           '默认开启；用占位符替代价格，LLM 返回后在本机还原。'
                           '遇到无法安全识别的金额时会暂停发送，由你选择修改描述'
                           '或仅本次发送原文。',
                           style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppTheme.colorsOf(context).muted),
+                            color: AppTheme.colorsOf(context).muted,
+                          ),
                         ),
                       ],
                     ),
@@ -375,9 +438,12 @@ class _SettingsPageState extends State<SettingsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('一句话未指明付款账户时使用',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: AppTheme.colorsOf(context).muted)),
+              Text(
+                '一句话未指明付款账户时使用',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppTheme.colorsOf(context).muted,
+                ),
+              ),
               const SizedBox(height: AppSpacing.sm),
               AccountPickerField(
                 key: const Key('llm_default_payment'),
@@ -415,7 +481,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         Text(
                           '未开启或地址为空时，投资页不显示“从网络获取”按钮',
                           style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppTheme.colorsOf(context).muted),
+                            color: AppTheme.colorsOf(context).muted,
+                          ),
                         ),
                       ],
                     ),
@@ -447,8 +514,9 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(
                 '只发送证券代码（如 SH-600519、FUND-000001），不上传账本或金额。'
                 '获取后仅填充批量更新对话框，确认后才写入账本。',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: AppTheme.colorsOf(context).muted),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppTheme.colorsOf(context).muted,
+                ),
               ),
             ],
           ),
@@ -466,13 +534,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('启用本地日志',
-                            style: theme.textTheme.titleSmall),
+                        Text('启用本地日志', style: theme.textTheme.titleSmall),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           '记录 LLM 交互与账本关键操作，默认关闭',
                           style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppTheme.colorsOf(context).muted),
+                            color: AppTheme.colorsOf(context).muted,
+                          ),
                         ),
                       ],
                     ),
@@ -488,8 +556,9 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(
                 '日志目录：${_logDirectory ?? LogConfig.defaultDirectory()}\n'
                 '启用后按天写入 mbean-YYYY-MM-DD.log；不会记录 API Key。',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: AppTheme.colorsOf(context).muted),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AppTheme.colorsOf(context).muted,
+                ),
               ),
               const SizedBox(height: AppSpacing.sm),
               Align(
@@ -509,8 +578,9 @@ class _SettingsPageState extends State<SettingsPage> {
           '配置文件：${AppConfig.defaultConfigPath()}\n'
           'Key 以明文保存在本机，请注意安全。'
           '支持 OpenAI 兼容服务（DeepSeek、通义、Ollama 等）。',
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: AppTheme.colorsOf(context).muted),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: AppTheme.colorsOf(context).muted,
+          ),
         ),
       ],
     );

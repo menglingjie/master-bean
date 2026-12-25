@@ -77,7 +77,7 @@ void main() {
       'meta': {'latencyMs': 12},
     });
     await tester.pumpWidget(
-      MasterBeanApp(controller: controller, quoteGateway: gateway),
+      MasterBeanApp(locale: const Locale('zh'), controller: controller, quoteGateway: gateway),
     );
     await openUpdatePrices(tester);
 
@@ -104,7 +104,7 @@ void main() {
         '/tmp/master-bean-test-missing/quotes.json';
     addTearDown(() => QuoteGatewayConfig.configPathOverride = previous);
     final controller = buildController();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await openUpdatePrices(tester);
     expect(find.byKey(const Key('price_fetch_online')), findsNothing);
   });
@@ -115,7 +115,7 @@ void main() {
         '/tmp/master-bean-test-missing/quotes.json';
     addTearDown(() => QuoteGatewayConfig.configPathOverride = previous);
     final controller = buildController();
-    await tester.pumpWidget(MasterBeanApp(controller: controller));
+    await tester.pumpWidget(MasterBeanApp(locale: const Locale('zh'), controller: controller));
     await openUpdatePrices(tester);
 
     await tester.enterText(
@@ -168,7 +168,7 @@ void main() {
       }),
     );
     await tester.pumpWidget(
-      MasterBeanApp(controller: controller, quoteGateway: gateway),
+      MasterBeanApp(locale: const Locale('zh'), controller: controller, quoteGateway: gateway),
     );
     await openUpdatePrices(tester);
     await tester.tap(find.byKey(const Key('price_fetch_online')));
@@ -192,7 +192,7 @@ void main() {
           throw const QuoteGatewayException('行情网关请求失败', statusCode: 502),
     );
     await tester.pumpWidget(
-      MasterBeanApp(controller: controller, quoteGateway: gateway),
+      MasterBeanApp(locale: const Locale('zh'), controller: controller, quoteGateway: gateway),
     );
     await openUpdatePrices(tester);
     await tester.tap(find.byKey(const Key('price_fetch_online')));
