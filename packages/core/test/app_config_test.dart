@@ -31,6 +31,7 @@ void main() {
         endpoint: 'https://quote.example.com',
         apiKey: 'q-key',
       ).save(path: path);
+      const LocaleConfig(language: LocaleConfig.english).save(path: path);
 
       final root =
           jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
@@ -42,6 +43,7 @@ void main() {
           'logging',
           'investment',
           'quoteGateway',
+          'locale',
         ]),
       );
       expect(File('${tmp.path}/save.json').existsSync(), isFalse);
@@ -57,6 +59,21 @@ void main() {
         QuoteGatewayConfig.load(path: path).endpoint,
         'https://quote.example.com',
       );
+      expect(LocaleConfig.load(path: path).language, LocaleConfig.english);
+    });
+
+    test('LocaleConfig 默认跟随系统并兼容非法值', () {
+      final path = '${tmp.path}/config.json';
+      expect(LocaleConfig.load(path: path).language, LocaleConfig.system);
+
+      File(path).writeAsStringSync('{"locale": {"language": "ja"}}');
+      expect(LocaleConfig.load(path: path).language, LocaleConfig.system);
+
+      File(path).writeAsStringSync('{"locale": "broken"}');
+      expect(LocaleConfig.load(path: path).language, LocaleConfig.system);
+
+      const LocaleConfig(language: LocaleConfig.chinese).save(path: path);
+      expect(LocaleConfig.load(path: path).language, LocaleConfig.chinese);
     });
 
     test('读取旧版独立文件作为兼容回退', () {
