@@ -88,6 +88,45 @@ void main() {
     expect(find.text('English'), findsWidgets);
   });
 
+  testWidgets('设置页切换语言即时生效并写入配置', (tester) async {
+    final tmp = Directory.systemTemp.createTempSync('locale_ui_test');
+    final old = AppConfig.configPathOverride;
+    final oldLogDir = LogConfig.directoryOverride;
+    final path = '${tmp.path}/config.json';
+    AppConfig.configPathOverride = path;
+    LogConfig.directoryOverride = '${tmp.path}/logs';
+    const LocaleConfig(language: LocaleConfig.chinese).save(path: path);
+    AppLogger.instance.configure(enabled: false);
+    addTearDown(() {
+      AppConfig.configPathOverride = old;
+      LogConfig.directoryOverride = oldLogDir;
+      AppLogger.instance.configure(enabled: false);
+      tmp.deleteSync(recursive: true);
+    });
+
+    final localeController = LocaleController();
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(
+      MasterBeanApp(controller: controller, localeController: localeController),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('交易'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('locale_language')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('llm_settings_save')));
+    await tester.pumpAndSettle();
+
+    expect(localeController.locale, const Locale('en'));
+    expect(find.text('Transactions'), findsOneWidget);
+    expect(find.text('交易'), findsNothing);
+    expect(LocaleConfig.load(path: path).language, LocaleConfig.english);
+  });
+
   testWidgets('英文界面翻译 core 错误与脱敏提示', (tester) async {
     var dateError = '';
     var currencyError = '';

@@ -1,6 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+/// 把 [LocaleController] 提供给任意深层页面（如从一句话记账打开的设置页），
+/// 使语言切换在所有入口都能即时生效。
+class LocaleScope extends InheritedNotifier<LocaleController> {
+  final LocaleController controller;
+
+  const LocaleScope({super.key, required this.controller, required super.child})
+    : super(notifier: controller);
+
+  static LocaleController? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<LocaleScope>()?.controller;
+
+  static LocaleController? read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<LocaleScope>()?.controller;
+}
+
 /// 界面语言状态：读取/保存 [LocaleConfig]，并通知根 [MaterialApp] 重建。
 ///
 /// [language] 取值 `system` / `zh` / `en`；[locale] 为 null 表示跟随系统。

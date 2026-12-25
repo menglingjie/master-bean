@@ -150,12 +150,15 @@ class _MasterBeanAppState extends State<MasterBeanApp> {
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: ThemeMode.system,
-        home: LedgerHomePage(
-          controller: widget.controller,
-          llmParser: widget.llmParser,
-          updateChecker: widget.updateChecker,
-          quoteGateway: widget.quoteGateway,
-          localeController: _localeController,
+        home: LocaleScope(
+          controller: _localeController,
+          child: LedgerHomePage(
+            controller: widget.controller,
+            llmParser: widget.llmParser,
+            updateChecker: widget.updateChecker,
+            quoteGateway: widget.quoteGateway,
+            localeController: _localeController,
+          ),
         ),
       ),
     );

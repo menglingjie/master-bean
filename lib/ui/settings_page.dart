@@ -55,6 +55,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _autoSave = true;
   bool _quoteEnabled = false;
   String _language = LocaleConfig.system;
+  bool _languageLoaded = false;
 
   /// 行情网关超时（UI 暂未暴露）；加载后原样保留，避免保存时被重置。
   int _quoteTimeoutMs = 8000;
@@ -74,14 +75,23 @@ class _SettingsPageState extends State<SettingsPage> {
     _logDirectory = logConfig.directory;
 
     _autoSave = AutoSaveConfig.load().enabled;
-    _language =
-        widget.localeController?.language ?? LocaleConfig.load().language;
 
     final quoteConfig = QuoteGatewayConfig.load();
     _quoteEnabled = quoteConfig.enabled;
     _quoteEndpoint.text = quoteConfig.endpoint;
     _quoteApiKey.text = quoteConfig.apiKey;
     _quoteTimeoutMs = quoteConfig.timeoutMs;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_languageLoaded) return;
+    _languageLoaded = true;
+    _language =
+        widget.localeController?.language ??
+        LocaleScope.maybeOf(context)?.language ??
+        LocaleConfig.load().language;
   }
 
   @override
@@ -122,8 +132,10 @@ class _SettingsPageState extends State<SettingsPage> {
         apiKey: _quoteApiKey.text.trim(),
         timeoutMs: _quoteTimeoutMs,
       ).save();
-      if (widget.localeController != null) {
-        widget.localeController!.setLanguage(_language);
+      final localeController =
+          widget.localeController ?? LocaleScope.read(context);
+      if (localeController != null) {
+        localeController.setLanguage(_language);
       } else {
         LocaleConfig(language: _language).save();
       }
