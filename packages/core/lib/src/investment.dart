@@ -1,5 +1,6 @@
 import 'account.dart';
 import 'amount.dart';
+import 'data_language.dart';
 import 'decimal.dart';
 import 'document.dart';
 import 'equity_accounts.dart';
@@ -1387,7 +1388,13 @@ final class InvestmentAdjustmentPlan {
   Decimal get costBasisDelta => targetCostBasis - currentCostBasis;
 
   /// 生成调整交易；无差额时返回 null。
-  Transaction? buildTransaction({String? equityAccount, String? narration}) {
+  ///
+  /// [narration] 为空时按 [languageCode] 生成默认摘要（未传回退中文）。
+  Transaction? buildTransaction({
+    String? equityAccount,
+    String? narration,
+    String languageCode = 'zh',
+  }) {
     if (!hasAdjustment) return null;
     final postings = <Posting>[
       for (final lot in currentLots)
@@ -1413,9 +1420,13 @@ final class InvestmentAdjustmentPlan {
         ),
       );
     }
+    final defaultNarration = DataLanguage.fromCode(languageCode).pick(
+      zh: isOpening ? '期初持仓' : '持仓调整',
+      en: isOpening ? 'Opening holding' : 'Holding adjustment',
+    );
     return Transaction(
       date: date,
-      narration: narration ?? (isOpening ? '期初持仓' : '持仓调整'),
+      narration: narration ?? defaultNarration,
       postings: postings,
     );
   }
@@ -1535,6 +1546,7 @@ Transaction buildInvestmentAdjustment({
   String? acquiredDate,
   String? equityAccount,
   String? narration,
+  String languageCode = 'zh',
 }) {
   final plan = planInvestmentAdjustment(
     doc: doc,
@@ -1549,6 +1561,7 @@ Transaction buildInvestmentAdjustment({
   final txn = plan.buildTransaction(
     equityAccount: equityAccount,
     narration: narration,
+    languageCode: languageCode,
   );
   if (txn == null) throw StateError('账面与实际一致，无需调整');
   return txn;

@@ -190,7 +190,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
         currency: _currency,
         payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
         narration: _narration.text.trim().isEmpty
-            ? '现金分红 $_selectedSecurityName'
+            ? '${context.tr('现金分红')} $_selectedSecurityName'
             : _narration.text.trim(),
       );
     } on Object {
@@ -217,7 +217,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
         currency: _currency,
         payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
         narration: _narration.text.trim().isEmpty
-            ? '红利再投 $_selectedSecurityName'
+            ? '${context.tr('红利再投')} $_selectedSecurityName'
             : _narration.text.trim(),
       );
     } on Object {

@@ -345,6 +345,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           code: broker.code,
           name: broker.name,
           cashCurrency: broker.cashCurrency,
+          languageCode: context.dataLanguageCode,
         );
       }
       final security = result.newSecurity;
@@ -358,6 +359,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           market: security.market,
           type: security.type,
           quoteCurrency: security.quoteCurrency,
+          languageCode: context.dataLanguageCode,
         );
       }
       controller.addTransaction(result.transaction);
@@ -393,7 +395,11 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     );
     if (txn == null || !mounted) return;
     try {
-      controller.addTransaction(txn, withInvestmentAccounts: true);
+      controller.addTransaction(
+        txn,
+        withInvestmentAccounts: true,
+        languageCode: context.dataLanguageCode,
+      );
     } on Object catch (e) {
       _showError(context.tr('分红入账失败'), e);
     }
@@ -546,6 +552,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         code: draft.code,
         name: draft.name,
         cashCurrency: draft.cashCurrency,
+        languageCode: context.dataLanguageCode,
       );
     } on Object catch (e) {
       _showError(context.tr('新增投资平台失败'), e);
@@ -565,6 +572,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         brokerAccount: draft.brokerAccount,
         currency: draft.currency,
         name: draft.name,
+        languageCode: context.dataLanguageCode,
       );
     } on Object catch (e) {
       _showError(context.tr('新增现金账户失败'), e);
@@ -588,6 +596,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         market: draft.market,
         type: draft.type,
         quoteCurrency: draft.quoteCurrency,
+        languageCode: context.dataLanguageCode,
       );
     } on Object catch (e) {
       _showError(context.tr('新增证券账户失败'), e);
@@ -798,6 +807,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         date: result.$1,
         actualAmounts: result.$2,
         negated: isNegatedAccount(entry.account),
+        languageCode: context.dataLanguageCode,
       );
     } on Object catch (e) {
       _showError(context.tr('余额调整失败'), e);
@@ -869,6 +879,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         targetUnits: draft.targetUnits,
         targetCostPerUnit: draft.targetCostPerUnit,
         acquiredDate: draft.acquiredDate,
+        languageCode: context.dataLanguageCode,
       );
     } on Object catch (e) {
       _showError(context.tr('持仓调整失败'), e);
@@ -1059,7 +1070,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                       onSelected: (value) {
                         switch (value) {
                           case 'new':
-                            controller.newLedger();
+                            controller.newLedger(
+                              languageCode: context.dataLanguageCode,
+                            );
                           case 'open':
                             _open();
                           case 'save':

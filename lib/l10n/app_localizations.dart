@@ -60,6 +60,9 @@ class AppLocalizations {
 extension AppLocalizationsX on BuildContext {
   AppLocalizations get l10n => AppLocalizations.of(this);
 
+  /// 当前有效界面语言代码（`zh` / `en`），用于生成新写入账本的默认别名/摘要。
+  String get dataLanguageCode => l10n.locale.languageCode;
+
   /// 翻译固定文案，例如 `context.tr('保存')`。
   String tr(String zh) => l10n.tr(zh);
 

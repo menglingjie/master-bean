@@ -1,5 +1,6 @@
 import 'account.dart';
 import 'amount.dart';
+import 'data_language.dart';
 import 'decimal.dart';
 import 'document.dart';
 import 'equity_accounts.dart';
@@ -83,14 +84,21 @@ final class BalanceAdjustmentPlan {
       negated ? {for (final e in values.entries) e.key: -e.value} : values;
 
   /// 生成调整交易；无差额时返回 null。
+  ///
+  /// [narration] 为空时按 [languageCode] 生成默认摘要（未传回退中文）。
   Transaction? buildTransaction({
     required String equityAccount,
     String? narration,
+    String languageCode = 'zh',
   }) {
     if (differences.isEmpty) return null;
+    final defaultNarration = DataLanguage.fromCode(languageCode).pick(
+      zh: isOpening ? '期初余额' : '余额调整',
+      en: isOpening ? 'Opening balance' : 'Balance adjustment',
+    );
     return Transaction(
       date: date,
-      narration: narration ?? (isOpening ? '期初余额' : '余额调整'),
+      narration: narration ?? defaultNarration,
       postings: [
         for (final e in differences.entries)
           Posting(account, Amount(e.value, e.key)),
@@ -182,6 +190,7 @@ Transaction buildBalanceAdjustment({
   bool negated = false,
   String? equityAccount,
   String? narration,
+  String languageCode = 'zh',
 }) {
   final plan = planBalanceAdjustment(
     doc: doc,
@@ -195,6 +204,7 @@ Transaction buildBalanceAdjustment({
         equityAccount ??
         (plan.isOpening ? openingEquityAccount : adjustmentEquityAccount),
     narration: narration,
+    languageCode: languageCode,
   );
   if (txn == null) throw StateError('账面与实际一致，无需调整');
   return txn;

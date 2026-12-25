@@ -353,4 +353,45 @@ void main() {
       explicit,
     );
   });
+
+  test('默认摘要按 languageCode 生成英文，显式摘要与默认中文保持不变', () {
+    final doc = LedgerDocument.parse(book);
+    doc.appendOpen(date: '2026-01-01', account: 'Assets:NewAccount');
+
+    final openingEn = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:NewAccount',
+      date: '2026-01-01',
+      actualAmounts: {'CNY': Decimal.fromInt(500)},
+      languageCode: 'en',
+    );
+    expect(openingEn.narration, 'Opening balance');
+
+    final adjustmentEn = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(20020)},
+      languageCode: 'en-US',
+    );
+    expect(adjustmentEn.narration, 'Balance adjustment');
+
+    final custom = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(20020)},
+      narration: 'Custom narration',
+      languageCode: 'en',
+    );
+    expect(custom.narration, 'Custom narration');
+
+    final openingZh = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:NewAccount',
+      date: '2026-01-01',
+      actualAmounts: {'CNY': Decimal.fromInt(500)},
+    );
+    expect(openingZh.narration, '期初余额');
+  });
 }

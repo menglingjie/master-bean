@@ -230,12 +230,15 @@ class LedgerController extends ChangeNotifier {
   }
 
   /// 新建投资平台（券商/基金销售平台）及其现金账户；代码用于账户路径，名称用于展示。
+  ///
+  /// 自动生成的现金账户别名与默认投资账户别名按 [languageCode] 生成，未传回退中文。
   /// 返回平台账户路径。
   String addBroker({
     required String date,
     required String code,
     required String name,
     String cashCurrency = 'CNY',
+    String languageCode = 'zh',
   }) {
     final normalized = normalizedBrokerCode(code);
     if (!RegExp(r'^[A-Z][A-Z0-9-]*$').hasMatch(normalized)) {
@@ -268,9 +271,10 @@ class LedgerController extends ChangeNotifier {
       date: date,
       account: '$account:Cash',
       currencies: [cashCurrency],
-      name: '$brokerName现金',
+      name: DataLanguage.fromCode(languageCode)
+          .pick(zh: '$brokerName现金', en: '$brokerName Cash'),
     );
-    ensureInvestmentAccounts(date: date);
+    ensureInvestmentAccounts(date: date, languageCode: languageCode);
     logger.info('investment.broker_add', {'account': account, 'name': name});
     dirty = true;
     _notifyChanged();
@@ -286,6 +290,7 @@ class LedgerController extends ChangeNotifier {
     required String brokerAccount,
     required String currency,
     String? name,
+    String languageCode = 'zh',
   }) {
     final broker = doc.openDirectives
         .where((account) => account.account == brokerAccount)
@@ -314,18 +319,22 @@ class LedgerController extends ChangeNotifier {
     }
     final alias = name?.trim();
     final platformName = broker.name ?? brokerCodeOfAccount(brokerAccount);
-    final effectiveName = alias == null || alias.isEmpty
-        ? account == base
-              ? '$platformName现金'
-              : '$platformName$normalizedCurrency现金'
-        : alias;
+    final defaultName = DataLanguage.fromCode(languageCode).pick(
+      zh: account == base
+          ? '$platformName现金'
+          : '$platformName$normalizedCurrency现金',
+      en: account == base
+          ? '$platformName Cash'
+          : '$platformName $normalizedCurrency Cash',
+    );
+    final effectiveName = alias == null || alias.isEmpty ? defaultName : alias;
     doc.appendOpen(
       date: date,
       account: account,
       currencies: [normalizedCurrency],
       name: effectiveName,
     );
-    ensureInvestmentAccounts(date: date);
+    ensureInvestmentAccounts(date: date, languageCode: languageCode);
     logger.info('investment.broker_cash_add', {
       'account': account,
       'currency': normalizedCurrency,
@@ -340,19 +349,24 @@ class LedgerController extends ChangeNotifier {
   ///
   /// 不自行通知界面：单独调用时只标记未保存，组合写操作（新增平台/证券等）
   /// 由上层在全部写入完成后统一通知一次，避免自动保存落到中间文档。
-  bool ensureInvestmentAccounts({String? date}) {
+  bool ensureInvestmentAccounts({String? date, String languageCode = 'zh'}) {
     final openDate = date ?? today();
+    final language = DataLanguage.fromCode(languageCode);
     var changed = false;
-    void ensure(String account, String name) {
+    void ensure(String account, String zhName, String enName) {
       if (doc.openDirectives.any((a) => a.account == account)) return;
-      doc.appendOpen(date: openDate, account: account, name: name);
+      doc.appendOpen(
+        date: openDate,
+        account: account,
+        name: language.pick(zh: zhName, en: enName),
+      );
       changed = true;
     }
 
-    ensure('Expenses:Investments:Fees', '投资费用');
-    ensure('Income:Investments:Gains', '投资收益');
-    ensure('Income:Investments:Dividends', '分红收入');
-    ensure('Income:Investments:Interest', '投资利息');
+    ensure('Expenses:Investments:Fees', '投资费用', 'Investment fees');
+    ensure('Income:Investments:Gains', '投资收益', 'Investment income');
+    ensure('Income:Investments:Dividends', '分红收入', 'Dividend income');
+    ensure('Income:Investments:Interest', '投资利息', 'Investment interest');
     if (changed) dirty = true;
     return changed;
   }
@@ -361,7 +375,12 @@ class LedgerController extends ChangeNotifier {
   ///
   /// 分红收入按 `Income:Investments:Dividends:<commodity>` 归属到具体券种，
   /// 由 [investmentReport] 汇总到该证券的累计收益。不自行通知界面。
-  bool ensureTransactionInvestmentAccounts(Transaction txn, {String? date}) {
+  bool ensureTransactionInvestmentAccounts(
+    Transaction txn, {
+    String? date,
+    String languageCode = 'zh',
+  }) {
+    final language = DataLanguage.fromCode(languageCode);
     var changed = false;
     for (final posting in txn.postings) {
       final commodity = dividendCommodityForAccount(posting.account);
@@ -385,9 +404,14 @@ class LedgerController extends ChangeNotifier {
       doc.appendOpen(
         date: date ?? txn.date,
         account: posting.account,
-        name: brokerName == null
-            ? '分红收入 $securityLabel'
-            : '分红收入 $securityLabel·$brokerName',
+        name: language.pick(
+          zh: brokerName == null
+              ? '分红收入 $securityLabel'
+              : '分红收入 $securityLabel·$brokerName',
+          en: brokerName == null
+              ? 'Dividend income $securityLabel'
+              : 'Dividend income $securityLabel·$brokerName',
+        ),
       );
       changed = true;
     }
@@ -397,14 +421,18 @@ class LedgerController extends ChangeNotifier {
 
   /// 确保期初权益账户存在；旧账本首次初始化持仓/余额时自动补建。
   /// 返回是否新增，不自行通知，由上层统一通知一次。
-  bool ensureOpeningBalancesAccount({String? date}) {
+  bool ensureOpeningBalancesAccount({
+    String? date,
+    String languageCode = 'zh',
+  }) {
     if (doc.openDirectives.any((a) => a.account == openingEquityAccount)) {
       return false;
     }
     doc.appendOpen(
       date: date ?? today(),
       account: openingEquityAccount,
-      name: '期初余额',
+      name: DataLanguage.fromCode(languageCode)
+          .pick(zh: '期初余额', en: 'Opening balance'),
     );
     dirty = true;
     return true;
@@ -415,14 +443,18 @@ class LedgerController extends ChangeNotifier {
 
   /// 确保对账差额账户存在；首次对账/持仓调整时自动补建 open 指令。
   /// 返回是否新增，不自行通知，由上层统一通知一次。
-  bool ensureBalanceAdjustmentsAccount({String? date}) {
+  bool ensureBalanceAdjustmentsAccount({
+    String? date,
+    String languageCode = 'zh',
+  }) {
     if (doc.openDirectives.any((a) => a.account == adjustmentEquityAccount)) {
       return false;
     }
     doc.appendOpen(
       date: date ?? today(),
       account: adjustmentEquityAccount,
-      name: '余额调整',
+      name: DataLanguage.fromCode(languageCode)
+          .pick(zh: '余额调整', en: 'Balance adjustment'),
     );
     dirty = true;
     return true;
@@ -436,6 +468,7 @@ class LedgerController extends ChangeNotifier {
     required Map<String, Decimal> actualAmounts,
     bool negated = false,
     String? narration,
+    String languageCode = 'zh',
   }) {
     final plan = planBalanceAdjustment(
       doc: doc,
@@ -449,14 +482,15 @@ class LedgerController extends ChangeNotifier {
           ? openingEquityAccount
           : adjustmentEquityAccount,
       narration: narration,
+      languageCode: languageCode,
     );
     if (txn == null) return;
     // 先校验交易，再补建权益账户，确保校验失败时文档完全不变。
     doc.validateTransaction(txn);
     if (plan.isOpening) {
-      ensureOpeningBalancesAccount(date: date);
+      ensureOpeningBalancesAccount(date: date, languageCode: languageCode);
     } else {
-      ensureBalanceAdjustmentsAccount(date: date);
+      ensureBalanceAdjustmentsAccount(date: date, languageCode: languageCode);
     }
     doc.appendTransaction(txn);
     logger.info('ledger.balance_adjust', {
@@ -486,6 +520,7 @@ class LedgerController extends ChangeNotifier {
     required Decimal targetCostPerUnit,
     String? acquiredDate,
     String? narration,
+    String languageCode = 'zh',
   }) {
     if (closedAccounts.contains(account)) {
       throw StateError('账户已关闭，请先重新开启: $account');
@@ -501,19 +536,25 @@ class LedgerController extends ChangeNotifier {
       acquiredDate: acquiredDate,
     );
     final label = securityByCommodity[commodity]?.name ?? commodity;
+    final defaultNarration = DataLanguage.fromCode(languageCode).pick(
+      zh: plan.isOpening ? '期初持仓 $label' : '持仓调整 $label',
+      en: plan.isOpening
+          ? 'Opening holding $label'
+          : 'Holding adjustment $label',
+    );
     final txn = plan.buildTransaction(
       equityAccount: plan.isOpening
           ? openingEquityAccount
           : adjustmentEquityAccount,
-      narration: narration ?? (plan.isOpening ? '期初持仓 $label' : '持仓调整 $label'),
+      narration: narration ?? defaultNarration,
     );
     if (txn == null) return;
     // 先校验交易，再补建权益账户，确保校验失败时文档完全不变。
     doc.validateTransaction(txn);
     if (plan.isOpening) {
-      ensureOpeningBalancesAccount(date: date);
+      ensureOpeningBalancesAccount(date: date, languageCode: languageCode);
     } else {
-      ensureBalanceAdjustmentsAccount(date: date);
+      ensureBalanceAdjustmentsAccount(date: date, languageCode: languageCode);
     }
     doc.appendTransaction(txn);
     logger.info('investment.position_adjust', {
@@ -543,6 +584,7 @@ class LedgerController extends ChangeNotifier {
     required String market,
     required String type,
     required String quoteCurrency,
+    String languageCode = 'zh',
   }) {
     if (!Amount.isValidCurrency(commodity)) {
       throw ArgumentError('非法证券代码: $commodity');
@@ -587,7 +629,7 @@ class LedgerController extends ChangeNotifier {
         name: name.trim(),
       );
     }
-    ensureInvestmentAccounts(date: date);
+    ensureInvestmentAccounts(date: date, languageCode: languageCode);
     logger.info('investment.security_add', {
       'account': account,
       'commodity': commodity,
@@ -705,9 +747,14 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 新建账本，默认初始化一套常用账户（现金/银行卡/餐饮等），
-  /// 模板中文别名以 name meta 写入账本。
-  void newLedger({bool withDefaultAccounts = true}) {
+  /// 新建账本，默认初始化一套常用账户（现金/银行卡/餐饮等）。
+  ///
+  /// 模板别名按创建时的界面语言 [languageCode] 写入 name meta（未传回退中文），
+  /// 之后以账本数据为准，不随界面语言切换改写。
+  void newLedger({
+    bool withDefaultAccounts = true,
+    String languageCode = 'zh',
+  }) {
     doc = LedgerDocument.parse('');
     filePath = null;
     contentUri = null;
@@ -719,7 +766,7 @@ class LedgerController extends ChangeNotifier {
           date: today(),
           account: t.account,
           currencies: [t.currency],
-          name: t.label,
+          name: t.labelFor(languageCode),
         );
       }
       dirty = true;
@@ -979,12 +1026,20 @@ class LedgerController extends ChangeNotifier {
 
   /// 追加交易。投资分红等场景可传 [withInvestmentAccounts]，在同一写操作内
   /// 补齐默认投资账户并只通知一次。
-  void addTransaction(Transaction txn, {bool withInvestmentAccounts = false}) {
+  void addTransaction(
+    Transaction txn, {
+    bool withInvestmentAccounts = false,
+    String languageCode = 'zh',
+  }) {
     if (withInvestmentAccounts) {
       // 先校验交易，避免交易非法时留下补建的账户 open。
       doc.validateTransaction(txn);
-      ensureInvestmentAccounts(date: txn.date);
-      ensureTransactionInvestmentAccounts(txn, date: txn.date);
+      ensureInvestmentAccounts(date: txn.date, languageCode: languageCode);
+      ensureTransactionInvestmentAccounts(
+        txn,
+        date: txn.date,
+        languageCode: languageCode,
+      );
     }
     doc.appendTransaction(txn);
     logger.info('transaction.add', {'txn': formatTransaction(txn).join('\n')});
