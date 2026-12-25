@@ -823,6 +823,67 @@ void main() {
       expect(holding.marketValue.toPlainString(), '84000');
     });
 
+    test('表单参考价优先最新 price，缺失时回退最近一次买入成本', () {
+      final doc = buildTwoBuys();
+      var report = InvestmentReport.build(doc);
+      // 只有买入成本时取日期最近的一笔（1600），不取平均成本或最早一笔。
+      final fallback = report.referencePrice(commodity)!;
+      expect(fallback.amount.number.toPlainString(), '1600');
+      expect(fallback.amount.currency, 'CNY');
+      expect(fallback.date, '2026-02-10');
+      expect(fallback.fromPriceDirective, isFalse);
+
+      doc.appendPrice(
+        date: '2026-03-01',
+        commodity: commodity,
+        amount: Amount(d('1700'), 'CNY'),
+      );
+      report = InvestmentReport.build(doc);
+      final latest = report.referencePrice(commodity)!;
+      expect(latest.amount.number.toPlainString(), '1700');
+      expect(latest.date, '2026-03-01');
+      expect(latest.fromPriceDirective, isTrue);
+      expect(report.referencePrice('UNKNOWN'), isNull);
+    });
+
+    test('最新交易 @ 价优先于买入成本，负份额卖出不参与买入成本回退', () {
+      final doc = buildTwoBuys();
+      doc.appendTransaction(
+        buildSell(
+          doc,
+          date: '2026-03-01',
+          securityAccount: securityAccount,
+          commodity: commodity,
+          cashAccount: cashAccount,
+          feeAccount: feeAccount,
+          gainAccount: gainAccount,
+          units: d('100'),
+          price: d('1800'),
+          currency: 'CNY',
+        ),
+      );
+      final report = InvestmentReport.build(doc);
+      expect(
+        report.referencePrice(commodity)!.amount.number.toPlainString(),
+        '1800',
+      );
+
+      final manual = LedgerDocument.parse(
+        '2026-01-05 * "买入"\n'
+        '  Assets:Investments:HTZQ:SH-600519  10 SH-600519 {100 CNY}\n'
+        '  Assets:Cash  -1000 CNY\n'
+        '2026-03-01 * "卖出"\n'
+        '  Assets:Investments:HTZQ:SH-600519  -4 SH-600519 {100 CNY}\n'
+        '  Assets:Cash  400 CNY\n',
+      );
+      final manualReport = InvestmentReport.build(manual);
+      expect(
+        manualReport.referencePrice(commodity)!.amount.number.toPlainString(),
+        '100',
+      );
+      expect(manualReport.latestBuyPrices[commodity]!.date, '2026-01-05');
+    });
+
     test('多币种成本与市值按币种分列', () {
       final doc = buildTwoBuys();
       doc.appendTransaction(

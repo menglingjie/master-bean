@@ -303,6 +303,12 @@ final class InvestmentReport {
   /// 按证券账户（含平台）归集的分红收入：account -> 货币 -> 金额。
   final Map<String, Map<String, Decimal>> dividendsBySecurityAccount;
 
+  /// 每个证券最近一次买入/取得批次的每份成本：commodity -> 价格。
+  ///
+  /// 仅在缺少 `price` 指令和交易 `@` 价时作为表单参考价回退，不参与持仓估值；
+  /// 估值无净值时仍按成本合计计市值并标记“净值未更新”。
+  final Map<String, PriceQuote> latestBuyPrices;
+
   /// 利息等其他投资收入；按收入账户的负数 posting 归一化为正数。
   /// 收益与分红分别在 [realizedGain]、[dividends] 中展示，不重复计入这里。
   final Map<String, Decimal> otherIncome;
@@ -318,6 +324,7 @@ final class InvestmentReport {
     this.dividendsByCommodity = const {},
     this.realizedGainBySecurityAccount = const {},
     this.dividendsBySecurityAccount = const {},
+    this.latestBuyPrices = const {},
     this.otherIncome = const {},
     required this.fees,
     this.warnings = const [],
@@ -346,6 +353,31 @@ final class InvestmentReport {
         return '${parts[0]}:${parts[1]}:${parts[2]}';
       }
       return '';
+    }
+
+    final latestBuyPrices = <String, PriceQuote>{};
+    final zero = Decimal.fromInt(0);
+    for (final entry in doc.transactions) {
+      if (onOrBefore != null && entry.txn.date.compareTo(onOrBefore) > 0) {
+        continue;
+      }
+      for (final posting in entry.txn.postings) {
+        final amount = posting.amount;
+        final cost = posting.cost;
+        if (amount == null || cost == null) continue;
+        // 正份额带成本表示买入/再投/期初等取得批次；卖出是负份额，不参与回退。
+        if (amount.number.compareTo(zero) <= 0) continue;
+        final quote = PriceQuote(
+          date: entry.txn.date,
+          commodity: amount.currency,
+          amount: Amount(cost.number, cost.currency),
+          fromPriceDirective: false,
+        );
+        final existing = latestBuyPrices[amount.currency];
+        if (existing == null || quote.date.compareTo(existing.date) >= 0) {
+          latestBuyPrices[amount.currency] = quote;
+        }
+      }
     }
 
     final holdings = <Holding>[];
@@ -396,6 +428,7 @@ final class InvestmentReport {
       dividendsByCommodity: inventory.dividendsByCommodity,
       realizedGainBySecurityAccount: inventory.realizedGainBySecurityAccount,
       dividendsBySecurityAccount: inventory.dividendsBySecurityAccount,
+      latestBuyPrices: latestBuyPrices,
       otherIncome: inventory.otherIncome,
       fees: inventory.fees,
       warnings: inventory.warnings,
@@ -416,6 +449,13 @@ final class InvestmentReport {
 
   List<Holding> holdingsForCommodity(String commodity) =>
       holdings.where((h) => h.commodity == commodity).toList();
+
+  /// 表单参考价：优先最新价格/净值（`price` 指令优先，其次交易 `@` 价），
+  /// 都没有时回退到最近一次买入/取得该证券的每份成本；仍没有返回 null。
+  PriceQuote? referencePrice(String commodity) {
+    if (commodity.isEmpty) return null;
+    return prices.latest(commodity) ?? latestBuyPrices[commodity];
+  }
 
   /// 成本币种与报价币种不同、浮动盈亏未折算的持仓。
   List<Holding> get unconvertedHoldings =>

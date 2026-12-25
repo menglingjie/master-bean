@@ -135,13 +135,11 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
           : initial.brokerAccount;
       _securityAccount = initial.account;
       _holdingCostCurrency = initial.costCurrency;
-      _price.text = initial.price?.amount.number.toPlainString() ?? '';
     } else if (_isSell && _report.holdings.isNotEmpty) {
       final holding = _report.holdings.first;
       _brokerAccount = holding.brokerAccount;
       _securityAccount = holding.account;
       _holdingCostCurrency = holding.costCurrency;
-      _price.text = holding.price?.amount.number.toPlainString() ?? '';
     } else if (_isBuy && widget.controller.brokerAccounts.isNotEmpty) {
       _brokerAccount = widget.controller.brokerAccounts.first.account;
       final securities = _securityAccounts(_brokerAccount!);
@@ -163,7 +161,6 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         _holdingCostCurrency = holding?.costCurrency;
         if (holding != null) {
           _brokerAccount = holding.brokerAccount;
-          _price.text = holding.price?.amount.number.toPlainString() ?? '';
         }
       }
     }
@@ -172,11 +169,14 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
       _type = initialType;
       _byAmount = _isBuy && initialType == 'fund';
     }
-    if (_price.text.isEmpty) {
-      final latest = _report.prices.latest(_selectedCommodity);
-      if (latest != null) _price.text = latest.amount.number.toPlainString();
-    }
+    _price.text = _referencePriceText(_selectedCommodity) ?? '';
     _cashAccount = _defaultCashAccount();
+  }
+
+  /// 表单预填价：最新 price/净值优先，其次最近一次买入成本；都没有返回 null。
+  String? _referencePriceText(String commodity) {
+    final quote = _report.referencePrice(commodity);
+    return quote?.amount.number.toPlainString();
   }
 
   @override
@@ -697,6 +697,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                   ? _newOption
                   : accounts.first.account;
               _holdingCostCurrency = null;
+              _price.text = _referencePriceText(_selectedCommodity) ?? '';
               _cashAccount = _defaultCashAccount();
               _error = null;
             });
@@ -744,17 +745,12 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             setState(() {
               _securityAccount = value;
               _holdingCostCurrency = null;
-              final holding = _selectedHolding;
               final type = _selectedSecurityInfo?.type;
               if (type != null) {
                 _type = type;
                 _byAmount = type == 'fund';
               }
-              final latest =
-                  holding?.price ?? _report.prices.latest(_selectedCommodity);
-              if (latest != null) {
-                _price.text = latest.amount.number.toPlainString();
-              }
+              _price.text = _referencePriceText(_selectedCommodity) ?? '';
               _cashAccount = _defaultCashAccount();
               _error = null;
             });
@@ -787,6 +783,8 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
                         'US' => 'USD',
                         _ => 'CNY',
                       };
+                      _price.text =
+                          _referencePriceText(_selectedCommodity) ?? '';
                       _cashAccount = _defaultCashAccount();
                     });
                   },
@@ -827,7 +825,9 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               key: const Key('investment_new_security_code'),
               controller: _securityCode,
               decoration: InputDecoration(labelText: context.tr('代码，如 600519')),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() {
+                _price.text = _referencePriceText(_selectedCommodity) ?? '';
+              }),
             ),
             second: TextField(
               key: const Key('investment_quote_currency'),
@@ -929,12 +929,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
               if (holding != null && holding.brokerAccount.isNotEmpty) {
                 _brokerAccount = holding.brokerAccount;
               }
-              _price.text =
-                  (holding?.price ?? _report.prices.latest(_selectedCommodity))
-                      ?.amount
-                      .number
-                      .toPlainString() ??
-                  '';
+              _price.text = _referencePriceText(_selectedCommodity) ?? '';
               _cashAccount = _defaultCashAccount();
               _error = null;
             });

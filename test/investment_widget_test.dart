@@ -428,6 +428,134 @@ void main() {
     expect(find.text('调整份额/成本'), findsOneWidget);
   });
 
+  testWidgets('买入表单净值按所选证券刷新：最新价 → 最近买入成本 → 空', (tester) async {
+    final controller = LedgerController();
+    controller.addBroker(date: '2026-01-01', code: 'HTZQ', name: '华泰证券');
+    const pricedAccount = 'Assets:Investments:HTZQ:SH-600519';
+    const boughtAccount = 'Assets:Investments:HTZQ:FUND-005827';
+    const emptyAccount = 'Assets:Investments:HTZQ:SZ-000001';
+    controller.addSecurity(
+      date: '2026-01-01',
+      brokerAccount: 'Assets:Investments:HTZQ',
+      commodity: 'SH-600519',
+      name: '贵州茅台',
+      code: '600519',
+      market: 'A',
+      type: 'stock',
+      quoteCurrency: 'CNY',
+    );
+    controller.addSecurity(
+      date: '2026-01-01',
+      brokerAccount: 'Assets:Investments:HTZQ',
+      commodity: 'FUND-005827',
+      name: '易方达蓝筹精选混合',
+      code: '005827',
+      market: 'FUND',
+      type: 'fund',
+      quoteCurrency: 'CNY',
+    );
+    controller.addSecurity(
+      date: '2026-01-01',
+      brokerAccount: 'Assets:Investments:HTZQ',
+      commodity: 'SZ-000001',
+      name: '平安银行',
+      code: '000001',
+      market: 'A',
+      type: 'stock',
+      quoteCurrency: 'CNY',
+    );
+    controller.addTransaction(
+      buildBuy(
+        date: '2026-01-05',
+        securityAccount: pricedAccount,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        commodity: 'SH-600519',
+        units: d('100'),
+        price: d('1500'),
+        currency: 'CNY',
+      ),
+    );
+    controller.updatePrice(
+      date: '2026-02-01',
+      commodity: 'SH-600519',
+      amount: Amount(d('1700'), 'CNY'),
+    );
+    controller.addTransaction(
+      buildBuy(
+        date: '2026-01-06',
+        securityAccount: boughtAccount,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        commodity: 'FUND-005827',
+        units: d('100'),
+        price: d('2.5'),
+        currency: 'CNY',
+      ),
+    );
+    controller.addTransaction(
+      buildBuy(
+        date: '2026-02-06',
+        securityAccount: boughtAccount,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        commodity: 'FUND-005827',
+        units: d('100'),
+        price: d('2.8'),
+        currency: 'CNY',
+      ),
+    );
+
+    String priceText() => tester
+        .widget<TextField>(find.byKey(const Key('investment_price')))
+        .controller!
+        .text;
+    Future<void> pickSecurity(String account, String query) async {
+      await visible(tester, find.byKey(const Key('investment_security')));
+      await tester.tap(find.byKey(const Key('investment_security')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('account_picker_search')),
+        query,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('account_picker_option_$account')));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.binding.setSurfaceSize(const Size(1200, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MasterBeanApp(locale: const Locale('zh'), controller: controller),
+    );
+    await tester.tap(find.text('投资'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('buy_investment')));
+    await tester.pumpAndSettle();
+
+    // 默认选中第一只证券：优先最新 price 指令的 1700。
+    await visible(tester, find.byKey(const Key('investment_price')));
+    expect(priceText(), '1700');
+
+    // 切换为无 price 指令的基金：回退到最近一次买入净值 2.8，而非初始的 1700。
+    await pickSecurity(boughtAccount, '易方达');
+    expect(priceText(), '2.8');
+
+    // 切换为从未买入也没有价格的证券：清空，不保留上一只证券的净值。
+    await pickSecurity(emptyAccount, '平安银行');
+    expect(priceText(), '');
+
+    // 再切回有最新价的证券，并按「+ 新增证券」：新增时同样不应残留旧值。
+    await pickSecurity(pricedAccount, '贵州茅台');
+    expect(priceText(), '1700');
+    await visible(tester, find.byKey(const Key('investment_security')));
+    await tester.tap(find.byKey(const Key('investment_security')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+ 新增证券'));
+    await tester.pumpAndSettle();
+    expect(priceText(), '');
+  });
+
   testWidgets('首次买入：同时创建券商、证券、现金/费用/收益账户并平衡入账', (tester) async {
     final controller = LedgerController();
     await tester.binding.setSurfaceSize(const Size(1200, 1600));

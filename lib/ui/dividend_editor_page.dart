@@ -126,8 +126,14 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
               holdings.firstOrNull;
     _securityAccount = selected?.account;
     _holdingCostCurrency = selected?.costCurrency;
-    _price.text = selected?.price?.amount.number.toPlainString() ?? '';
+    _price.text = _referencePriceText(selected?.commodity ?? '') ?? '';
     _cashAccount = _defaultCashAccount();
+  }
+
+  /// 表单预填价：最新 price/净值优先，其次最近一次买入成本；都没有返回 null。
+  String? _referencePriceText(String commodity) {
+    final quote = _report.referencePrice(commodity);
+    return quote?.amount.number.toPlainString();
   }
 
   @override
@@ -399,13 +405,7 @@ class _DividendEditorPageState extends State<DividendEditorPage> {
             setState(() {
               _selectHoldingValue(value);
               final holding = _selectedHolding;
-              _price.text =
-                  (holding?.price ??
-                          _report.prices.latest(holding?.commodity ?? ''))
-                      ?.amount
-                      .number
-                      .toPlainString() ??
-                  '';
+              _price.text = _referencePriceText(holding?.commodity ?? '') ?? '';
               _cashAccount = _defaultCashAccount();
               _error = null;
             });
