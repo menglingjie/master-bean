@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../account_templates.dart';
+import '../l10n/app_localizations.dart';
 import 'theme.dart';
 import 'widgets/amount_text.dart';
 
@@ -82,7 +83,10 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
       try {
         amounts[currency] = Decimal.parse(text);
       } on FormatException {
-        return (amounts: amounts, error: '「$text」不是合法金额');
+        return (
+          amounts: amounts,
+          error: context.tf('「{text}」不是合法金额', {'text': text}),
+        );
       }
     }
     return (amounts: amounts, error: null);
@@ -118,7 +122,7 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
         }
       }
     } else {
-      error = '日期应为有效的 YYYY-MM-DD';
+      error = context.tr('日期应为有效的 YYYY-MM-DD');
     }
 
     final currencies = _currencies(book);
@@ -142,27 +146,29 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                opening ? '设置初始金额' : '余额调整（对账）',
+                opening ? context.tr('设置初始金额') : context.tr('余额调整（对账）'),
                 style: theme.textTheme.titleLarge,
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 opening
-                    ? '账户还没有余额，按真实现有金额入账，不产生收支。'
-                    : '把账面余额与真实余额对齐，差额会生成一笔调整交易，不计入收支统计。',
+                    ? context.tr('账户还没有余额，按真实现有金额入账，不产生收支。')
+                    : context.tr('把账面余额与真实余额对齐，差额会生成一笔调整交易，不计入收支统计。'),
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
               const SizedBox(height: AppSpacing.lg),
               Text(
-                '账户：${accountDisplay(widget.entry)}',
+                context.tf('账户：{account}', {
+                  'account': accountDisplay(widget.entry),
+                }),
                 style: theme.textTheme.titleSmall,
               ),
               const SizedBox(height: AppSpacing.md),
               TextField(
                 key: const Key('balance_adjust_date'),
                 controller: _date,
-                decoration: const InputDecoration(
-                  labelText: '调整日期（只统计该日期之前的流水）',
+                decoration: InputDecoration(
+                  labelText: context.tr('调整日期（只统计该日期之前的流水）'),
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -176,7 +182,7 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '账面余额',
+                              context.tr('账面余额'),
                               style: theme.textTheme.labelSmall?.copyWith(
                                 color: colors.muted,
                               ),
@@ -198,7 +204,7 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
                             signed: true,
                           ),
                           decoration: InputDecoration(
-                            labelText: '实际余额',
+                            labelText: context.tr('实际余额'),
                             suffixText: currency,
                           ),
                         ),
@@ -216,7 +222,9 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
               else ...[
                 if (plan != null && hasAdjustment)
                   Text(
-                    '差额：${formatAmountsMap(plan.displayDifferences)}',
+                    context.tf('差额：{amount}', {
+                      'amount': formatAmountsMap(plan.displayDifferences),
+                    }),
                     key: const Key('balance_adjust_preview'),
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurface,
@@ -224,8 +232,10 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
                   ),
                 if (hasUnadjusted)
                   Text(
-                    '未调整（留空、账面余额保持不变）：$unadjustedText。'
-                    '仍有币种未对齐，请在上方逐币种填写实际余额。',
+                    context.tf(
+                      '未调整（留空、账面余额保持不变）：{amount}。仍有币种未对齐，请在上方逐币种填写实际余额。',
+                      {'amount': unadjustedText},
+                    ),
                     key: const Key('balance_adjust_unadjusted'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.muted,
@@ -233,7 +243,7 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
                   ),
                 if (plan != null && !hasAdjustment && !hasUnadjusted)
                   Text(
-                    '账面与实际一致，无需调整',
+                    context.tr('账面与实际一致，无需调整'),
                     key: const Key('balance_adjust_preview'),
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.muted,
@@ -242,7 +252,7 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
               ],
               const SizedBox(height: AppSpacing.sm),
               Text(
-                '对方账户：$equityAccount',
+                context.tf('对方账户：{account}', {'account': equityAccount}),
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
               const SizedBox(height: AppSpacing.xl),
@@ -251,7 +261,7 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
+                    child: Text(context.tr('取消')),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   FilledButton(
@@ -259,7 +269,9 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
                     onPressed: plan == null || !hasAdjustment
                         ? null
                         : () => _submit(date, currencies),
-                    child: Text(opening ? '设置期初' : '保存调整'),
+                    child: Text(
+                      opening ? context.tr('设置期初') : context.tr('保存调整'),
+                    ),
                   ),
                 ],
               ),

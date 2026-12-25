@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../../account_templates.dart';
+import '../../l10n/app_localizations.dart';
 import '../theme.dart';
 import 'account_tree.dart';
 
@@ -35,7 +36,7 @@ class AccountPickerField extends StatelessWidget {
   final List<AccountPickerOption> additionalOptions;
   final String optionKeyPrefix;
   final String? dialogTitle;
-  final String searchHint;
+  final String? searchHint;
 
   /// 非空时在账户选择器中显示“新增账户”入口；返回新增账户路径后自动选中。
   final Future<String?> Function()? onAddAccount;
@@ -55,7 +56,7 @@ class AccountPickerField extends StatelessWidget {
     this.additionalOptions = const [],
     this.optionKeyPrefix = 'account_picker_option',
     this.dialogTitle,
-    this.searchHint = '搜索账户路径或别名',
+    this.searchHint,
     this.onAddAccount,
   }) : _tapKey = key,
        super(key: null);
@@ -84,7 +85,7 @@ class AccountPickerField extends StatelessWidget {
         accounts: accounts,
         value: value,
         title: dialogTitle ?? label,
-        searchHint: searchHint,
+        searchHint: searchHint ?? context.tr('搜索账户路径或别名'),
         additionalOptions: additionalOptions,
         optionKeyPrefix: optionKeyPrefix,
         onAddAccount: onAddAccount,
@@ -213,7 +214,7 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
                       key: const Key('account_picker_close'),
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close),
-                      tooltip: '关闭',
+                      tooltip: context.tr('关闭'),
                     ),
                   ],
                 ),
@@ -233,7 +234,7 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
                         : IconButton(
                             key: const Key('account_picker_search_clear'),
                             icon: const Icon(Icons.close, size: 18),
-                            tooltip: '清空搜索',
+                            tooltip: context.tr('清空搜索'),
                             onPressed: () => setState(_search.clear),
                           ),
                   ),
@@ -248,7 +249,7 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
                   AppSpacing.sm,
                 ),
                 child: Text(
-                  '$count 个账户 · 点击分组展开或收起',
+                  context.tf('{n} 个账户 · 点击分组展开或收起', {'n': count}),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -258,8 +259,8 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
                 ListTile(
                   key: const Key('account_picker_add'),
                   leading: Icon(Icons.add_circle_outline, color: colors.muted),
-                  title: const Text('新增账户'),
-                  subtitle: const Text('找不到合适的账户？直接新建并选中'),
+                  title: Text(context.tr('新增账户')),
+                  subtitle: Text(context.tr('找不到合适的账户？直接新建并选中')),
                   onTap: _addAccount,
                 ),
                 const Divider(height: 1),
@@ -289,8 +290,8 @@ class _AccountPickerDialogState extends State<_AccountPickerDialog> {
                       AccountTreeEntry(account),
                   ],
                   emptyText: widget.accounts.isEmpty
-                      ? '还没有账户，点击上方“新增账户”创建'
-                      : '没有找到匹配的账户',
+                      ? context.tr('还没有账户，点击上方“新增账户”创建')
+                      : context.tr('没有找到匹配的账户'),
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.lg,
                     AppSpacing.sm,

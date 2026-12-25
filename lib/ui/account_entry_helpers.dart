@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'accounts_page.dart';
 
@@ -38,8 +39,9 @@ Future<String?> showAddAccountAndCreate(
     return result.$2;
   } on Object catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('添加账户失败: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.tf('添加账户失败: {error}', {'error': e}))),
+      );
     }
     return null;
   }

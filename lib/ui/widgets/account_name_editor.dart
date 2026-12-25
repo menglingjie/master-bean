@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../../account_templates.dart';
+import '../../l10n/app_localizations.dart';
 import '../theme.dart';
 
 /// AI 账户命名请求。账户列表用于避免模型建议已存在的路径。
@@ -42,6 +43,20 @@ class AccountNameEditor extends StatefulWidget {
 }
 
 class _AccountNameEditorState extends State<AccountNameEditor> {
+  static const _existingSuffix = '（账本已有）';
+
+  String _categoryOptionLabel(BuildContext context, AccountCategory category) {
+    final label = category.label;
+    if (label.endsWith(_existingSuffix)) {
+      final name = label.substring(0, label.length - _existingSuffix.length);
+      return context.tf('{name}（账本已有）', {'name': name});
+    }
+    return context.tf('{label}（{code}）', {
+      'label': context.tr(label),
+      'code': category.segment,
+    });
+  }
+
   late String _root;
   late String _second;
   final _customSecond = TextEditingController();
@@ -160,9 +175,9 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
   }
 
   String? _validateSegment(String? value) {
-    if (value == null || value.trim().isEmpty) return '请填写这一级分类';
+    if (value == null || value.trim().isEmpty) return context.tr('请填写这一级分类');
     if (!Account.isValidComponent(value.trim())) {
-      return '以英文大写字母或数字开头，仅含字母、数字和短横线';
+      return context.tr('以英文大写字母或数字开头，仅含字母、数字和短横线');
     }
     return null;
   }
@@ -201,7 +216,7 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
   Future<AccountNameSuggestion> _defaultSuggestion(String input) {
     final config = LlmConfig.load();
     if (config == null) {
-      throw StateError('未配置 LLM，请先在设置中填写 API 地址与模型');
+      throw StateError(context.tr('未配置 LLM，请先在设置中填写 API 地址与模型'));
     }
     return LlmClient(
       config,
@@ -226,7 +241,7 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
                     _aiError = null;
                   }),
             icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-            label: const Text('AI 辅助命名（可选）'),
+            label: Text(context.tr('AI 辅助命名（可选）')),
           ),
         ),
         if (_showAi) ...[
@@ -247,16 +262,16 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
                   enabled: !_aiBusy,
                   minLines: 1,
                   maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: '描述账户用途',
-                    hintText: '如：招商银行的信用卡 / 日常乘坐地铁',
+                  decoration: InputDecoration(
+                    labelText: context.tr('描述账户用途'),
+                    hintText: context.tr('如：招商银行的信用卡 / 日常乘坐地铁'),
                   ),
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _generateWithAi(),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'AI 只会填写下方账户路径和中文别名，检查并保存后才会修改账本。',
+                  context.tr('AI 只会填写下方账户路径和中文别名，检查并保存后才会修改账本。'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.muted,
                   ),
@@ -275,7 +290,9 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.auto_awesome_outlined, size: 18),
-                    label: Text(_aiBusy ? '正在生成…' : '生成建议'),
+                    label: Text(
+                      _aiBusy ? context.tr('正在生成…') : context.tr('生成建议'),
+                    ),
                   ),
                 ),
                 if (_aiError != null) ...[
@@ -304,7 +321,7 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '逐级选择账户分类，无需手动输入完整路径。',
+          context.tr('逐级选择账户分类，无需手动输入完整路径。'),
           style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
         ),
         const SizedBox(height: AppSpacing.xs),
@@ -314,15 +331,20 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
           key: Key('${widget.keyPrefix}_root'),
           initialValue: _root,
           isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: '一级账户类型',
-            helperText: 'beancount 固定五种类型',
+          decoration: InputDecoration(
+            labelText: context.tr('一级账户类型'),
+            helperText: context.tr('beancount 固定五种类型'),
           ),
           items: [
             for (final root in Account.roots)
               DropdownMenuItem(
                 value: root,
-                child: Text('${accountRootLabels[root]}（$root）'),
+                child: Text(
+                  context.tf('{label}（{code}）', {
+                    'label': context.tr(accountRootLabels[root] ?? root),
+                    'code': root,
+                  }),
+                ),
               ),
           ],
           onChanged: _selectRoot,
@@ -332,20 +354,16 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
           key: Key('${widget.keyPrefix}_second'),
           initialValue: _second,
           isExpanded: true,
-          decoration: const InputDecoration(labelText: '二级分类'),
+          decoration: InputDecoration(labelText: context.tr('二级分类')),
           items: [
-            const DropdownMenuItem(
+            DropdownMenuItem(
               value: AccountNameEditor.customSecondLevel,
-              child: Text('自定义…'),
+              child: Text(context.tr('自定义…')),
             ),
             for (final category in _categories)
               DropdownMenuItem(
                 value: category.segment,
-                child: Text(
-                  category.label.endsWith('（账本已有）')
-                      ? category.label
-                      : '${category.label}（${category.segment}）',
-                ),
+                child: Text(_categoryOptionLabel(context, category)),
               ),
           ],
           onChanged: _selectSecond,
@@ -355,9 +373,9 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
           TextFormField(
             key: Key('${widget.keyPrefix}_second_custom'),
             controller: _customSecond,
-            decoration: const InputDecoration(
-              labelText: '自定义二级分类',
-              hintText: '如 WeChat、CMB（英文/数字）',
+            decoration: InputDecoration(
+              labelText: context.tr('自定义二级分类'),
+              hintText: context.tr('如 WeChat、CMB（英文/数字）'),
             ),
             validator: _validateSegment,
             onChanged: (_) => _syncAccount(),
@@ -373,8 +391,12 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
                   key: Key('${widget.keyPrefix}_segment_${index + 3}'),
                   controller: _deeperSegments[index],
                   decoration: InputDecoration(
-                    labelText: '第 ${index + 3} 级分类',
-                    hintText: index == 0 ? '如 CMB、Alipay' : '继续细分（英文/数字）',
+                    labelText: context.tf('第 {level} 级分类', {
+                      'level': index + 3,
+                    }),
+                    hintText: index == 0
+                        ? context.tr('如 CMB、Alipay')
+                        : context.tr('继续细分（英文/数字）'),
                   ),
                   validator: _validateSegment,
                   onChanged: (_) => _syncAccount(),
@@ -385,7 +407,7 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
                 key: Key('${widget.keyPrefix}_remove_segment_${index + 3}'),
                 onPressed: () => _removeSegment(index),
                 icon: const Icon(Icons.remove_circle_outline),
-                tooltip: '删除第 ${index + 3} 级分类',
+                tooltip: context.tf('删除第 {level} 级分类', {'level': index + 3}),
               ),
             ],
           ),
@@ -397,7 +419,11 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
             key: Key('${widget.keyPrefix}_add_segment'),
             onPressed: _addSegment,
             icon: const Icon(Icons.add, size: 18),
-            label: Text(_deeperSegments.isEmpty ? '添加下一级（可选）' : '继续添加下一级'),
+            label: Text(
+              _deeperSegments.isEmpty
+                  ? context.tr('添加下一级（可选）')
+                  : context.tr('继续添加下一级'),
+            ),
           ),
         ),
         const SizedBox(height: AppSpacing.xs),
@@ -405,12 +431,12 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
           key: widget.accountPreviewKey ?? Key('${widget.keyPrefix}_path'),
           controller: widget.controller,
           readOnly: true,
-          decoration: const InputDecoration(
-            labelText: '完整账户路径（自动生成）',
-            helperText: '每级以大写字母或数字开头，可含字母、数字和短横线',
+          decoration: InputDecoration(
+            labelText: context.tr('完整账户路径（自动生成）'),
+            helperText: context.tr('每级以大写字母或数字开头，可含字母、数字和短横线'),
           ),
           validator: (value) =>
-              Account.isValid(value ?? '') ? null : '请完成各级分类并修正格式',
+              Account.isValid(value ?? '') ? null : context.tr('请完成各级分类并修正格式'),
         ),
       ],
     );

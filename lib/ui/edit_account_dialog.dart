@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../investment_accounts.dart';
+import '../l10n/app_localizations.dart';
 import 'theme.dart';
 import 'widgets/account_name_editor.dart';
 
@@ -48,13 +49,17 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
     final wasInvestmentPath = isInvestmentAccountPath(widget.entry.account);
     if (widget.entry.isBroker && !isInvestmentAccountPath(account)) {
       setState(() {
-        _error = '投资平台必须位于 $investmentRootAccount 下，请保留现有路径层级。';
+        _error = context.tf('投资平台必须位于 {root} 下，请保留现有路径层级。', {
+          'root': investmentRootAccount,
+        });
       });
       return;
     }
     if (wasInvestmentPath && !isInvestmentAccountPath(account)) {
       setState(() {
-        _error = '投资账户必须保留在 $investmentRootAccount 下。';
+        _error = context.tf('投资账户必须保留在 {root} 下。', {
+          'root': investmentRootAccount,
+        });
       });
       return;
     }
@@ -62,7 +67,7 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
         !wasInvestmentPath &&
         isInvestmentAccountPath(account)) {
       setState(() {
-        _error = '不能把普通账户改成投资账户路径；请使用“添加投资账户”入口创建。';
+        _error = context.tr('不能把普通账户改成投资账户路径；请使用“添加投资账户”入口创建。');
       });
       return;
     }
@@ -81,7 +86,7 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
     final currencies = text.split(',').map((currency) => currency.trim());
     return currencies.every(Amount.isValidCurrency)
         ? null
-        : '货币代码如 CNY，多个货币用英文逗号分隔';
+        : context.tr('货币代码如 CNY，多个货币用英文逗号分隔');
   }
 
   @override
@@ -98,7 +103,7 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('编辑账户', style: theme.textTheme.titleLarge),
+                Text(context.tr('编辑账户'), style: theme.textTheme.titleLarge),
                 const SizedBox(height: AppSpacing.lg),
                 AccountNameEditor(
                   controller: _account,
@@ -111,7 +116,7 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  '修改账户路径会同步更新历史交易中的引用。',
+                  context.tr('修改账户路径会同步更新历史交易中的引用。'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: AppTheme.colorsOf(context).muted,
                   ),
@@ -120,7 +125,9 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
                 TextFormField(
                   key: const Key('edit_account_alias'),
                   controller: _name,
-                  decoration: const InputDecoration(labelText: '中文别名（留空删除）'),
+                  decoration: InputDecoration(
+                    labelText: context.tr('中文别名（留空删除）'),
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 Row(
@@ -130,10 +137,12 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
                       child: TextFormField(
                         key: const Key('edit_account_date'),
                         controller: _date,
-                        decoration: const InputDecoration(labelText: '开户日期'),
+                        decoration: InputDecoration(
+                          labelText: context.tr('开户日期'),
+                        ),
                         validator: (value) => isValidIsoDate(value?.trim())
                             ? null
-                            : '请输入有效的 YYYY-MM-DD 日期',
+                            : context.tr('请输入有效的 YYYY-MM-DD 日期'),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -142,8 +151,8 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
                       child: TextFormField(
                         key: const Key('edit_account_currencies'),
                         controller: _currencies,
-                        decoration: const InputDecoration(
-                          labelText: '货币（逗号分隔）',
+                        decoration: InputDecoration(
+                          labelText: context.tr('货币（逗号分隔）'),
                         ),
                         validator: _validateCurrencies,
                       ),
@@ -166,13 +175,13 @@ class _EditAccountDialogState extends State<EditAccountDialog> {
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('取消'),
+                      child: Text(context.tr('取消')),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('edit_account_submit'),
                       onPressed: _submit,
-                      child: const Text('保存'),
+                      child: Text(context.tr('保存')),
                     ),
                   ],
                 ),

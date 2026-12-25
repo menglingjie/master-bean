@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../theme.dart';
 
 /// 账户路径/别名是否命中搜索词。
@@ -43,7 +44,7 @@ class AccountTreeList extends StatefulWidget {
   final Widget Function(BuildContext context, OpenEntry account, int depth)
   itemBuilder;
   final EdgeInsetsGeometry padding;
-  final String emptyText;
+  final String? emptyText;
   final String keyPrefix;
 
   /// 不超过该数量时默认展开全部分组。
@@ -55,7 +56,7 @@ class AccountTreeList extends StatefulWidget {
     required this.query,
     required this.itemBuilder,
     this.padding = EdgeInsets.zero,
-    this.emptyText = '没有找到匹配的账户',
+    this.emptyText,
     this.keyPrefix = 'account_tree',
   });
 
@@ -140,7 +141,7 @@ class _AccountTreeListState extends State<AccountTreeList> {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  widget.emptyText,
+                  widget.emptyText ?? context.tr('没有找到匹配的账户'),
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium
                       ?.copyWith(color: AppTheme.colorsOf(context).muted),
@@ -212,7 +213,7 @@ class _AccountTreeListState extends State<AccountTreeList> {
       items.add(
         _TreeItem.header(
           path: path,
-          label: _rootLabels[name] ?? name,
+          label: context.tr(_rootLabels[name] ?? name),
           depth: 0,
           count: root.count,
           expanded: _isExpanded(path, 0),
@@ -238,7 +239,7 @@ class _AccountTreeListState extends State<AccountTreeList> {
       items.add(
         _TreeItem.header(
           path: path,
-          label: _rootLabels[child.segment] ?? child.segment,
+          label: context.tr(_rootLabels[child.segment] ?? child.segment),
           depth: depth,
           count: child.count,
           expanded: _isExpanded(path, depth),
@@ -343,7 +344,7 @@ class _GroupHeader extends StatelessWidget {
           child: Semantics(
             button: onTap != null,
             expanded: expanded,
-            label: '$label，$count 个账户',
+            label: context.tf('{label}，{n} 个账户', {'label': label, 'n': count}),
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.md,

@@ -3,6 +3,7 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 import '../account_templates.dart';
 import '../investment_accounts.dart';
+import '../l10n/app_localizations.dart';
 import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
@@ -74,8 +75,8 @@ class _AccountsPageState extends State<AccountsPage> {
     if (accounts.isEmpty) {
       return EmptyState(
         icon: Icons.account_tree_outlined,
-        message: '账本中还没有 open 的账户，点击下方"添加账户"',
-        actionLabel: '添加账户',
+        message: context.tr('账本中还没有 open 的账户，点击下方"添加账户"'),
+        actionLabel: context.tr('添加账户'),
         onAction: widget.onAdd,
       );
     }
@@ -103,14 +104,14 @@ class _AccountsPageState extends State<AccountsPage> {
                 controller: _search,
                 textAlignVertical: TextAlignVertical.center,
                 decoration: InputDecoration(
-                  hintText: '搜索账户路径或别名',
+                  hintText: context.tr('搜索账户路径或别名'),
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: _search.text.isEmpty
                       ? null
                       : IconButton(
                           key: const Key('accounts_search_clear'),
                           icon: const Icon(Icons.close, size: 18),
-                          tooltip: '清空搜索',
+                          tooltip: context.tr('清空搜索'),
                           onPressed: () => setState(_search.clear),
                         ),
                 ),
@@ -232,7 +233,9 @@ class _AccountRow extends StatelessWidget {
     final values = (amounts ?? const <String, Decimal>{}).map(
       (k, v) => MapEntry(k, negated ? -v : v),
     );
-    final adjustTooltip = hasActivity ? '余额调整（对账）' : '设置初始金额';
+    final adjustTooltip = hasActivity
+        ? context.tr('余额调整（对账）')
+        : context.tr('设置初始金额');
     final menuItems = <PopupMenuItem<String>>[
       if (!closed)
         _actionMenuItem(
@@ -245,21 +248,21 @@ class _AccountRow extends StatelessWidget {
         key: Key('edit_account_${entry.account}'),
         value: 'edit',
         icon: Icons.edit_outlined,
-        label: '编辑账户',
+        label: context.tr('编辑账户'),
       ),
       if (closed)
         _actionMenuItem(
           key: Key('reopen_account_${entry.account}'),
           value: 'reopen',
           icon: Icons.lock_open_outlined,
-          label: '重新开启',
+          label: context.tr('重新开启'),
         )
       else
         _actionMenuItem(
           key: Key('close_account_${entry.account}'),
           value: 'close',
           icon: Icons.lock_outline,
-          label: '关闭账户',
+          label: context.tr('关闭账户'),
         ),
     ];
 
@@ -297,7 +300,7 @@ class _AccountRow extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(left: AppSpacing.xs),
                         child: Text(
-                          '已关闭',
+                          context.tr('已关闭'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.muted,
                           ),
@@ -325,7 +328,7 @@ class _AccountRow extends StatelessWidget {
           if (compact)
             PopupMenuButton<String>(
               key: Key('account_more_${entry.account}'),
-              tooltip: '账户操作',
+              tooltip: context.tr('账户操作'),
               icon: const Icon(Icons.more_vert, size: 20),
               onSelected: (action) {
                 switch (action) {
@@ -352,21 +355,21 @@ class _AccountRow extends StatelessWidget {
             IconButton(
               key: Key('edit_account_${entry.account}'),
               icon: const Icon(Icons.edit_outlined, size: 18),
-              tooltip: '编辑账户',
+              tooltip: context.tr('编辑账户'),
               onPressed: onEdit,
             ),
             if (closed)
               IconButton(
                 key: Key('reopen_account_${entry.account}'),
                 icon: const Icon(Icons.lock_open_outlined, size: 18),
-                tooltip: '重新开启',
+                tooltip: context.tr('重新开启'),
                 onPressed: onReopen,
               )
             else
               IconButton(
                 key: Key('close_account_${entry.account}'),
                 icon: const Icon(Icons.lock_outline, size: 18),
-                tooltip: '关闭账户',
+                tooltip: context.tr('关闭账户'),
                 onPressed: onClose,
               ),
           ],
@@ -425,27 +428,27 @@ class _BrokerRow extends StatelessWidget {
         key: Key('manage_broker_${entry.account}'),
         value: 'manage',
         icon: Icons.account_tree_outlined,
-        label: '管理子账户',
+        label: context.tr('管理子账户'),
       ),
       _actionMenuItem(
         key: Key('edit_account_${entry.account}'),
         value: 'edit',
         icon: Icons.edit_outlined,
-        label: '编辑投资平台',
+        label: context.tr('编辑投资平台'),
       ),
       if (closed)
         _actionMenuItem(
           key: Key('reopen_account_${entry.account}'),
           value: 'reopen',
           icon: Icons.lock_open_outlined,
-          label: '重新开启投资平台',
+          label: context.tr('重新开启投资平台'),
         )
       else
         _actionMenuItem(
           key: Key('close_account_${entry.account}'),
           value: 'close',
           icon: Icons.lock_outline,
-          label: '关闭投资平台',
+          label: context.tr('关闭投资平台'),
         ),
     ];
     return Container(
@@ -481,7 +484,7 @@ class _BrokerRow extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.only(left: AppSpacing.xs),
                             child: Text(
-                              '已关闭',
+                              context.tr('已关闭'),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.muted,
                               ),
@@ -490,11 +493,20 @@ class _BrokerRow extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      '${cashAccounts.length} 个现金账户 · ${holdings.length} 只持仓\n'
-                      '现金 ${formatAmountsMap(cash)}\n'
-                      '成本 ${formatAmountsMap(cost)} · '
-                      '${controller.valuationBasis == ValuationBasis.market ? '市值' : '估值'} '
-                      '${formatAmountsMap(value)}',
+                      context.tf(
+                        '{accounts} 个现金账户 · {holdings} 只持仓\n现金 {cash}\n成本 {cost} · {basis} {value}',
+                        {
+                          'accounts': cashAccounts.length,
+                          'holdings': holdings.length,
+                          'cash': formatAmountsMap(cash),
+                          'cost': formatAmountsMap(cost),
+                          'basis':
+                              controller.valuationBasis == ValuationBasis.market
+                              ? context.tr('市值')
+                              : context.tr('估值'),
+                          'value': formatAmountsMap(value),
+                        },
+                      ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.muted,
                       ),
@@ -505,7 +517,7 @@ class _BrokerRow extends StatelessWidget {
               if (compact)
                 PopupMenuButton<String>(
                   key: Key('account_more_${entry.account}'),
-                  tooltip: '投资平台操作',
+                  tooltip: context.tr('投资平台操作'),
                   icon: const Icon(Icons.more_vert, size: 20),
                   onSelected: (action) {
                     switch (action) {
@@ -525,27 +537,27 @@ class _BrokerRow extends StatelessWidget {
                 IconButton(
                   key: Key('manage_broker_${entry.account}'),
                   icon: const Icon(Icons.account_tree_outlined, size: 18),
-                  tooltip: '管理子账户（调整余额/份额与成本）',
+                  tooltip: context.tr('管理子账户（调整余额/份额与成本）'),
                   onPressed: onManage,
                 ),
                 IconButton(
                   key: Key('edit_account_${entry.account}'),
                   icon: const Icon(Icons.edit_outlined, size: 18),
-                  tooltip: '编辑投资平台',
+                  tooltip: context.tr('编辑投资平台'),
                   onPressed: onEdit,
                 ),
                 if (closed)
                   IconButton(
                     key: Key('reopen_account_${entry.account}'),
                     icon: const Icon(Icons.lock_open_outlined, size: 18),
-                    tooltip: '重新开启投资平台',
+                    tooltip: context.tr('重新开启投资平台'),
                     onPressed: onReopen,
                   )
                 else
                   IconButton(
                     key: Key('close_account_${entry.account}'),
                     icon: const Icon(Icons.lock_outline, size: 18),
-                    tooltip: '关闭投资平台',
+                    tooltip: context.tr('关闭投资平台'),
                     onPressed: onClose,
                   ),
               ],
@@ -613,12 +625,14 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
     final account = _account.text.trim();
     if (isInvestmentAccountPath(account)) {
       setState(() {
-        _error = '投资账户请使用“添加投资账户”入口，避免创建缺少平台标记的账户。';
+        _error = context.tr('投资账户请使用“添加投资账户”入口，避免创建缺少平台标记的账户。');
       });
       return;
     }
     if (widget.accounts.any((entry) => entry.account == account)) {
-      setState(() => _error = '账户已存在: $account');
+      setState(
+        () => _error = context.tf('账户已存在: {account}', {'account': account}),
+      );
       return;
     }
     setState(() => _error = null);
@@ -645,11 +659,11 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('添加账户', style: theme.textTheme.titleLarge),
+                Text(context.tr('添加账户'), style: theme.textTheme.titleLarge),
                 if (widget.suggestedByAi) ...[
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    '已填入 AI 建议，请检查后添加。',
+                    context.tr('已填入 AI 建议，请检查后添加。'),
                     key: const Key('account_ai_suggestion_notice'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AppTheme.colorsOf(context).muted,
@@ -668,9 +682,9 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
                 TextFormField(
                   key: const Key('account_name'),
                   controller: _name,
-                  decoration: const InputDecoration(
-                    labelText: '备注名称（中文别名，可空）',
-                    hintText: '如 招行信用卡',
+                  decoration: InputDecoration(
+                    labelText: context.tr('备注名称（中文别名，可空）'),
+                    hintText: context.tr('如 招行信用卡'),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -681,10 +695,10 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
                       child: TextFormField(
                         key: const Key('account_date'),
                         controller: _date,
-                        decoration: const InputDecoration(
-                          labelText: '开户日期 YYYY-MM-DD',
+                        decoration: InputDecoration(
+                          labelText: context.tr('开户日期 YYYY-MM-DD'),
                         ),
-                        validator: _validateDate,
+                        validator: (value) => _validateDate(context, value),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -693,11 +707,13 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
                       child: TextFormField(
                         key: const Key('account_currency'),
                         controller: _currency,
-                        decoration: const InputDecoration(labelText: '货币'),
+                        decoration: InputDecoration(
+                          labelText: context.tr('货币'),
+                        ),
                         validator: (value) =>
                             Amount.isValidCurrency(value?.trim() ?? '')
                             ? null
-                            : '如 CNY',
+                            : context.tr('如 CNY'),
                       ),
                     ),
                   ],
@@ -718,13 +734,13 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('取消'),
+                      child: Text(context.tr('取消')),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('account_submit'),
                       onPressed: _submit,
-                      child: const Text('添加'),
+                      child: Text(context.tr('添加')),
                     ),
                   ],
                 ),
@@ -737,6 +753,8 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
   }
 }
 
-String? _validateDate(String? value) {
-  return isValidIsoDate(value?.trim()) ? null : '请输入有效的 YYYY-MM-DD 日期';
+String? _validateDate(BuildContext context, String? value) {
+  return isValidIsoDate(value?.trim())
+      ? null
+      : context.tr('请输入有效的 YYYY-MM-DD 日期');
 }
