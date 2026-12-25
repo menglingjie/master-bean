@@ -412,6 +412,7 @@ const Map<String, String> enStrings = {
   '再投价格/净值（{currency}）': 'Reinvest price / NAV ({currency})',
   '再投份额': 'Reinvest units',
   '净值': 'NAV',
+  '成交价': 'Trade price',
   '净值未更新，当前按成本估值': 'NAV not updated; valued at cost',
   '净值记录': 'NAV history',
   '净资产（资产 - 负债）': 'Net worth (Assets − Liabilities)',

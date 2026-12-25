@@ -120,6 +120,25 @@ void main() {
     expect(find.text('Trial balance'), findsOneWidget);
   });
 
+  testWidgets('英文界面买证券表单的成交价标签已翻译', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(
+      MasterBeanApp(locale: const Locale('en'), controller: controller),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Investments'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('buy_investment')));
+    await tester.pumpAndSettle();
+
+    final priceField = tester.widget<TextField>(
+      find.byKey(const Key('investment_price')),
+    );
+    expect(priceField.decoration?.labelText, 'Trade price (CNY)');
+    expect(find.textContaining('成交价'), findsNothing);
+  });
+
   testWidgets('设置页切换语言即时生效并写入配置', (tester) async {
     final tmp = Directory.systemTemp.createTempSync('locale_ui_test');
     final old = AppConfig.configPathOverride;
