@@ -12,7 +12,7 @@
 - **Beancount 兼容**：以 beancount 纯文本为账本事实来源，可版本管理、不被厂商锁定
 - **一句话记账**：OpenAI 兼容大模型 API（可接本地 Ollama），按界面语言生成中文/英文 prompt，支持英文自然语言输入（如 `lunch 35`、`taxi yesterday 12.5`、`salary 2000 USD`）与英文摘要/别名；默认在发送前隐藏金额、由本机还原（中英文货币/日期/数量写法均识别），LLM 只负责填充记账表单；已有账户都不适合时可建议新增一个账户，经用户确认预填的新增账户界面并保存后，再进入记账页填入交易草稿；账户合法性、金额、借贷平衡均由核心库校验，用户确认后才入账（ADR-0004、ADR-0011、ADR-0018、ADR-0024）
 - **记账内联新增账户**：记账页的账户选择器可直接「新增账户」，添加成功后返回记账页并自动选中新账户；账本没有账户时点击账户栏即可新建（ADR-0018）
-- **多语言界面**：支持简体中文与英文，跟随系统或手动切换（设置页 → 语言），偏好保存在统一配置 `locale` 分区；已有账本中的别名/摘要等数据不翻译、不因切换语言改写，新账本与自动补建账户/投资交易的默认别名和摘要按创建时的界面语言生成，Material 内置组件同步本地化；core 与前端错误使用结构化错误码/参数按语言生成文案，一句话记账按界面语言生成中/英文 prompt 与英文脱敏提示（ADR-0021、ADR-0022、ADR-0023、ADR-0024）
+- **多语言界面**：支持简体中文与英文，跟随系统或手动切换（设置页 → 语言），偏好保存在统一配置 `locale` 分区；已有账本中的别名/摘要等数据不翻译、不因切换语言改写，新账本与自动补建账户/投资交易的默认别名和摘要按创建时的界面语言生成，Material 内置组件同步本地化；core 与前端错误使用结构化错误码/参数按语言生成文案，一句话记账按界面语言生成中/英文 prompt 与英文脱敏提示；CLI `mbean` 同样支持中英文输出，默认中文，可由 `--lang` / `MBEAN_LANG` / 配置 `locale.language` 切换（ADR-0021、ADR-0022、ADR-0023、ADR-0024、ADR-0025）
 - **数据自主**：账本即文件，同步交给 iCloud / WebDAV / Git 等用户自选方式
 - **会话恢复**：自动记住上次打开/编辑的账本，再次启动直接恢复；Android 通过持久化的 SAF 授权恢复原文档
 
@@ -120,9 +120,19 @@ dart run bin/mbean.dart add main.bean --narration 午餐 \
 dart run bin/mbean.dart check main.bean
 dart run bin/mbean.dart accounts main.bean
 dart run bin/mbean.dart txns main.bean
+
+# CLI 输出语言（默认中文，ADR-0025）
+dart run bin/mbean.dart --lang en help
+MBEAN_LANG=en dart run bin/mbean.dart accounts main.bean
 ```
 
 CLI 也可编译为单文件可执行：`dart compile exe bin/mbean.dart -o mbean`。
+
+`mbean` 支持中文/英文输出（ADR-0025）：语言解析优先级为 `--lang zh|en|system` >
+`MBEAN_LANG` > 统一配置 `~/.master_bean/config.json` 的 `locale.language` > 默认中文；
+`system` 按系统语言解析（英文系统用英文，其余回退中文）。命令说明、列表、入账反馈、
+脱敏/确认提示与错误文案均随语言切换；退出码保持兼容：成功 0，状态/取消/校验失败 1，
+用法、参数、格式与非法语言 64，账本文件不存在 66。
 
 ## License
 

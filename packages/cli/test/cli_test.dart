@@ -6,26 +6,54 @@ import 'package:master_bean_cli/runner.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 import 'package:test/test.dart';
 
+/// 运行 CLI 并捕获 stdout/stderr，返回退出码与两路输出。
+Future<({int code, String out, String err})> runCli(
+  List<String> args, {
+  DataLanguage? errorLanguage,
+  Map<String, String> environment = const {},
+  String? configPath,
+  String? platformLocale = 'zh_CN.UTF-8',
+}) async {
+  final outBuf = StringBuffer();
+  final errBuf = StringBuffer();
+  final code = await runZoned(
+    () => runMbean(
+      args,
+      errorLanguage: errorLanguage,
+      environment: environment,
+      configPath: configPath,
+      platformLocale: platformLocale,
+      errorOutput: errBuf,
+    ),
+    zoneSpecification: ZoneSpecification(
+      print: (self, parent, zone, line) => outBuf.writeln(line),
+    ),
+  );
+  return (code: code, out: outBuf.toString(), err: errBuf.toString());
+}
+
 /// 运行 CLI 并捕获 stdout，返回 (退出码, 输出)。
 Future<(int, String)> run(
   List<String> args, {
-  DataLanguage errorLanguage = DataLanguage.zh,
+  DataLanguage? errorLanguage,
 }) async {
-  final buf = StringBuffer();
-  final code = await runZoned(
-    () => runMbean(args, errorLanguage: errorLanguage),
-    zoneSpecification: ZoneSpecification(
-      print: (self, parent, zone, line) => buf.writeln(line),
-    ),
-  );
-  return (code, buf.toString());
+  final result = await runCli(args, errorLanguage: errorLanguage);
+  return (result.code, result.out);
 }
 
 void main() {
   late Directory tmp;
+  late String? previousConfigPath;
 
-  setUp(() => tmp = Directory.systemTemp.createTempSync('mbean_test'));
-  tearDown(() => tmp.deleteSync(recursive: true));
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('mbean_test');
+    previousConfigPath = LocaleConfig.configPathOverride;
+    LocaleConfig.configPathOverride = '${tmp.path}/config.json';
+  });
+  tearDown(() {
+    LocaleConfig.configPathOverride = previousConfigPath;
+    tmp.deleteSync(recursive: true);
+  });
 
   String path(String name) => '${tmp.path}/$name';
 
@@ -261,19 +289,21 @@ void main() {
         requests.add(jsonDecode(body) as Map<String, dynamic>);
         request.response.statusCode = 200;
         request.response.headers.contentType = ContentType.json;
-        request.response.write(jsonEncode({
-          'choices': [
-            {
-              'message': {
-                'content':
-                    '{"date":"2026-12-24","narration":"Taxi","postings":['
-                    '{"account":"Expenses:Transport","amount":"__MB_AMOUNT_1__",'
-                    '"currency":"CNY"},'
-                    '{"account":"Assets:Bank","amount":null}]}'
-              }
-            }
-          ],
-        }));
+        request.response.write(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content':
+                      '{"date":"2026-12-24","narration":"Taxi","postings":['
+                      '{"account":"Expenses:Transport","amount":"__MB_AMOUNT_1__",'
+                      '"currency":"CNY"},'
+                      '{"account":"Assets:Bank","amount":null}]}',
+                },
+              },
+            ],
+          }),
+        );
         await request.response.close();
       });
       final file = path('quick-en.bean');
@@ -291,15 +321,20 @@ void main() {
         model: 'test-model',
       ).save(path: config);
 
-      final (code, out) = await run(
-        ['quick', '--yes', file, 'taxi yesterday 12.5'],
-        errorLanguage: DataLanguage.en,
-      );
+      final (code, out) = await run([
+        'quick',
+        '--yes',
+        file,
+        'taxi yesterday 12.5',
+      ], errorLanguage: DataLanguage.en);
       expect(code, 0, reason: out);
       expect(requests, hasLength(1));
       final messages = requests.single['messages'] as List<dynamic>;
       final system = messages[0]['content'] as String;
-      expect(system, contains('double-entry bookkeeping (beancount) assistant'));
+      expect(
+        system,
+        contains('double-entry bookkeeping (beancount) assistant'),
+      );
       expect(system, contains('Current date:'));
       expect(messages[1]['content'], 'taxi yesterday __MB_AMOUNT_1__');
       final ledger = File(file).readAsStringSync();
@@ -328,6 +363,517 @@ void main() {
       expect(code, 0);
       expect(out, contains('午餐'));
       expect(out, contains('Expenses:Food  35.00 CNY'));
+    });
+  });
+
+  group('语言解析（中英文切换）', () {
+    test('默认中文（未配置 locale 时不依赖宿主语言）', () async {
+      final missingConfig = path('no-config.json');
+      final result = await runCli(
+        ['help'],
+        configPath: missingConfig,
+        platformLocale: 'en_US.UTF-8',
+      );
+      expect(result.code, 0);
+      expect(result.out, contains('MasterBean 命令行记账'));
+      expect(result.out, contains('列出账本中 open 的账户'));
+      expect(result.out, isNot(contains('List open accounts')));
+    });
+
+    test('配置 locale=zh/en 与 system 解析', () async {
+      final configPath = path('locale.json');
+      LocaleConfig(language: LocaleConfig.english).save(path: configPath);
+      var result = await runCli(['help'], configPath: configPath);
+      expect(result.code, 0);
+      expect(result.out, contains('List open accounts in the ledger'));
+      expect(result.out, isNot(contains('列出账本中 open 的账户')));
+
+      // 中文配置优先于宿主的英文 locale。
+      LocaleConfig(language: LocaleConfig.chinese).save(path: configPath);
+      result = await runCli(
+        ['help'],
+        configPath: configPath,
+        platformLocale: 'en_US.UTF-8',
+      );
+      expect(result.out, contains('列出账本中 open 的账户'));
+
+      // system 跟随系统语言，既非中文也非英文时回退中文。
+      LocaleConfig(language: LocaleConfig.system).save(path: configPath);
+      expect(
+        resolveCliLanguage(
+          const [],
+          environment: const {},
+          configPath: configPath,
+          platformLocale: 'en_US.UTF-8',
+        ).language,
+        DataLanguage.en,
+      );
+      expect(
+        resolveCliLanguage(
+          const [],
+          environment: const {},
+          configPath: configPath,
+          platformLocale: 'fr_FR.UTF-8',
+        ).language,
+        DataLanguage.zh,
+      );
+      expect(
+        parseCliLanguageValue('system', platformLocale: 'fr_FR'),
+        DataLanguage.zh,
+      );
+      expect(parseCliLanguageValue('en-US'), DataLanguage.en);
+      expect(parseCliLanguageValue('zh-CN'), DataLanguage.zh);
+      expect(parseCliLanguageValue('fr'), isNull);
+    });
+
+    test('环境变量覆盖配置，--lang 覆盖环境变量与配置', () async {
+      final configPath = path('precedence.json');
+      LocaleConfig(language: LocaleConfig.chinese).save(path: configPath);
+      var result = await runCli(
+        ['help'],
+        configPath: configPath,
+        environment: const {'MBEAN_LANG': 'en'},
+      );
+      expect(result.out, contains('List open accounts in the ledger'));
+
+      LocaleConfig(language: LocaleConfig.english).save(path: configPath);
+      result = await runCli(
+        ['help'],
+        configPath: configPath,
+        environment: const {'MBEAN_LANG': 'zh'},
+      );
+      expect(result.out, contains('列出账本中 open 的账户'));
+
+      result = await runCli(
+        ['--lang', 'en', 'help'],
+        configPath: configPath,
+        environment: const {'MBEAN_LANG': 'zh'},
+      );
+      expect(result.out, contains('List open accounts in the ledger'));
+
+      result = await runCli(
+        ['--lang=zh', 'help'],
+        configPath: configPath,
+        environment: const {'MBEAN_LANG': 'en'},
+      );
+      expect(result.out, contains('列出账本中 open 的账户'));
+
+      result = await runCli(
+        ['--lang', 'system', 'help'],
+        configPath: configPath,
+        environment: const {},
+        platformLocale: 'en_US.UTF-8',
+      );
+      expect(result.out, contains('List open accounts in the ledger'));
+    });
+
+    test('显式 errorLanguage 参数保持兼容', () async {
+      final configPath = path('legacy.json');
+      LocaleConfig(language: LocaleConfig.chinese).save(path: configPath);
+      final result = await runCli(
+        ['help'],
+        configPath: configPath,
+        errorLanguage: DataLanguage.en,
+      );
+      expect(result.out, contains('List open accounts in the ledger'));
+    });
+
+    test('非法 --lang / MBEAN_LANG 返回 64 且不写文件', () async {
+      final file = path('invalid-lang.bean');
+      var result = await runCli([
+        '--lang',
+        'fr',
+        'add',
+        file,
+        '--posting',
+        'Expenses:Food 35 CNY',
+        '--posting',
+        'Assets:Bank',
+      ]);
+      expect(result.code, 64);
+      expect(result.err, contains('无效的 --lang 值：fr'));
+      expect(result.out, isEmpty);
+      expect(File(file).existsSync(), isFalse);
+
+      // 回退语言由更低优先级决定：环境变量为英文时英文报错。
+      result = await runCli(
+        [
+          '--lang',
+          'fr',
+          'add',
+          file,
+          '--posting',
+          'Expenses:Food 35 CNY',
+          '--posting',
+          'Assets:Bank',
+        ],
+        environment: const {'MBEAN_LANG': 'en'},
+      );
+      expect(result.code, 64);
+      expect(result.err, contains('Invalid --lang value: fr'));
+      expect(File(file).existsSync(), isFalse);
+
+      result = await runCli(const ['--lang']);
+      expect(result.code, 64);
+      expect(result.err, contains('--lang 缺少参数值'));
+
+      result = await runCli(['help'], environment: const {'MBEAN_LANG': 'fr'});
+      expect(result.code, 64);
+      expect(result.err, contains('无效的 MBEAN_LANG 值：fr'));
+    });
+  });
+
+  group('英文输出', () {
+    test('help 与命令说明/选项帮助为英文', () async {
+      var result = await runCli(['--lang', 'en', 'help']);
+      expect(result.code, 0);
+      expect(result.out, contains('MasterBean command-line bookkeeping'));
+      expect(result.out, contains('List open accounts in the ledger'));
+      expect(result.out, contains('List transactions in the ledger'));
+      expect(result.out, contains('Append a transaction'));
+      expect(result.out, contains('Quick entry (LLM)'));
+      expect(result.out, contains('Check double-entry balance'));
+      expect(result.out, contains('--lang'));
+      expect(result.out, contains('Output language: zh, en, or system'));
+      expect(result.out, isNot(contains('列出账本中 open 的账户')));
+
+      result = await runCli(['--lang', 'en', 'help', 'add']);
+      expect(result.code, 0);
+      expect(result.out, contains('Transaction date YYYY-MM-DD'));
+      expect(result.out, contains('Payee/merchant'));
+      expect(result.out, contains('Narration'));
+      expect(result.out, contains('leave amount empty to auto-balance'));
+      expect(result.out, isNot(contains('交易日期')));
+
+      result = await runCli(['--lang', 'en', 'quick', '--help']);
+      expect(result.code, 0);
+      expect(result.out, contains('Skip confirmation and post immediately'));
+      expect(result.out, contains('privacy risk'));
+    });
+
+    test('accounts / txns 输出英文并保持中文默认', () async {
+      final file = path('en-book.bean');
+      File(file).writeAsStringSync(
+        '2026-01-01 open Assets:Bank:ICBC CNY\n'
+        '2026-01-01 open Expenses:Old\n'
+        '2026-01-01 open Expenses:Food\n'
+        '2026-06-01 close Expenses:Old\n'
+        '2026-12-04 * "Lunch"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank:ICBC  -35 CNY\n'
+        '2026-12-05 * "Stock"\n'
+        '  Assets:Stock  10 AAPL {150 USD} @@ 1500 USD\n'
+        '  Assets:Bank:ICBC\n',
+      );
+      var result = await runCli(['--lang', 'en', 'accounts', file]);
+      expect(result.code, 0);
+      expect(result.out, contains('Assets:Bank:ICBC  CNY'));
+      expect(result.out, contains('Expenses:Old  [closed 2026-06-01]'));
+      expect(result.out, isNot(contains('已关闭')));
+
+      result = await runCli(['--lang', 'en', 'txns', file]);
+      expect(result.code, 0);
+      expect(result.out, contains('Lunch'));
+      expect(result.out, contains('[complex, balance check skipped]'));
+      expect(result.out, isNot(contains('跳过校验')));
+
+      final empty = path('empty-book.bean');
+      File(empty).writeAsStringSync('');
+      result = await runCli(['--lang', 'en', 'accounts', empty]);
+      expect(result.code, 0);
+      expect(result.out, contains('(no accounts)'));
+      result = await runCli(['--lang', 'en', 'txns', empty]);
+      expect(result.code, 0);
+      expect(result.out, contains('(no transactions)'));
+
+      // 中文默认输出保持原样。
+      result = await runCli(['accounts', file]);
+      expect(result.out, contains('Expenses:Old  [已关闭 2026-06-01]'));
+      result = await runCli(['txns', file]);
+      expect(result.out, contains('[complex，跳过校验]'));
+    });
+
+    test('add 与 check 反馈为英文，退出码不变', () async {
+      final file = path('en-add.bean');
+      var result = await runCli([
+        '--lang',
+        'en',
+        'add',
+        file,
+        '--date',
+        '2026-12-04',
+        '--payee',
+        'Cafe',
+        '--narration',
+        'Lunch',
+        '--posting',
+        'Expenses:Food 35 CNY',
+        '--posting',
+        'Assets:Bank:ICBC',
+      ]);
+      expect(result.code, 0);
+      expect(result.out, contains('Created ledger: $file'));
+      expect(result.out, contains('2026-12-04 * "Cafe" "Lunch"'));
+
+      result = await runCli([
+        '--lang',
+        'en',
+        'add',
+        file,
+        '--date',
+        '2026-12-05',
+        '--narration',
+        'Metro',
+        '--posting',
+        'Expenses:Transport 5.5 CNY',
+        '--posting',
+        'Assets:Bank:ICBC',
+      ]);
+      expect(result.code, 0);
+      expect(result.out, contains('Appended: $file'));
+
+      result = await runCli(['--lang', 'en', 'check', file]);
+      expect(result.code, 0);
+      expect(result.out, contains('2 transactions: 2 balanced'));
+
+      final bad = path('en-bad.bean');
+      File(bad).writeAsStringSync(
+        '2026-12-04 * "Bad"\n'
+        '  Expenses:Food  35.00 CNY\n'
+        '  Assets:Bank:ICBC  -30 CNY\n',
+      );
+      result = await runCli(['--lang', 'en', 'check', bad]);
+      expect(result.code, 1);
+      expect(result.out, contains('Unbalanced:'));
+      expect(result.out, contains('Difference:'));
+      expect(result.out, contains('1 unbalanced'));
+    });
+
+    test('错误输出本地化：文件不存在/格式错误/参数错误', () async {
+      final missing = path('missing.bean');
+      var result = await runCli(['--lang', 'en', 'accounts', missing]);
+      expect(result.code, 66);
+      expect(result.err, contains('File not found: $missing'));
+      expect(result.err, isNot(contains('文件不存在')));
+
+      final zhMissing = await runCli(['accounts', missing]);
+      expect(zhMissing.code, 66);
+      expect(zhMissing.err, contains('文件不存在: $missing'));
+
+      final formatFile = path('format.bean');
+      result = await runCli([
+        '--lang',
+        'en',
+        'add',
+        formatFile,
+        '--posting',
+        'Expenses:Food 35',
+        '--posting',
+        'Assets:Bank',
+      ]);
+      expect(result.code, 64);
+      expect(result.err, contains('Format error:'));
+      expect(result.err, contains('posting must be'));
+      expect(File(formatFile).existsSync(), isFalse);
+
+      final argFile = path('arg.bean');
+      result = await runCli([
+        '--lang',
+        'en',
+        'add',
+        argFile,
+        '--date',
+        '2026-13-40',
+        '--posting',
+        'Expenses:Food 35 CNY',
+        '--posting',
+        'Assets:Bank',
+      ]);
+      expect(result.code, 64);
+      expect(
+        result.err,
+        contains('Invalid argument: Invalid date: 2026-13-40'),
+      );
+      expect(File(argFile).existsSync(), isFalse);
+
+      result = await runCli(['--lang', 'en', 'add', argFile]);
+      expect(result.code, 64);
+      expect(
+        result.err,
+        contains('At least two --posting values are required'),
+      );
+      result = await runCli(['--lang', 'en', 'accounts']);
+      expect(result.code, 64);
+      expect(result.err, contains('Ledger file path is required'));
+    });
+
+    test('quick 错误输出英文：无 open 账户 / LLM 未配置 / 脱敏暂停', () async {
+      final empty = path('quick-empty.bean');
+      File(empty).writeAsStringSync('');
+      var result = await runCli(['--lang', 'en', 'quick', empty, 'lunch 35']);
+      expect(result.code, 1);
+      expect(result.err, contains('No open accounts in the ledger'));
+      expect(result.err, isNot(contains('账本中没有 open 账户')));
+
+      final file = path('quick-en-errors.bean');
+      File(file).writeAsStringSync(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n',
+      );
+      final oldConfig = LlmConfig.configPathOverride;
+      final configPath = path('missing-llm.json');
+      LlmConfig.configPathOverride = configPath;
+      addTearDown(() => LlmConfig.configPathOverride = oldConfig);
+
+      result = await runCli(['--lang', 'en', 'quick', file, 'lunch 35']);
+      expect(result.code, 1);
+      expect(result.err, contains('LLM is not configured'));
+      expect(result.err, isNot(contains('未配置 LLM')));
+
+      LlmConfig(
+        baseUrl: 'http://127.0.0.1:1/v1',
+        apiKey: '',
+        model: 'test-model',
+      ).save(path: configPath);
+      result = await runCli([
+        '--lang',
+        'en',
+        'quick',
+        '--yes',
+        file,
+        'salary 2k',
+      ]);
+      expect(result.code, 1);
+      expect(result.out, contains('Paused:'));
+      expect(result.out, contains('masked safely'));
+      expect(result.out, contains('has not been sent to the LLM'));
+      expect(result.out, contains('not supported'));
+      expect(result.out, isNot(contains('已暂停发送')));
+      expect(result.out, isNot(contains('尚未发送给 LLM')));
+      expect(result.out, isNot(contains('Cannot connect to LLM service')));
+    });
+
+    test('quick 按配置语言切换英文 prompt、草稿与入账反馈', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final requests = <Map<String, dynamic>>[];
+      server.listen((request) async {
+        final body = await utf8.decoder.bind(request).join();
+        requests.add(jsonDecode(body) as Map<String, dynamic>);
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content':
+                      '{"date":"2026-12-24","narration":"Taxi ride","postings":['
+                      '{"account":"Expenses:Taxi","amount":"__MB_AMOUNT_1__",'
+                      '"currency":"CNY"},'
+                      '{"account":"Assets:Bank","amount":null}],'
+                      '"newAccount":{"account":"Expenses:Taxi",'
+                      '"name":"Taxi","currency":"CNY"}}',
+                },
+              },
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final file = path('quick-en-success.bean');
+      File(file).writeAsStringSync(
+        '2026-01-01 open Expenses:Transport\n'
+        '2026-01-01 open Assets:Bank\n',
+      );
+      final oldConfig = LlmConfig.configPathOverride;
+      final configPath = path('quick-en-success-config.json');
+      LlmConfig.configPathOverride = configPath;
+      addTearDown(() => LlmConfig.configPathOverride = oldConfig);
+      LlmConfig(
+        baseUrl: 'http://127.0.0.1:${server.port}/v1',
+        apiKey: '',
+        model: 'test-model',
+      ).save(path: configPath);
+      LocaleConfig(language: LocaleConfig.english).save(path: configPath);
+
+      final result = await runCli([
+        'quick',
+        '--yes',
+        file,
+        'taxi yesterday 12.5',
+      ]);
+      expect(result.code, 0, reason: result.err + result.out);
+      expect(requests, hasLength(1));
+      final messages = requests.single['messages'] as List<dynamic>;
+      final system = messages[0]['content'] as String;
+      expect(
+        system,
+        contains('double-entry bookkeeping (beancount) assistant'),
+      );
+      expect(messages[1]['content'], 'taxi yesterday __MB_AMOUNT_1__');
+      expect(result.out, contains('Draft (not posted):'));
+      expect(result.out, contains('Taxi ride'));
+      expect(result.out, contains('(auto-balance)'));
+      expect(
+        result.out,
+        contains('Suggested new account: Expenses:Taxi (Taxi) CNY'),
+      );
+      expect(result.out, contains('Posted: $file'));
+      expect(result.out, isNot(contains('草稿（未入账）')));
+      expect(result.out, isNot(contains('建议新增账户')));
+      expect(result.out, isNot(contains('已入账')));
+      final ledger = File(file).readAsStringSync();
+      expect(ledger, contains('open Expenses:Taxi CNY'));
+      expect(ledger, contains('name: "Taxi"'));
+      expect(ledger, contains('12.5'));
+    });
+
+    test('quick 中文默认草稿与入账反馈保持原样', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        await utf8.decoder.bind(request).join();
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content':
+                      '{"date":"2026-12-24","narration":"午饭","postings":['
+                      '{"account":"Expenses:Food","amount":"__MB_AMOUNT_1__",'
+                      '"currency":"CNY"},'
+                      '{"account":"Assets:Bank","amount":null}]}',
+                },
+              },
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final file = path('quick-zh-success.bean');
+      File(file).writeAsStringSync(
+        '2026-01-01 open Expenses:Food\n'
+        '2026-01-01 open Assets:Bank\n',
+      );
+      final oldConfig = LlmConfig.configPathOverride;
+      final configPath = path('quick-zh-success-config.json');
+      LlmConfig.configPathOverride = configPath;
+      addTearDown(() => LlmConfig.configPathOverride = oldConfig);
+      LlmConfig(
+        baseUrl: 'http://127.0.0.1:${server.port}/v1',
+        apiKey: '',
+        model: 'test-model',
+      ).save(path: configPath);
+
+      final result = await runCli(['quick', '--yes', file, '午饭 12.5']);
+      expect(result.code, 0, reason: result.err + result.out);
+      expect(result.out, contains('草稿（未入账）：'));
+      expect(result.out, contains('（自动平衡）'));
+      expect(result.out, contains('已入账: $file'));
+      expect(result.out, isNot(contains('Draft (not posted)')));
     });
   });
 }
