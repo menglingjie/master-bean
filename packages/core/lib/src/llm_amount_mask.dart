@@ -141,10 +141,52 @@ final class LlmAmountMasker {
 
   /// 完整日期/时间片段，其中的数字不按金额处理。
   static final _dateOrTime = RegExp(
-    r'\d{4}[-/]\d{1,2}[-/]\d{1,2}'
+    r'\d{1,2}[-/]\d{1,2}[-/]\d{2,4}'
+    r'|\d{4}[-/]\d{1,2}[-/]\d{1,2}'
     r'|\d{1,2}[-/]\d{1,2}'
     r'|\d{1,2}:\d{2}(?::\d{2})?'
     r'|\d{1,2}(?:点|时)\d{1,2}分',
+  );
+
+  /// 英文月份名称（全称与常见缩写，忽略大小写）。
+  static const _monthPattern =
+      r'(?:January|February|March|April|May|June|July|August|September|October|November|December|Sept|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
+
+  /// 英文日期：`Dec 25`、`Dec 25th, 2026`、`Dec-25-2026` 等。
+  static final _monthFirstDate = RegExp(
+    '(?<![A-Za-z])$_monthPattern\\.?[\\s-]+\\d{1,2}(?:st|nd|rd|th)?'
+    '(?:,?\\s+|\\s*-\\s*)\\d{4}(?![A-Za-z0-9])'
+    '|(?<![A-Za-z])$_monthPattern\\.?[\\s-]+\\d{1,2}(?:st|nd|rd|th)?'
+    '(?![A-Za-z0-9])',
+    caseSensitive: false,
+  );
+
+  /// 英文日期：`25 Dec`、`25th December 2026`、`25 of Dec`、`25-Dec-2026` 等。
+  static final _dayFirstDate = RegExp(
+    '(?<![A-Za-z0-9])\\d{1,2}(?:st|nd|rd|th)?[\\s-]+(?:of\\s+)?'
+    '$_monthPattern\\.?(?:,?\\s+|\\s*-\\s*)\\d{4}(?![A-Za-z0-9])'
+    '|(?<![A-Za-z0-9])\\d{1,2}(?:st|nd|rd|th)?[\\s-]+(?:of\\s+)?'
+    '$_monthPattern\\.?(?![A-Za-z0-9])',
+    caseSensitive: false,
+  );
+
+  /// 英文月份加年份：`May 2026`、`December, 2026`、`Dec-2026`。
+  static final _monthYearDate = RegExp(
+    '(?<![A-Za-z])$_monthPattern\\.?[\\s-]+\\d{4}(?![0-9])'
+    '|(?<![A-Za-z])$_monthPattern\\.?,\\s*\\d{4}(?![0-9])',
+    caseSensitive: false,
+  );
+
+  /// 英文序数日期：`25th`、`1st`、`2nd`、`3rd`。
+  static final _ordinalDate = RegExp(
+    r'(?<![A-Za-z0-9])\d{1,2}(?:st|nd|rd|th)(?![A-Za-z0-9])',
+    caseSensitive: false,
+  );
+
+  /// 英文时间：`12:30 pm`、`5pm`、`5 pm`、`9 a.m.`。
+  static final _englishTime = RegExp(
+    r'(?<![A-Za-z0-9])\d{1,2}(?::\d{2}(?::\d{2})?)?\s*(?:a\.?m\.?|p\.?m\.?)(?![A-Za-z])',
+    caseSensitive: false,
   );
 
   /// 版本号、IP 等由多个点分隔的数字，避免误报为金额或格式错误。
@@ -172,12 +214,14 @@ final class LlmAmountMasker {
 
   /// 没有阿拉伯数字时，也据此判断文本中是否明确出现了货币语境。
   static final _currencySignal = RegExp(
-    r'元|块|圆|角|毛|分钱|人民币|CNY|RMB|USD|EUR|GBP|JPY|HKD|[¥￥$€£]'
+    r'元|块|圆|角|毛|分钱|人民币|[¥￥$€£₩]'
+    r'|(?<![A-Za-z])(?:CNY|RMB|USD|EUR|GBP|JPY|HKD|CAD|AUD|SGD|KRW'
+    r'|yuan|dollars?|euros?|pounds?|yen)(?![A-Za-z])'
     r'|[零〇一二两三四五六七八九十百千万亿]+(?:万|亿)(?=\s*(?:$|[，,。；;！!？?]))',
     caseSensitive: false,
   );
 
-  static const _currencyPrefix = ['¥', '￥', r'$', '€', '£'];
+  static const _currencyPrefix = ['¥', '￥', r'$', '€', '£', '₩'];
   static const _currencyWords = [
     '人民币',
     'CNY',
@@ -187,10 +231,22 @@ final class LlmAmountMasker {
     'GBP',
     'JPY',
     'HKD',
+    'CAD',
+    'AUD',
+    'SGD',
+    'KRW',
+    'yuan',
+    'dollars',
+    'dollar',
+    'euros',
+    'euro',
+    'pounds',
+    'pound',
+    'yen',
   ];
   static const _currencySuffix = ['元', '块', '圆'];
 
-  /// 常见时间、日期和数量单位。它们前面的数字不作为价格脱敏。
+  /// 常见时间、日期和数量单位（中文前缀匹配）。它们前面的数字不作为价格脱敏。
   static const _nonAmountSuffix = [
     '年',
     '月',
@@ -238,21 +294,174 @@ final class LlmAmountMasker {
     '成',
     '%',
     '％',
+  ];
+
+  /// 英文数量/时间/度量单位（忽略大小写，按完整单词边界匹配）。
+  static const _englishNonAmountUnits = [
     'kg',
-    'KG',
+    'kilogram',
+    'kilograms',
     'g',
-    'G',
+    'gram',
+    'grams',
+    'mg',
+    'milligram',
+    'milligrams',
     'ml',
-    'ML',
+    'milliliter',
+    'milliliters',
+    'millilitre',
+    'millilitres',
     'l',
-    'L',
+    'liter',
+    'liters',
+    'litre',
+    'litres',
     'km',
-    'KM',
+    'kilometer',
+    'kilometers',
+    'kilometre',
+    'kilometres',
+    'm',
+    'meter',
+    'meters',
+    'metre',
+    'metres',
+    'cm',
+    'centimeter',
+    'centimeters',
+    'centimetre',
+    'centimetres',
+    'mm',
+    'millimeter',
+    'millimeters',
+    'inch',
+    'inches',
+    'ft',
+    'foot',
+    'feet',
+    'yd',
+    'yard',
+    'yards',
+    'mi',
+    'mile',
+    'miles',
+    'lb',
+    'lbs',
+    'oz',
+    'ounce',
+    'ounces',
+    'ton',
+    'tons',
+    'tonne',
+    'tonnes',
+    'gallon',
+    'gallons',
+    'gal',
+    'hour',
+    'hours',
+    'hr',
+    'hrs',
+    'minute',
+    'minutes',
+    'min',
+    'mins',
+    'second',
+    'seconds',
+    'sec',
+    'secs',
+    'day',
+    'days',
+    'week',
+    'weeks',
+    'wk',
+    'wks',
+    'month',
+    'months',
+    'mo',
+    'mos',
+    'year',
+    'years',
+    'yr',
+    'yrs',
+    'cup',
+    'cups',
+    'item',
+    'items',
+    'pc',
+    'pcs',
+    'piece',
+    'pieces',
+    'person',
+    'persons',
+    'people',
+    'child',
+    'children',
+    'bottle',
+    'bottles',
+    'box',
+    'boxes',
+    'can',
+    'cans',
+    'glass',
+    'glasses',
+    'pack',
+    'packs',
+    'bag',
+    'bags',
+    'sheet',
+    'sheets',
+    'slice',
+    'slices',
+    'pair',
+    'pairs',
+    'set',
+    'sets',
+    'unit',
+    'units',
+    'share',
+    'shares',
+    'lot',
+    'lots',
+    'ticket',
+    'tickets',
+    'serving',
+    'servings',
+    'meal',
+    'meals',
+    'dish',
+    'dishes',
+    'night',
+    'nights',
+    'room',
+    'rooms',
+    'seat',
+    'seats',
+    'page',
+    'pages',
+    'time',
+    'times',
+    'dozen',
+    'dozens',
+    'degree',
+    'degrees',
+    'percent',
+    'pct',
   ];
 
   static LlmMaskedInput mask(String input) {
     final protectedRanges = [
       for (final match in _dateOrTime.allMatches(input))
+        (start: match.start, end: match.end),
+      for (final match in _monthFirstDate.allMatches(input))
+        (start: match.start, end: match.end),
+      for (final match in _dayFirstDate.allMatches(input))
+        (start: match.start, end: match.end),
+      for (final match in _monthYearDate.allMatches(input))
+        (start: match.start, end: match.end),
+      for (final match in _ordinalDate.allMatches(input))
+        (start: match.start, end: match.end),
+      for (final match in _englishTime.allMatches(input))
         (start: match.start, end: match.end),
       for (final match in _versionLike.allMatches(input))
         (start: match.start, end: match.end),
@@ -462,9 +671,25 @@ final class LlmAmountMasker {
   }
 
   /// 数量级后仍跟数量单位时（如“2万人”），不要当成金额。
-  static bool _looksLikeQuantity(String rest) {
-    if (rest.isEmpty) return false;
-    return _nonAmountSuffix.any((unit) => rest.startsWith(unit));
+  static bool _looksLikeQuantity(String rest) =>
+      rest.isNotEmpty && _startsWithQuantityUnit(rest);
+
+  /// [trimmedAfter] 是否以时间/数量/度量单位开头（中文按前缀，英文按完整单词）。
+  static bool _startsWithQuantityUnit(String trimmedAfter) {
+    if (trimmedAfter.isEmpty) return false;
+    for (final unit in _nonAmountSuffix) {
+      if (trimmedAfter.startsWith(unit)) return true;
+    }
+    final lower = trimmedAfter.toLowerCase();
+    for (final unit in _englishNonAmountUnits) {
+      if (!lower.startsWith(unit)) continue;
+      if (lower.length == unit.length) return true;
+      final next = lower.codeUnitAt(unit.length);
+      final isAsciiLetter =
+          (next >= 97 && next <= 122) || (next >= 65 && next <= 90);
+      if (!isAsciiLetter) return true;
+    }
+    return false;
   }
 
   static bool _isAmount(
@@ -513,7 +738,7 @@ final class LlmAmountMasker {
     if (RegExp(r'[A-Za-z]').hasMatch(previous)) return false;
 
     // 日期、时间和常见数量使用单位表达，不按金额处理。
-    if (_nonAmountSuffix.any((word) => trimmedAfter.startsWith(word))) {
+    if (_startsWithQuantityUnit(trimmedAfter)) {
       return false;
     }
     return true;

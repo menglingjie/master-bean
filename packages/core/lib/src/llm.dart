@@ -6,6 +6,7 @@ import 'dart:math';
 import 'account.dart';
 import 'app_config.dart';
 import 'amount.dart';
+import 'data_language.dart';
 import 'decimal.dart';
 import 'entries.dart';
 import 'errors.dart';
@@ -291,6 +292,10 @@ class LlmClient {
     ///
     /// 仅供 GUI/CLI 在用户确认后传入；默认必须为 `false`。
     bool allowUnmaskedOnMaskFailure = false,
+
+    /// 有效界面语言代码（`zh` / `en` 或带地区后缀），决定 LLM system prompt
+    /// 的语言变体；默认中文以保持既有调用方行为。
+    String languageCode = 'zh',
   }) async {
     final draft = await parseEntryDraft(
       input,
@@ -298,6 +303,7 @@ class LlmClient {
       currency: currency,
       now: now,
       allowUnmaskedOnMaskFailure: allowUnmaskedOnMaskFailure,
+      languageCode: languageCode,
     );
     return draft.transaction;
   }
@@ -309,8 +315,10 @@ class LlmClient {
     String currency = 'CNY',
     DateTime? now,
     bool allowUnmaskedOnMaskFailure = false,
+    String languageCode = 'zh',
   }) async {
     final today = _fmtDate(now ?? DateTime.now());
+    final language = DataLanguage.fromCode(languageCode);
     var masked = config.maskAmounts
         ? LlmAmountMasker.mask(input)
         : LlmMaskedInput.raw(input);
@@ -335,6 +343,7 @@ class LlmClient {
       today,
       accounts,
       currency,
+      language: language,
       defaultPaymentAccount: config.defaultPaymentAccount,
       hasMaskedAmounts: masked.hasMaskedAmounts,
     );
@@ -345,6 +354,7 @@ class LlmClient {
         requestLog: {
           'currency': currency,
           'today': today,
+          'language': language.name,
           'amountsMasked': masked.hasMaskedAmounts,
           if (maskingBypassed) 'maskingBypassed': true,
         },
@@ -375,19 +385,35 @@ class LlmClient {
   Future<AccountNameSuggestion> suggestAccountName(
     String input, {
     List<OpenEntry> accounts = const [],
+    String languageCode = 'zh',
   }) async {
     if (input.trim().isEmpty) {
       throw CodedArgumentError(
         const CoreError(CoreErrorCode.accountPurposeCannotBeEmpty),
       );
     }
+    final language = DataLanguage.fromCode(languageCode);
     final existing = accounts.isEmpty
-        ? '（暂无）'
+        ? (language.isEnglish ? '(none)' : '（暂无）')
         : accounts.map((account) => '- ${account.account}').join('\n');
     // 固定说明与输出格式在前、动态账户列表在末尾，保证多次命名建议之间
     // 有尽可能长的相同前缀，便于网关/模型复用 prompt cache。
-    final system =
-        '''
+    final system = language.isEnglish
+        ? '''
+You are a beancount account naming assistant. Based on the user's description, suggest one concise, maintainable account path.
+The root level must be Assets, Liabilities, Equity, Income, or Expenses; do not invent other root types.
+Prefer common categories at the second level (Cash, Bank, CreditCard, Food, Transport, Housing, Salary, etc.).
+Third and deeper levels may hold institutions or purposes, e.g. CMB, Alipay, Coffee; do not force extra levels.
+Each level must start with an uppercase English letter or digit and contain only English letters, digits, and hyphens; use at least two levels joined by English colons.
+Avoid Chinese characters, spaces, lowercase starts, and temporary names tied to balances or dates.
+
+Output only a JSON object, without explanation or markdown: {"account":"Liabilities:CreditCard:CMB","name":"China Merchants Bank credit card"}
+`name` is a concise English alias; use null when uncertain.
+
+Existing accounts in the ledger (do not suggest duplicate paths):
+$existing
+'''
+        : '''
 你是 beancount 账户命名助手。根据用户描述建议一个简洁、可长期维护的账户路径。
 一级只能是 Assets、Liabilities、Equity、Income、Expenses，不得创造其他一级类型。
 二级优先使用常见分类（Cash、Bank、CreditCard、Food、Transport、Housing、Salary 等）。
@@ -405,7 +431,10 @@ $existing
       final content = await _requestCompletion(
         system: system,
         input: input.trim(),
-        requestLog: const {'operation': 'account_name'},
+        requestLog: {
+          'operation': 'account_name',
+          'language': language.name,
+        },
       );
       final suggestion = parseAccountNameDraft(content);
       logger.info('llm.account_draft', {
@@ -702,6 +731,34 @@ $existing
     String today,
     List<OpenEntry> accounts,
     String currency, {
+    required DataLanguage language,
+    String? defaultPaymentAccount,
+    required bool hasMaskedAmounts,
+  }) {
+    // 保持缓存友好的顺序：固定规则和账户列表在前，日期/默认账户/脱敏规则
+    // 等易变上下文放最后，避免日期变化导致整段 system prompt 前缀失效。
+    // 中文与英文 prompt 为独立模板，同一语言下跨日/跨输入共享稳定前缀。
+    return language.isEnglish
+        ? _englishSystemPrompt(
+            today,
+            accounts,
+            currency,
+            defaultPaymentAccount: defaultPaymentAccount,
+            hasMaskedAmounts: hasMaskedAmounts,
+          )
+        : _chineseSystemPrompt(
+            today,
+            accounts,
+            currency,
+            defaultPaymentAccount: defaultPaymentAccount,
+            hasMaskedAmounts: hasMaskedAmounts,
+          );
+  }
+
+  static String _chineseSystemPrompt(
+    String today,
+    List<OpenEntry> accounts,
+    String currency, {
     String? defaultPaymentAccount,
     required bool hasMaskedAmounts,
   }) {
@@ -716,8 +773,6 @@ $existing
         ? '\n11. 输入中的 __MB_AMOUNT_N__ 是金额占位符。posting 金额来自该金额时，'
               '必须原样输出占位符（可前置负号），不要猜测、计算、改写或编造占位符。'
         : '';
-    // 保持缓存友好的顺序：固定规则和账户列表在前，日期/默认账户/脱敏规则
-    // 等易变上下文放最后，避免日期变化导致整段 system prompt 前缀失效。
     return '''
 你是复式记账（beancount）助手，根据用户的中文输入生成一笔交易。
 
@@ -740,6 +795,49 @@ ${accountLines.join('\n')}
 当前日期：$today。默认货币：$currency。
 $paymentRule
 用户在文本中明确提到的付款账户（如"用现金""刷招行信用卡"）优先于默认扣款账户。$maskRule
+''';
+  }
+
+  static String _englishSystemPrompt(
+    String today,
+    List<OpenEntry> accounts,
+    String currency, {
+    String? defaultPaymentAccount,
+    required bool hasMaskedAmounts,
+  }) {
+    final accountLines = [
+      for (final a in accounts)
+        '- ${a.account}${a.name == null ? '' : ' (alias: ${a.name})'}',
+    ];
+    final paymentRule = defaultPaymentAccount != null
+        ? 'When the user does not specify a payment account, always use the default payment account: $defaultPaymentAccount.'
+        : 'When the user does not specify a payment account, prefer a bank card first, then cash.';
+    final maskRule = hasMaskedAmounts
+        ? '\n11. __MB_AMOUNT_N__ in the input is an amount placeholder. When a posting amount comes from that amount, '
+              'output the placeholder exactly as-is (a leading minus sign is allowed); do not guess, calculate, rewrite, or invent placeholder values.'
+        : '';
+    return '''
+You are a double-entry bookkeeping (beancount) assistant. Generate one transaction from the user's natural-language input (English or Chinese), for example "lunch 35", "taxi yesterday 12.5", or "salary 2000 USD".
+
+Rules:
+1. Output exactly one JSON object, with no explanation or markdown formatting.
+2. JSON format: {"date":"YYYY-MM-DD","narration":"summary","payee":null,"postings":[{"account":"Account","amount":"amount string or null","currency":"CUR"}],"newAccount":null}
+3. At least two postings. Amounts must be strings, for example "35.5"; one posting amount may be null and will be auto-balanced by the program.
+4. Expense: expense accounts (Expenses:*) have a positive amount; payment accounts (Assets:*/Liabilities:*) keep amount null.
+5. Income: income accounts (Income:*) have a negative amount; receiving asset accounts keep amount null.
+6. If the user does not specify a date, use the current date. Resolve relative dates such as today, yesterday, tomorrow, and weekdays against the current date.
+7. Prefer the most suitable existing accounts listed below for expenses/income and payment accounts; when several candidates exist, choose the most general (shallowest) one. If no existing account accurately expresses the category or purpose, decide from the meaning whether a new account is needed; do not duplicate an existing suitable account.
+8. When a new account is needed, set newAccount to {"account":"Valid:Account:Path","name":"short English alias or null","currency":"CUR"} and use that path in postings; suggest at most one new account, otherwise newAccount is null.
+9. New account path rules: root level must be Assets, Liabilities, Equity, Income, or Expenses; each level starts with an uppercase English letter or digit and contains only English letters, digits, and hyphens; at least two levels joined by English colons; do not suggest investment platform or security accounts under Assets:Investments.
+10. Write narration as a concise English summary (for Chinese input, summarize the meaning in English); set payee to null when unknown. Use the currency stated in the input (for example "2000 USD"), or the default currency when unspecified.
+
+Existing accounts (postings may only use these accounts or the newAccount path; do not invent other accounts):
+${accountLines.join('\n')}
+
+Context:
+Current date: $today. Default currency: $currency.
+$paymentRule
+An explicit payment account mentioned in the input (such as "cash" or "credit card") takes priority over the default payment account.$maskRule
 ''';
   }
 }

@@ -64,6 +64,34 @@ void main() {
         expect(error.enMessage, isNotEmpty, reason: '${code.name}.en');
       }
     });
+
+    test('LLM 未配置与英文脱敏错误具有中英文结构化文案', () {
+      const notConfigured = CoreError(CoreErrorCode.llmNotConfigured);
+      expect(notConfigured.zhMessage, '未配置 LLM，请先在设置中填写 API 地址与模型');
+      expect(
+        notConfigured.enMessage,
+        'LLM is not configured. Set the API URL and model in Settings first.',
+      );
+
+      final issue = LlmAmountMasker.mask('salary 2k').issues.single;
+      expect(issue.error?.code, CoreErrorCode.maskUnsupportedLetterAfterNumber);
+      expect(
+        formatCoreError(issue.error!, language: DataLanguage.en),
+        'Letter "k" after a number is not supported for conversion',
+      );
+      expect(issue.localizedMessage(DataLanguage.zh), '数字后的字母“k”暂不支持自动换算');
+
+      final maskError = LlmAmountMaskingException(
+        LlmAmountMasker.mask('salary 2k and bonus 1e3 USD').issues,
+      );
+      expect(maskError.messageIn(DataLanguage.en), contains('; '));
+      expect(maskError.messageIn(DataLanguage.en), contains('Letter "k"'));
+      expect(
+        maskError.messageIn(DataLanguage.en),
+        contains('Number "1e3" uses notation that is not supported'),
+      );
+      expect(maskError.toString(), startsWith('金额脱敏未完成: '));
+    });
   });
 
   group('结构化异常保留既有异常类型与兼容文案', () {

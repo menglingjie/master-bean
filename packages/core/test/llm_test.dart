@@ -125,6 +125,167 @@ void main() {
       expect(masked.hasMaskedAmounts, isTrue);
       expect(masked.text, contains('__MB_AMOUNT_1__'));
     });
+
+    test('英文金额符号、代码与货币单词脱敏并可在本地还原', () {
+      final cases = <String, (String, String)>{
+        'lunch 35': ('lunch __MB_AMOUNT_1__', '35'),
+        'taxi yesterday 12.5': (
+          'taxi yesterday __MB_AMOUNT_1__',
+          '12.5',
+        ),
+        'salary 2000 USD': ('salary __MB_AMOUNT_1__ USD', '2000'),
+        r'hotel $120.50': (r'hotel $__MB_AMOUNT_1__', '120.50'),
+        'train €30': ('train €__MB_AMOUNT_1__', '30'),
+        'book £9.99': ('book £__MB_AMOUNT_1__', '9.99'),
+        'fee 1000 JPY': ('fee __MB_AMOUNT_1__ JPY', '1000'),
+        'bonus 500 dollars': ('bonus __MB_AMOUNT_1__ dollars', '500'),
+        'rent 800 euros': ('rent __MB_AMOUNT_1__ euros', '800'),
+        'tip 2 pounds': ('tip __MB_AMOUNT_1__ pounds', '2'),
+        'gift 300 yuan': ('gift __MB_AMOUNT_1__ yuan', '300'),
+        'invoice 400 CAD': ('invoice __MB_AMOUNT_1__ CAD', '400'),
+        'refund 50 AUD': ('refund __MB_AMOUNT_1__ AUD', '50'),
+        'deposit 60 SGD': ('deposit __MB_AMOUNT_1__ SGD', '60'),
+        'phone 70 KRW': ('phone __MB_AMOUNT_1__ KRW', '70'),
+        'meal 80 HKD': ('meal __MB_AMOUNT_1__ HKD', '80'),
+        'salary 90 CNY': ('salary __MB_AMOUNT_1__ CNY', '90'),
+        'payment 100 RMB': ('payment __MB_AMOUNT_1__ RMB', '100'),
+        'USD 2000': ('USD __MB_AMOUNT_1__', '2000'),
+        '2000USD': ('__MB_AMOUNT_1__USD', '2000'),
+        '300euro': ('__MB_AMOUNT_1__euro', '300'),
+      };
+      for (final entry in cases.entries) {
+        final masked = LlmAmountMasker.mask(entry.key);
+        expect(
+          masked.hasIssues,
+          isFalse,
+          reason: '${entry.key}: ${masked.issues.map((i) => i.snippet)}',
+        );
+        expect(masked.text, entry.value.$1, reason: entry.key);
+        expect(
+          masked.restore('{"amount":"__MB_AMOUNT_1__"}'),
+          '{"amount":"${entry.value.$2}"}',
+          reason: entry.key,
+        );
+      }
+    });
+
+    test('英文日期、序数与时间表达式不脱敏也不报错', () {
+      for (final input in [
+        'meeting 2026-12-25',
+        'meeting 12/25/2026',
+        'meeting 25-12-2026',
+        'meeting Dec 25',
+        'meeting 25 Dec',
+        'meeting December 25, 2026',
+        'meeting Dec 25th, 2026',
+        'meeting Dec 25, 2026',
+        'meeting Dec-25-2026',
+        'meeting 25-Dec-2026',
+        'meeting December 2026',
+        'meeting on the 25th',
+        'meeting on the 1st, 2nd, 3rd',
+        'call yesterday',
+        'call today',
+        'call tomorrow',
+        'call next Monday',
+        'meeting at 12:30 pm',
+        'meeting at 5pm',
+        'meeting at 5 pm',
+        'meeting at 9 a.m.',
+        'meeting May 2026',
+      ]) {
+        final masked = LlmAmountMasker.mask(input);
+        expect(masked.hasMaskedAmounts, isFalse, reason: input);
+        expect(
+          masked.hasIssues,
+          isFalse,
+          reason: '$input: ${masked.issues.map((i) => i.snippet)}',
+        );
+        expect(masked.text, input, reason: input);
+      }
+    });
+
+    test('英文数量、时间与度量单位不脱敏也不报错', () {
+      for (final input in [
+        'buy 2 cups of coffee',
+        'order 3 items',
+        'reserve for 5 people',
+        'wait 2 hours',
+        'cook 30 minutes',
+        'stay 3 days',
+        'leave in 2 weeks',
+        'save for 3 months',
+        'plan 2 years',
+        'need 1.5kg flour',
+        'drive 5km',
+        'pour 250 ml',
+        'cut 10 cm',
+        'run 2 m',
+        'hold 5 kg',
+        'wait 10 mins',
+        'wait 2 wks',
+        'weigh 2 lbs',
+        'stay 3 nights',
+      ]) {
+        final masked = LlmAmountMasker.mask(input);
+        expect(masked.hasMaskedAmounts, isFalse, reason: input);
+        expect(
+          masked.hasIssues,
+          isFalse,
+          reason: '$input: ${masked.issues.map((i) => i.snippet)}',
+        );
+        expect(masked.text, input, reason: input);
+      }
+      final mixed = LlmAmountMasker.mask('2 cups coffee 35');
+      expect(mixed.hasIssues, isFalse);
+      expect(mixed.hasMaskedAmounts, isTrue);
+      expect(mixed.text, '2 cups coffee __MB_AMOUNT_1__');
+      expect(mixed.restore('"__MB_AMOUNT_1__"'), '"35"');
+    });
+
+    test('英文不支持的金额写法仍暂停且不部分脱敏', () {
+      final cases = {
+        'salary 2k': ('2k', CoreErrorCode.maskUnsupportedLetterAfterNumber),
+        'bonus 1e3 USD': ('1e3', CoreErrorCode.maskUnsupportedScientificNotation),
+        'amount 1,00,000 USD': (
+          '1,00,000',
+          CoreErrorCode.maskInvalidNumberFormat,
+        ),
+        'lunch 35,00 USD': ('35,00', CoreErrorCode.maskInvalidNumberFormat),
+      };
+      for (final entry in cases.entries) {
+        final masked = LlmAmountMasker.mask(entry.key);
+        expect(masked.hasIssues, isTrue, reason: entry.key);
+        expect(masked.hasMaskedAmounts, isFalse, reason: entry.key);
+        expect(masked.text, entry.key, reason: entry.key);
+        final issue = masked.issues.firstWhere(
+          (issue) => issue.snippet.contains(entry.value.$1),
+          orElse: () => throw TestFailure('缺少片段 ${entry.value.$1}: ${entry.key}'),
+        );
+        expect(issue.error?.code, entry.value.$2, reason: entry.key);
+        final english = issue.localizedMessage(DataLanguage.en);
+        expect(english, isNotEmpty, reason: entry.key);
+        expect(english, isNot(contains('暂')), reason: entry.key);
+      }
+    });
+
+    test('英文货币语境下没有阿拉伯数字时仍需确认', () {
+      for (final input in [
+        'salary in USD',
+        'pay in dollars',
+        'price in euros',
+        'fee in GBP',
+      ]) {
+        final masked = LlmAmountMasker.mask(input);
+        expect(masked.hasIssues, isTrue, reason: input);
+        expect(
+          masked.issues.single.kind,
+          LlmMaskIssueKind.unrecognizedAmount,
+          reason: input,
+        );
+      }
+      expect(LlmAmountMasker.mask('USDA organic vegetables').hasIssues, isFalse);
+    });
   });
 
   group('LlmClient.parseDraft', () {
@@ -396,6 +557,30 @@ void main() {
       expect(format, lessThan(accountsStart));
       expect(accountsStart, lessThan(firstAccount));
     });
+
+    test('英文界面生成英文账户命名 prompt 且保持缓存前缀顺序', () async {
+      final client = LlmClient(
+          LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'));
+      final suggestion = await client.suggestAccountName(
+        'coffee near the office',
+        accounts: accounts,
+        languageCode: 'en-US',
+      );
+      expect(suggestion.account, 'Expenses:Food:Coffee');
+      final messages = lastRequest!['messages'] as List<dynamic>;
+      expect(messages.last['content'], 'coffee near the office');
+      final system = messages[0]['content'] as String;
+      expect(system, contains('account naming assistant'));
+      expect(system, contains('English alias'));
+      expect(system, isNot(contains('简洁中文别名')));
+      expect(system, isNot(contains('只输出 JSON')));
+      final format = system.indexOf('Output only a JSON object');
+      final accountsStart = system.indexOf('Existing accounts in the ledger');
+      final firstAccount = system.indexOf('Expenses:Food');
+      expect(format, greaterThanOrEqualTo(0));
+      expect(format, lessThan(accountsStart));
+      expect(accountsStart, lessThan(firstAccount));
+    });
   });
 
   group('LlmClient.parseEntry（mock 服务）', () {
@@ -613,6 +798,122 @@ void main() {
       expect(rules, lessThan(accountList));
       expect(accountList, lessThan(date));
       expect(date, lessThan(maskRule));
+    });
+
+    test('英文输入端到端：脱敏请求、英文 prompt 与本地还原', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content':
+                  '{"date":"2026-12-24","narration":"Expense","postings":['
+                  '{"account":"Expenses:Food","amount":"__MB_AMOUNT_1__",'
+                  '"currency":"CNY"},'
+                  '{"account":"Assets:Bank","amount":null}]}'
+            }
+          }
+        ]
+      });
+      final client = LlmClient(
+          LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'));
+      final cases = {
+        'lunch 35': ('lunch __MB_AMOUNT_1__', '35'),
+        'taxi yesterday 12.5': ('taxi yesterday __MB_AMOUNT_1__', '12.5'),
+        'salary 2000 USD': ('salary __MB_AMOUNT_1__ USD', '2000'),
+      };
+      for (final entry in cases.entries) {
+        lastRequest = null;
+        final txn = await client.parseEntry(
+          entry.key,
+          accounts: accounts,
+          now: DateTime(2026, 12, 25),
+          languageCode: 'en',
+        );
+        expect(txn.postings.first.amount!.number.toPlainString(), entry.value.$2,
+            reason: entry.key);
+        final messages = lastRequest!['messages'] as List<dynamic>;
+        expect(messages.last['content'], entry.value.$1, reason: entry.key);
+        final system = messages[0]['content'] as String;
+        expect(system, contains('double-entry bookkeeping (beancount) assistant'));
+        expect(system, contains('lunch 35'));
+        expect(system, contains('taxi yesterday 12.5'));
+        expect(system, contains('salary 2000 USD'));
+        expect(system, contains('Resolve relative dates'));
+        expect(system, contains('Current date: 2026-12-25'));
+        expect(system, contains('Default currency: CNY'));
+        expect(system, contains('(alias: 餐饮)'));
+        expect(system, contains('__MB_AMOUNT_N__'));
+        expect(system, isNot(contains('规则：')));
+      }
+    });
+
+    test('英文 system prompt 结构缓存友好且跨日固定前缀不变', () async {
+      responseBody = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': '{"date":"2026-12-24","narration":"Lunch","postings":['
+                  '{"account":"Expenses:Food","amount":"__MB_AMOUNT_1__"},'
+                  '{"account":"Assets:Bank","amount":null}]}'
+            }
+          }
+        ]
+      });
+      final client = LlmClient(LlmConfig(
+        baseUrl: baseUrl,
+        apiKey: '',
+        model: 'test-model',
+        defaultPaymentAccount: 'Assets:Cash',
+      ));
+
+      Future<String> requestSystem(DateTime now) async {
+        await client.parseEntry(
+          'lunch 35',
+          accounts: accounts,
+          now: now,
+          languageCode: 'en',
+        );
+        return lastRequest!['messages'][0]['content'] as String;
+      }
+
+      final day1 = await requestSystem(DateTime(2026, 12, 24));
+      final day2 = await requestSystem(DateTime(2026, 12, 25));
+      final rules = day1.indexOf('Rules:');
+      final accountList = day1.indexOf('Expenses:Food');
+      final context = day1.indexOf('Context:');
+      final date = day1.indexOf('Current date: 2026-12-24');
+      final maskRule = day1.indexOf('__MB_AMOUNT_N__');
+      expect(rules, greaterThanOrEqualTo(0));
+      expect(rules, lessThan(accountList));
+      expect(accountList, lessThan(context));
+      expect(context, lessThan(date));
+      expect(date, lessThan(maskRule));
+      expect(
+        day1,
+        contains('default payment account: Assets:Cash'),
+      );
+      expect(day1, contains('explicit payment account mentioned'));
+      expect(day2, contains('Current date: 2026-12-25'));
+      final day1Prefix = day1.substring(0, day1.indexOf('Current date:'));
+      final day2Prefix = day2.substring(0, day2.indexOf('Current date:'));
+      expect(day2Prefix, day1Prefix);
+    });
+
+    test('英文不支持的金额写法默认暂停发送且不请求服务', () async {
+      final client = LlmClient(
+          LlmConfig(baseUrl: baseUrl, apiKey: '', model: 'm'));
+      try {
+        await client.parseEntry(
+          'salary 2k',
+          accounts: accounts,
+          languageCode: 'en',
+        );
+        fail('应暂停发送');
+      } on LlmAmountMaskingException catch (e) {
+        expect(e.messageIn(DataLanguage.en), startsWith('Amount masking incomplete: '));
+        expect(e.messageIn(DataLanguage.en), contains('Letter "k"'));
+      }
+      expect(lastRequest, isNull);
     });
 
     test('显式关闭脱敏时发送原文', () async {

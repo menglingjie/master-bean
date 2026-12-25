@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:master_bean_cli/runner.dart';
@@ -6,10 +7,13 @@ import 'package:master_bean_core/master_bean_core.dart';
 import 'package:test/test.dart';
 
 /// 运行 CLI 并捕获 stdout，返回 (退出码, 输出)。
-Future<(int, String)> run(List<String> args) async {
+Future<(int, String)> run(
+  List<String> args, {
+  DataLanguage errorLanguage = DataLanguage.zh,
+}) async {
   final buf = StringBuffer();
   final code = await runZoned(
-    () => runMbean(args),
+    () => runMbean(args, errorLanguage: errorLanguage),
     zoneSpecification: ZoneSpecification(
       print: (self, parent, zone, line) => buf.writeln(line),
     ),
@@ -246,6 +250,61 @@ void main() {
       expect(out, contains('已暂停发送'));
       expect(out, contains('尚未发送给 LLM'));
       expect(out, isNot(contains('无法连接 LLM 服务')));
+    });
+
+    test('quick 按 errorLanguage 传递语言并使用英文 prompt 与脱敏输入', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final requests = <Map<String, dynamic>>[];
+      server.listen((request) async {
+        final body = await utf8.decoder.bind(request).join();
+        requests.add(jsonDecode(body) as Map<String, dynamic>);
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(jsonEncode({
+          'choices': [
+            {
+              'message': {
+                'content':
+                    '{"date":"2026-12-24","narration":"Taxi","postings":['
+                    '{"account":"Expenses:Transport","amount":"__MB_AMOUNT_1__",'
+                    '"currency":"CNY"},'
+                    '{"account":"Assets:Bank","amount":null}]}'
+              }
+            }
+          ],
+        }));
+        await request.response.close();
+      });
+      final file = path('quick-en.bean');
+      File(file).writeAsStringSync(
+        '2026-01-01 open Expenses:Transport\n'
+        '2026-01-01 open Assets:Bank\n',
+      );
+      final oldConfig = LlmConfig.configPathOverride;
+      final config = path('quick-en-config.json');
+      LlmConfig.configPathOverride = config;
+      addTearDown(() => LlmConfig.configPathOverride = oldConfig);
+      LlmConfig(
+        baseUrl: 'http://127.0.0.1:${server.port}/v1',
+        apiKey: '',
+        model: 'test-model',
+      ).save(path: config);
+
+      final (code, out) = await run(
+        ['quick', '--yes', file, 'taxi yesterday 12.5'],
+        errorLanguage: DataLanguage.en,
+      );
+      expect(code, 0, reason: out);
+      expect(requests, hasLength(1));
+      final messages = requests.single['messages'] as List<dynamic>;
+      final system = messages[0]['content'] as String;
+      expect(system, contains('double-entry bookkeeping (beancount) assistant'));
+      expect(system, contains('Current date:'));
+      expect(messages[1]['content'], 'taxi yesterday __MB_AMOUNT_1__');
+      final ledger = File(file).readAsStringSync();
+      expect(ledger, contains('12.5'));
+      expect(ledger, contains('Expenses:Transport'));
     });
   });
 

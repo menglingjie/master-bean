@@ -276,6 +276,50 @@ void main() {
     expect(unknownFallback, 'Exception: boom');
   });
 
+  testWidgets('英文界面按结构化错误翻译 LLM 与英文脱敏提示', (tester) async {
+    var notConfigured = '';
+    var maskIssue = '';
+    var maskError = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) {
+            notConfigured = context.localizeError(
+              CodedStateError(
+                const CoreError(CoreErrorCode.llmNotConfigured),
+              ),
+            );
+            final issue = LlmAmountMasker.mask('salary 2k').issues.single;
+            maskIssue = context.localizeMaskIssue(issue);
+            maskError = context.localizeError(
+              LlmAmountMaskingException([issue]),
+            );
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(
+      notConfigured,
+      'LLM is not configured. Set the API URL and model in Settings first.',
+    );
+    expect(
+      maskIssue,
+      'Letter "k" after a number is not supported for conversion',
+    );
+    expect(
+      maskError,
+      'Amount masking incomplete: Letter "k" after a number is not supported '
+      'for conversion',
+    );
+  });
+
   testWidgets('中文界面结构化错误保持中文文案且未知错误明确回退', (tester) async {
     var dateError = '';
     var warning = '';

@@ -218,11 +218,13 @@ class QuickCommand extends Command<int> {
       config,
       sessionId: LlmSessionId.forFeature(LlmSessionId.entryFeature),
     );
+    final languageCode = errorLanguage.isEnglish ? 'en' : 'zh';
     Future<LlmEntryDraft> parse({required bool allowUnmasked}) =>
         client.parseEntryDraft(
           input,
           accounts: accounts,
           allowUnmaskedOnMaskFailure: allowUnmasked,
+          languageCode: languageCode,
         );
     LlmEntryDraft draft;
     try {

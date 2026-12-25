@@ -91,6 +91,7 @@ enum CoreErrorCode {
   quoteGatewayRequestFailedWithDetail,
 
   // LLM
+  llmNotConfigured,
   llmConnectionFailed,
   llmRequestTimeout,
   accountPurposeCannotBeEmpty,
@@ -465,6 +466,10 @@ String _format(String template, Map<String, Object?> params) {
   ),
 
   // LLM
+  CoreErrorCode.llmNotConfigured => (
+    zh: '未配置 LLM，请先在设置中填写 API 地址与模型',
+    en: 'LLM is not configured. Set the API URL and model in Settings first.',
+  ),
   CoreErrorCode.llmConnectionFailed => (
     zh: '无法连接 LLM 服务: {detail}',
     en: 'Cannot connect to LLM service: {detail}',
