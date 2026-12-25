@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 import '../l10n/app_localizations.dart';
+import '../l10n/error_l10n.dart';
 import '../ledger_controller.dart';
 import 'investment_cash.dart';
 import 'theme.dart';
@@ -101,7 +102,7 @@ class InvestmentsPage extends StatelessWidget {
                   ),
                   for (final warning in report.warnings)
                     Text(
-                      warning,
+                      context.localizeCoreMessage(warning),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.error,
                       ),

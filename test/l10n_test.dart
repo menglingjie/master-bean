@@ -88,6 +88,38 @@ void main() {
     expect(find.text('English'), findsWidgets);
   });
 
+  testWidgets('英文界面可浏览账户、投资与报表面板', (tester) async {
+    final controller = LedgerController()..newLedger();
+    await tester.pumpWidget(
+      MasterBeanApp(locale: const Locale('en'), controller: controller),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Accounts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Assets'), findsOneWidget);
+    expect(find.text('Liabilities'), findsOneWidget);
+    expect(find.text('Add account'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('add_account')));
+    await tester.pumpAndSettle();
+    expect(find.text('Regular account'), findsOneWidget);
+    expect(find.text('Investment platform'), findsWidgets);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Investments'));
+    await tester.pumpAndSettle();
+    expect(find.text('Portfolio'), findsOneWidget);
+    expect(find.text('Total cost'), findsOneWidget);
+
+    await tester.tap(find.text('Reports'));
+    await tester.pumpAndSettle();
+    expect(find.text('Balance sheet'), findsOneWidget);
+    expect(find.text('Cash flow'), findsOneWidget);
+    expect(find.text('Trial balance'), findsOneWidget);
+  });
+
   testWidgets('设置页切换语言即时生效并写入配置', (tester) async {
     final tmp = Directory.systemTemp.createTempSync('locale_ui_test');
     final old = AppConfig.configPathOverride;

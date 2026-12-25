@@ -117,7 +117,11 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
       });
     } on Object catch (e) {
       if (!mounted) return;
-      setState(() => _error = context.tf('获取行情失败：{error}', {'error': e}));
+      setState(
+        () => _error = context.tf('获取行情失败：{error}', {
+          'error': context.localizeError(e),
+        }),
+      );
     } finally {
       if (mounted) setState(() => _fetching = false);
     }
@@ -311,7 +315,9 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
                 ),
               if (onlineError != null)
                 Text(
-                  context.tf('获取失败：{error}', {'error': onlineError}),
+                  context.tf('获取失败：{error}', {
+                    'error': context.localizeCoreMessage(onlineError),
+                  }),
                   key: Key('price_online_error_$commodity'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.error,
