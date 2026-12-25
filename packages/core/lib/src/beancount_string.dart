@@ -6,6 +6,8 @@
 /// 使用支持转义的扫描函数。
 library;
 
+import 'errors.dart';
+
 /// metadata key 规则：小写字母开头，后续仅允许字母、数字、下划线与短横线。
 ///
 /// 与解析器识别 metadata 行的规则保持一致，避免写入解析器读不到的 key 后
@@ -116,7 +118,11 @@ List<String> parseBeancountQuotedStrings(String line) {
 ///
 /// [key] 非法时抛 [ArgumentError]，避免生成解析器不认识的 metadata。
 String formatBeancountMetadataLine(String key, String value) {
-  if (!isValidMetadataKey(key)) throw ArgumentError('非法 metadata key: $key');
+  if (!isValidMetadataKey(key)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidMetadataKey, {'key': key}),
+    );
+  }
   return '  $key: "${encodeBeancountString(value)}"';
 }
 

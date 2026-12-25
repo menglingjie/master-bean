@@ -100,9 +100,9 @@ class InvestmentsPage extends StatelessWidget {
                     context.tr('账本持仓警告'),
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
-                  for (final warning in report.warnings)
+                  for (final warning in report.warningDetails)
                     Text(
-                      context.localizeCoreMessage(warning),
+                      context.localizeCoreError(warning),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.error,
                       ),

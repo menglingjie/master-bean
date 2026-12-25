@@ -161,7 +161,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                       child: Text(
-                        '· ${context.localizeCoreMessage(issue.message)}',
+                        '· ${context.localizeMaskIssue(issue)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.error,
                         ),

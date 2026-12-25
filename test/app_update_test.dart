@@ -95,6 +95,27 @@ void main() {
       );
       expect(badResponse.check(), throwsFormatException);
     });
+
+    test('非法响应携带结构化错误码并可本地化', () async {
+      final checker = AppUpdateChecker(
+        currentVersion: '0.6.0',
+        httpGet: (_) async => '[]',
+      );
+      try {
+        await checker.check();
+        fail('应抛出 FormatException');
+      } on FormatException catch (error) {
+        expect(error, isA<CoreStructuredError>());
+        expect(
+          (error as CoreStructuredError).coreError.code,
+          CoreErrorCode.githubReleaseNotJsonObject,
+        );
+        expect(
+          formatCoreError(error, language: DataLanguage.en),
+          'GitHub Release response is not a JSON object',
+        );
+      }
+    });
   });
 
   group('自动更新提示', () {
@@ -104,7 +125,11 @@ void main() {
         httpGet: (_) async => releaseJson(),
       );
       await tester.pumpWidget(
-        MasterBeanApp(locale: const Locale('zh'), controller: LedgerController(), updateChecker: checker),
+        MasterBeanApp(
+          locale: const Locale('zh'),
+          controller: LedgerController(),
+          updateChecker: checker,
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -125,7 +150,11 @@ void main() {
         httpGet: (_) async => releaseJson(tag: 'v0.6.0'),
       );
       await tester.pumpWidget(
-        MasterBeanApp(locale: const Locale('zh'), controller: LedgerController(), updateChecker: checker),
+        MasterBeanApp(
+          locale: const Locale('zh'),
+          controller: LedgerController(),
+          updateChecker: checker,
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -142,7 +171,11 @@ void main() {
         ),
       );
       await tester.pumpWidget(
-        MasterBeanApp(locale: const Locale('zh'), controller: LedgerController(), updateChecker: checker),
+        MasterBeanApp(
+          locale: const Locale('zh'),
+          controller: LedgerController(),
+          updateChecker: checker,
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -157,7 +190,11 @@ void main() {
         httpGet: (_) async => throw const FormatException('bad response'),
       );
       await tester.pumpWidget(
-        MasterBeanApp(locale: const Locale('zh'), controller: LedgerController(), updateChecker: checker),
+        MasterBeanApp(
+          locale: const Locale('zh'),
+          controller: LedgerController(),
+          updateChecker: checker,
+        ),
       );
       await tester.pumpAndSettle();
 

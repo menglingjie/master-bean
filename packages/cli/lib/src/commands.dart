@@ -4,14 +4,20 @@ import 'package:args/command_runner.dart';
 import 'package:master_bean_core/master_bean_core.dart';
 
 /// CLI 入口，返回进程退出码。所有账本逻辑委托 master_bean_core。
-Future<int> runMbean(List<String> args) async {
+///
+/// [errorLanguage] 默认中文以保持既有 CLI 行为；结构化 core 错误可按该语言
+/// 输出，为后续 CLI 全面多语言（issue #23）预留入口。
+Future<int> runMbean(
+  List<String> args, {
+  DataLanguage errorLanguage = DataLanguage.zh,
+}) async {
   AppLogger.instance.configureFromConfig();
   AppLogger.instance.info('cli.run', {'args': args});
   final runner = CommandRunner<int>('mbean', 'MasterBean 命令行记账（beancount 兼容）')
     ..addCommand(AccountsCommand())
     ..addCommand(TxnsCommand())
     ..addCommand(AddCommand())
-    ..addCommand(QuickCommand())
+    ..addCommand(QuickCommand(errorLanguage: errorLanguage))
     ..addCommand(CheckCommand());
   try {
     return await runner.run(args) ?? 0;
@@ -20,13 +26,15 @@ Future<int> runMbean(List<String> args) async {
     stderr.writeln(e.usage);
     return 64;
   } on ArgumentError catch (e) {
-    stderr.writeln('参数错误: ${e.message}');
+    final prefix = errorLanguage.isEnglish ? 'Invalid argument' : '参数错误';
+    stderr.writeln('$prefix: ${formatCoreError(e, language: errorLanguage)}');
     return 64;
   } on StateError catch (e) {
-    stderr.writeln(e.message);
+    stderr.writeln(formatCoreError(e, language: errorLanguage));
     return 1;
   } on FormatException catch (e) {
-    stderr.writeln('格式错误: ${e.message}');
+    final prefix = errorLanguage.isEnglish ? 'Format error' : '格式错误';
+    stderr.writeln('$prefix: ${formatCoreError(e, language: errorLanguage)}');
     return 64;
   } on PathNotFoundException {
     stderr.writeln('文件不存在: ${args.isEmpty ? '' : args.last}');
@@ -45,8 +53,8 @@ Posting parsePostingArg(String input) {
       parts[0],
       Amount(Decimal.parse(parts[1]), parts[2]),
     );
-    final currencyError = postingAmountCurrencyError(posting);
-    if (currencyError != null) throw FormatException(currencyError);
+    final currencyError = postingAmountCurrencyCoreError(posting);
+    if (currencyError != null) throw CodedFormatException(currencyError);
     return posting;
   }
   throw FormatException('posting 应为 "Account amount CUR" 或 "Account": $input');
@@ -169,7 +177,9 @@ class AddCommand extends Command<int> {
 }
 
 class QuickCommand extends Command<int> {
-  QuickCommand() {
+  final DataLanguage errorLanguage;
+
+  QuickCommand({this.errorLanguage = DataLanguage.zh}) {
     argParser
       ..addFlag('yes', abbr: 'y', negatable: false, help: '跳过确认直接入账')
       ..addFlag(
@@ -220,7 +230,7 @@ class QuickCommand extends Command<int> {
     } on LlmAmountMaskingException catch (e) {
       print('已暂停发送：以下内容无法安全脱敏。');
       for (final issue in e.issues) {
-        print('  - ${issue.message}');
+        print('  - ${issue.localizedMessage(errorLanguage)}');
       }
       print('你的描述尚未发送给 LLM。建议修改为标准金额格式后重试。');
       if (argResults!['allow-unmasked'] == true) {

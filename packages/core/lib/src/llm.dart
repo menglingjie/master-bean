@@ -8,6 +8,7 @@ import 'app_config.dart';
 import 'amount.dart';
 import 'decimal.dart';
 import 'entries.dart';
+import 'errors.dart';
 import 'iso_date.dart';
 import 'llm_amount_mask.dart';
 import 'logging.dart';
@@ -358,10 +359,12 @@ class LlmClient {
       return draft;
     } on SocketException catch (e, st) {
       logger.error('llm.error', e, stackTrace: st);
-      throw StateError('无法连接 LLM 服务: ${e.message}');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.llmConnectionFailed, {'detail': e.message}),
+      );
     } on TimeoutException catch (e, st) {
       logger.error('llm.error', e, stackTrace: st);
-      throw StateError('LLM 请求超时');
+      throw CodedStateError(const CoreError(CoreErrorCode.llmRequestTimeout));
     } on Object catch (e, st) {
       logger.error('llm.error', e, stackTrace: st);
       rethrow;
@@ -374,7 +377,9 @@ class LlmClient {
     List<OpenEntry> accounts = const [],
   }) async {
     if (input.trim().isEmpty) {
-      throw ArgumentError('账户用途描述不能为空');
+      throw CodedArgumentError(
+        const CoreError(CoreErrorCode.accountPurposeCannotBeEmpty),
+      );
     }
     final existing = accounts.isEmpty
         ? '（暂无）'
@@ -410,10 +415,12 @@ $existing
       return suggestion;
     } on SocketException catch (e, st) {
       logger.error('llm.error', e, stackTrace: st);
-      throw StateError('无法连接 LLM 服务: ${e.message}');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.llmConnectionFailed, {'detail': e.message}),
+      );
     } on TimeoutException catch (e, st) {
       logger.error('llm.error', e, stackTrace: st);
-      throw StateError('LLM 请求超时');
+      throw CodedStateError(const CoreError(CoreErrorCode.llmRequestTimeout));
     } on Object catch (e, st) {
       logger.error('llm.error', e, stackTrace: st);
       rethrow;
@@ -425,19 +432,27 @@ $existing
     final start = content.indexOf('{');
     final end = content.lastIndexOf('}');
     if (start < 0 || end <= start) {
-      throw const FormatException('LLM 输出中未找到 JSON 对象');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.llmNoJsonObject),
+      );
     }
     final decoded = jsonDecode(content.substring(start, end + 1));
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('LLM 账户建议必须是 JSON 对象');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.llmAccountSuggestionMustBeJsonObject),
+      );
     }
     final rawAccount = decoded['account'];
     if (rawAccount is! String || !Account.isValid(rawAccount.trim())) {
-      throw const FormatException('LLM 返回了非法账户路径');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.llmInvalidAccountPath),
+      );
     }
     final rawName = decoded['name'];
     if (rawName != null && rawName is! String) {
-      throw const FormatException('LLM 返回的账户别名必须是字符串或 null');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.llmAccountAliasMustBeStringOrNull),
+      );
     }
     final name = rawName?.trim();
     return AccountNameSuggestion(
@@ -495,7 +510,12 @@ $existing
         'body': text,
       });
       if (response.statusCode != 200) {
-        throw StateError('LLM 请求失败 (${response.statusCode}): $text');
+        throw CodedStateError(
+          CoreError(CoreErrorCode.llmRequestFailed, {
+            'statusCode': response.statusCode,
+            'body': text,
+          }),
+        );
       }
       final decoded = jsonDecode(text) as Map<String, dynamic>;
       return decoded['choices'][0]['message']['content'] as String;
@@ -556,11 +576,15 @@ $existing
     final start = content.indexOf('{');
     final end = content.lastIndexOf('}');
     if (start < 0 || end <= start) {
-      throw const FormatException('LLM 输出中未找到 JSON 对象');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.llmNoJsonObject),
+      );
     }
     final decoded = jsonDecode(content.substring(start, end + 1));
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('LLM 草稿必须是 JSON 对象');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.llmDraftMustBeJsonObject),
+      );
     }
     final draft = decoded;
     final validAccounts = {for (final a in accounts) a.account};
@@ -568,27 +592,43 @@ $existing
     final rawNewAccount = draft['newAccount'] ?? draft['new_account'];
     if (rawNewAccount != null) {
       if (rawNewAccount is! Map) {
-        throw const FormatException('LLM 返回的 newAccount 必须是 JSON 对象或 null');
+        throw CodedFormatException(
+          const CoreError(CoreErrorCode.llmNewAccountMustBeJsonObjectOrNull),
+        );
       }
       final map = Map<String, dynamic>.from(rawNewAccount);
       final rawAccount = map['account'];
       if (rawAccount is! String || !Account.isValid(rawAccount.trim())) {
-        throw FormatException('LLM 建议的新账户路径非法: $rawAccount');
+        throw CodedFormatException(
+          CoreError(CoreErrorCode.llmSuggestedNewAccountPathInvalid, {
+            'account': '$rawAccount',
+          }),
+        );
       }
       final account = rawAccount.trim();
       final rawName = map['name'];
       if (rawName != null && rawName is! String) {
-        throw const FormatException('LLM 返回的新账户别名必须是字符串或 null');
+        throw CodedFormatException(
+          const CoreError(CoreErrorCode.llmNewAccountAliasMustBeStringOrNull),
+        );
       }
       final rawCurrency = map['currency'];
       if (rawCurrency != null && rawCurrency is! String) {
-        throw const FormatException('LLM 返回的新账户币种必须是字符串或 null');
+        throw CodedFormatException(
+          const CoreError(
+            CoreErrorCode.llmNewAccountCurrencyMustBeStringOrNull,
+          ),
+        );
       }
       final normalizedCurrency = rawCurrency?.trim();
       if (normalizedCurrency != null &&
           normalizedCurrency.isNotEmpty &&
           !Amount.isValidCurrency(normalizedCurrency)) {
-        throw FormatException('LLM 返回的新账户币种非法: $normalizedCurrency');
+        throw CodedFormatException(
+          CoreError(CoreErrorCode.llmNewAccountCurrencyInvalid, {
+            'currency': normalizedCurrency,
+          }),
+        );
       }
       final name = rawName?.trim();
       if (!validAccounts.contains(account)) {
@@ -607,14 +647,18 @@ $existing
     };
     final rawPostings = draft['postings'] as List<dynamic>? ?? [];
     if (rawPostings.length < 2) {
-      throw const FormatException('LLM 草稿至少需要两条 posting');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.llmDraftNeedsTwoPostings),
+      );
     }
     final postings = <Posting>[];
     for (final raw in rawPostings) {
       final p = raw as Map<String, dynamic>;
       final account = (p['account'] as String? ?? '').trim();
       if (!allowedAccounts.contains(account)) {
-        throw FormatException('LLM 使用了未 open 的账户: $account');
+        throw CodedFormatException(
+          CoreError(CoreErrorCode.llmAccountNotOpen, {'account': account}),
+        );
       }
       final amountText = p['amount']?.toString().trim() ?? '';
       final postingCurrency = (p['currency'] as String? ?? currency).trim();
@@ -624,14 +668,16 @@ $existing
             ? null
             : Amount(Decimal.parse(amountText), postingCurrency),
       );
-      final currencyError = postingAmountCurrencyError(posting);
-      if (currencyError != null) throw FormatException(currencyError);
+      final currencyError = postingAmountCurrencyCoreError(posting);
+      if (currencyError != null) throw CodedFormatException(currencyError);
       postings.add(posting);
     }
     final date = (draft['date'] as String? ?? today).trim();
     final resolvedDate = date.isEmpty ? today : date;
     if (!isValidIsoDate(resolvedDate)) {
-      throw FormatException('LLM 返回非法日期: $resolvedDate');
+      throw CodedFormatException(
+        CoreError(CoreErrorCode.llmInvalidDate, {'date': resolvedDate}),
+      );
     }
     final payee = (draft['payee'] as String? ?? '').trim();
     final txn = Transaction(

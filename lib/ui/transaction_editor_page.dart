@@ -277,8 +277,8 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
     final price = parseAmount(row.priceAmount.text, row.priceCurrency.text);
     final posting = Posting(row.account!, amount, cost, price);
     if (strict) {
-      final currencyError = postingAmountCurrencyError(posting);
-      if (currencyError != null) throw FormatException(currencyError);
+      final currencyError = postingAmountCurrencyCoreError(posting);
+      if (currencyError != null) throw CodedFormatException(currencyError);
     }
     return posting;
   }
@@ -296,7 +296,7 @@ class _TransactionEditorPageState extends State<TransactionEditorPage> {
         postings.add(_parsePosting(r, strict: true));
       }
     } on FormatException catch (e) {
-      setState(() => _amountError = context.localizeCoreMessage(e.message));
+      setState(() => _amountError = context.localizeError(e));
       return;
     }
     if (postings.length < 2) {

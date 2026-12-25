@@ -46,6 +46,23 @@ void main() {
         );
       }
     });
+
+    test('非法币种错误保留 FormatException 并携带结构化错误码', () {
+      try {
+        parsePostingArg('Expenses:Food 35 cny');
+        fail('应抛出 FormatException');
+      } on FormatException catch (e) {
+        expect(e, isA<CoreStructuredError>());
+        final structured = e as CoreStructuredError;
+        expect(structured.coreError.code, CoreErrorCode.invalidAmountCurrency);
+        expect(structured.coreError.params['account'], 'Expenses:Food');
+        expect(structured.coreError.params['currency'], 'cny');
+        expect(
+          formatCoreError(e, language: DataLanguage.en),
+          'Invalid amount currency: "cny" (account Expenses:Food)',
+        );
+      }
+    });
   });
 
   group('add + check', () {
@@ -86,10 +103,7 @@ void main() {
       ]);
       expect(code, 0);
       // 未填收款方时仍保留收款方位置，写成空串
-      expect(
-        File(file).readAsStringSync(),
-        contains('2026-12-05 * "" "地铁"'),
-      );
+      expect(File(file).readAsStringSync(), contains('2026-12-05 * "" "地铁"'));
 
       final doc = LedgerDocument.parse(File(file).readAsStringSync());
       expect(doc.transactions, hasLength(2));

@@ -4,6 +4,7 @@ import 'data_language.dart';
 import 'decimal.dart';
 import 'document.dart';
 import 'equity_accounts.dart';
+import 'errors.dart';
 import 'iso_date.dart';
 import 'report.dart';
 import 'transaction.dart';
@@ -131,15 +132,27 @@ BalanceAdjustmentPlan planBalanceAdjustment({
   required Map<String, Decimal> actualAmounts,
   bool negated = false,
 }) {
-  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
-  if (!Account.isValid(account)) throw ArgumentError('非法账户: $account');
+  if (!isValidIsoDate(date)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidDate, {'date': date}),
+    );
+  }
+  if (!Account.isValid(account)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidAccount, {'account': account}),
+    );
+  }
   if (!doc.openDirectives.any((e) => e.account == account)) {
-    throw StateError('账户未 open: $account');
+    throw CodedStateError(
+      CoreError(CoreErrorCode.accountNotOpen, {'account': account}),
+    );
   }
   for (final e in doc.transactions) {
     for (final p in e.txn.postings) {
       if (p.account == account && (p.cost != null || p.price != null)) {
-        throw ArgumentError('该账户持有证券成本批次，请使用账户页的「持仓调整」');
+        throw CodedArgumentError(
+          const CoreError(CoreErrorCode.securityCostLotsUseHoldingAdjustment),
+        );
       }
     }
   }
@@ -147,7 +160,11 @@ BalanceAdjustmentPlan planBalanceAdjustment({
   final normalized = <String, Decimal>{};
   actualAmounts.forEach((currency, value) {
     if (!Amount.isValidCurrency(currency)) {
-      throw ArgumentError('非法货币代码: $currency');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidCurrencyCodeValue, {
+          'currency': currency,
+        }),
+      );
     }
     normalized[currency] = value;
   });
@@ -206,6 +223,10 @@ Transaction buildBalanceAdjustment({
     narration: narration,
     languageCode: languageCode,
   );
-  if (txn == null) throw StateError('账面与实际一致，无需调整');
+  if (txn == null) {
+    throw CodedStateError(
+      const CoreError(CoreErrorCode.balanceMatchesNoAdjustment),
+    );
+  }
   return txn;
 }

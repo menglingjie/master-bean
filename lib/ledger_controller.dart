@@ -242,11 +242,19 @@ class LedgerController extends ChangeNotifier {
   }) {
     final normalized = normalizedBrokerCode(code);
     if (!RegExp(r'^[A-Z][A-Z0-9-]*$').hasMatch(normalized)) {
-      throw ArgumentError('平台代码需以字母开头，只能包含字母、数字和短横线');
+      throw CodedArgumentError(
+        const CoreError(CoreErrorCode.invalidBrokerCode),
+      );
     }
-    if (name.trim().isEmpty) throw ArgumentError('平台名称不能为空');
+    if (name.trim().isEmpty) {
+      throw CodedArgumentError(const CoreError(CoreErrorCode.brokerNameEmpty));
+    }
     if (!Amount.isValidCurrency(cashCurrency)) {
-      throw ArgumentError('非法现金货币: $cashCurrency');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidCashCurrency, {
+          'currency': cashCurrency,
+        }),
+      );
     }
     final account = brokerAccountForCode(normalized);
     final brokerName = name.trim();
@@ -296,14 +304,24 @@ class LedgerController extends ChangeNotifier {
         .where((account) => account.account == brokerAccount)
         .firstOrNull;
     if (broker == null || !broker.isBroker) {
-      throw StateError('投资平台账户不存在: $brokerAccount');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.investmentBrokerNotFound, {
+          'account': brokerAccount,
+        }),
+      );
     }
     if (closedAccounts.contains(brokerAccount)) {
-      throw StateError('投资平台已关闭，请先重新开启: $brokerAccount');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.investmentBrokerClosed, {
+          'account': brokerAccount,
+        }),
+      );
     }
     final normalizedCurrency = currency.trim().toUpperCase();
     if (!Amount.isValidCurrency(normalizedCurrency)) {
-      throw ArgumentError('非法现金货币: $currency');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidCashCurrency, {'currency': currency}),
+      );
     }
 
     final base = '$brokerAccount:Cash';
@@ -523,7 +541,9 @@ class LedgerController extends ChangeNotifier {
     String languageCode = 'zh',
   }) {
     if (closedAccounts.contains(account)) {
-      throw StateError('账户已关闭，请先重新开启: $account');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.accountClosedReopenFirst, {'account': account}),
+      );
     }
     final plan = planInvestmentAdjustment(
       doc: doc,
@@ -587,25 +607,43 @@ class LedgerController extends ChangeNotifier {
     String languageCode = 'zh',
   }) {
     if (!Amount.isValidCurrency(commodity)) {
-      throw ArgumentError('非法证券代码: $commodity');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidSecurityCode, {'code': commodity}),
+      );
     }
     if (!Amount.isValidCurrency(quoteCurrency)) {
-      throw ArgumentError('非法计价货币: $quoteCurrency');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidQuoteCurrency, {
+          'currency': quoteCurrency,
+        }),
+      );
     }
     if (name.trim().isEmpty || code.trim().isEmpty) {
-      throw ArgumentError('证券名称和代码不能为空');
+      throw CodedArgumentError(
+        const CoreError(CoreErrorCode.securityNameAndCodeEmpty),
+      );
     }
     if (!const {'stock', 'fund', 'etf'}.contains(type)) {
-      throw ArgumentError('非法证券类型: $type');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidSecurityType, {'type': type}),
+      );
     }
     final broker = doc.openDirectives
         .where((a) => a.account == brokerAccount)
         .firstOrNull;
     if (broker == null || !broker.isBroker) {
-      throw StateError('投资平台账户不存在: $brokerAccount');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.investmentBrokerNotFound, {
+          'account': brokerAccount,
+        }),
+      );
     }
     if (closedAccounts.contains(brokerAccount)) {
-      throw StateError('投资平台已关闭，请先重新开启: $brokerAccount');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.investmentBrokerClosed, {
+          'account': brokerAccount,
+        }),
+      );
     }
     if (!doc.commodities.any((c) => c.currency == commodity)) {
       doc.appendCommodity(
@@ -992,7 +1030,7 @@ class LedgerController extends ChangeNotifier {
   void _saveLocal({String? path}) {
     final target = path ?? filePath;
     if (target == null) {
-      throw StateError('未指定保存路径');
+      throw CodedStateError(const CoreError(CoreErrorCode.noSavePath));
     }
     final text = doc.toText();
     try {

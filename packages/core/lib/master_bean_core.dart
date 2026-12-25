@@ -14,6 +14,7 @@ export 'src/decimal.dart';
 export 'src/document.dart';
 export 'src/entries.dart';
 export 'src/equity_accounts.dart';
+export 'src/errors.dart';
 export 'src/formatter.dart';
 export 'src/investment.dart';
 export 'src/investment_config.dart';

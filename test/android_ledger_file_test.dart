@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:master_bean/android_ledger_file.dart';
+import 'package:master_bean_core/master_bean_core.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,6 +61,28 @@ void main() {
 
     expect(file.text, 'restored');
     expect(file.name, 'me.bean');
+  });
+
+  test('read 缺少内容时抛结构化 StateError', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return {'uri': 'content://docs/primary%3Ame.bean', 'name': 'me.bean'};
+    });
+
+    await expectLater(
+      const AndroidLedgerFileChannel().read(
+        Uri.parse('content://docs/primary%3Ame.bean'),
+      ),
+      throwsA(
+        allOf(
+          isA<StateError>(),
+          isA<CoreStructuredError>().having(
+            (e) => e.coreError.code,
+            'code',
+            CoreErrorCode.androidFileNoContent,
+          ),
+        ),
+      ),
+    );
   });
 
   test('saveAs 返回新位置，不要求内容回传', () async {

@@ -178,10 +178,14 @@ void main() {
     expect(LocaleConfig.load(path: path).language, LocaleConfig.english);
   });
 
-  testWidgets('英文界面翻译 core 错误与脱敏提示', (tester) async {
+  testWidgets('英文界面按结构化错误码翻译 core 错误、警告与脱敏提示', (tester) async {
     var dateError = '';
     var currencyError = '';
     var maskIssue = '';
+    var maskError = '';
+    var warning = '';
+    var legacyFallback = '';
+    var unknownFallback = '';
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('en'),
@@ -193,12 +197,59 @@ void main() {
         home: Builder(
           builder: (context) {
             dateError = context.localizeError(
-              ArgumentError('非法日期: 2026-01-01'),
+              CodedArgumentError(
+                const CoreError(CoreErrorCode.invalidDate, {
+                  'date': '2026-01-01',
+                }),
+              ),
             );
             currencyError = context.localizeError(
-              StateError('账户未 open: Assets:Cash'),
+              CodedStateError(
+                const CoreError(CoreErrorCode.accountNotOpen, {
+                  'account': 'Assets:Cash',
+                }),
+              ),
             );
-            maskIssue = context.localizeCoreMessage('中文金额“三十五元”暂不支持自动处理');
+            maskIssue = context.localizeMaskIssue(
+              const LlmMaskIssue(
+                kind: LlmMaskIssueKind.unrecognizedAmount,
+                snippet: '三十五元',
+                error: CoreError(CoreErrorCode.maskChineseAmountUnsupported, {
+                  'value': '三十五元',
+                }),
+              ),
+            );
+            maskError = context.localizeError(
+              const LlmAmountMaskingException([
+                LlmMaskIssue(
+                  kind: LlmMaskIssueKind.unsupportedAmountUnit,
+                  snippet: '2万',
+                  error: CoreError(
+                    CoreErrorCode.maskUnsupportedAmountNotation,
+                    {'value': '2万'},
+                  ),
+                ),
+                LlmMaskIssue(
+                  kind: LlmMaskIssueKind.unrecognizedAmount,
+                  snippet: '三十五元',
+                  error: CoreError(CoreErrorCode.maskChineseAmountUnsupported, {
+                    'value': '三十五元',
+                  }),
+                ),
+              ]),
+            );
+            warning = context.localizeCoreError(
+              const CoreError(CoreErrorCode.holdingSaleCostCurrencyMismatch, {
+                'date': '2026-02-01',
+                'account': 'Assets:Investments:IB:AAPL',
+                'currency': 'CNY',
+              }),
+            );
+            // 未迁移的旧中文文案不再通过正则匹配翻译，原样保留信息。
+            legacyFallback = context.localizeError(
+              ArgumentError('非法日期: 2026-01-01'),
+            );
+            unknownFallback = context.localizeError(Exception('boom'));
             return const SizedBox();
           },
         ),
@@ -210,6 +261,73 @@ void main() {
       maskIssue,
       'Chinese amount "三十五元" is not supported for automatic masking',
     );
+    expect(
+      maskError,
+      'Amount masking incomplete: Amount "2万" is not supported for restoration; '
+      'Chinese amount "三十五元" is not supported for automatic masking',
+    );
+    expect(
+      warning,
+      '2026-02-01 Assets:Investments:IB:AAPL sell/transfer cost currency CNY '
+      'differs from existing lot currencies; holdings were not reduced and '
+      'realized P&L was not calculated',
+    );
+    expect(legacyFallback, '非法日期: 2026-01-01');
+    expect(unknownFallback, 'Exception: boom');
+  });
+
+  testWidgets('中文界面结构化错误保持中文文案且未知错误明确回退', (tester) async {
+    var dateError = '';
+    var warning = '';
+    var maskIssue = '';
+    var unknownFallback = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: [
+          AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) {
+            dateError = context.localizeError(
+              CodedArgumentError(
+                const CoreError(CoreErrorCode.invalidDate, {
+                  'date': '2026-01-01',
+                }),
+              ),
+            );
+            warning = context.localizeCoreError(
+              const CoreError(CoreErrorCode.holdingSaleCostCurrencyMismatch, {
+                'date': '2026-02-01',
+                'account': 'Assets:Investments:IB:AAPL',
+                'currency': 'CNY',
+              }),
+            );
+            maskIssue = context.localizeMaskIssue(
+              const LlmMaskIssue(
+                kind: LlmMaskIssueKind.unrecognizedAmount,
+                snippet: '三十五元',
+                error: CoreError(CoreErrorCode.maskChineseAmountUnsupported, {
+                  'value': '三十五元',
+                }),
+              ),
+            );
+            unknownFallback = context.localizeError(StateError('未知状态'));
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(dateError, '非法日期: 2026-01-01');
+    expect(
+      warning,
+      '2026-02-01 Assets:Investments:IB:AAPL 卖出/转出成本币种 CNY '
+      '与现有持仓批次币种不一致，未扣减持仓或计算已实现收益',
+    );
+    expect(maskIssue, '中文金额“三十五元”暂不支持自动处理');
+    expect(unknownFallback, '未知状态');
   });
 
   test('LocaleController 固定模式切换语言并通知监听者', () {
@@ -236,5 +354,24 @@ void main() {
     controller.setLanguage(LocaleConfig.english);
     expect(controller.locale, const Locale('en'));
     expect(LocaleConfig.load(path: path).language, LocaleConfig.english);
+  });
+
+  test('controller 错误携带结构化错误码并可按英文本地化', () {
+    final controller = LedgerController();
+    Object? caught;
+    try {
+      controller.addBroker(date: '2026-01-01', code: '华泰', name: '华泰');
+    } on Object catch (error) {
+      caught = error;
+    }
+    expect(caught, isA<ArgumentError>());
+    expect(caught, isA<CoreStructuredError>());
+    final structured = caught! as CoreStructuredError;
+    expect(structured.coreError.code, CoreErrorCode.invalidBrokerCode);
+    expect(
+      formatCoreError(caught, language: DataLanguage.en),
+      'Platform code must start with a letter and contain only letters, digits, '
+      'and hyphens',
+    );
   });
 }

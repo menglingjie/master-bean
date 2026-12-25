@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:master_bean/ledger_controller.dart';
 import 'package:master_bean/ledger_session.dart';
+import 'package:master_bean_core/master_bean_core.dart';
 
 void main() {
   group('LedgerSession', () {
@@ -85,6 +86,28 @@ void main() {
       expect(error, isNotNull);
       expect(controller.filePath, isNull);
       expect(controller.doc.transactions, isEmpty);
+    });
+
+    test('无 URI 读取器时返回结构化 UnsupportedError', () async {
+      final uri = Uri.parse('content://com.android.externalstorage/x');
+      store.save(LastLedgerLocation(uri: uri, displayName: 'me.bean'));
+      final controller = LedgerController();
+      final session = LedgerSession(controller: controller, store: store);
+      addTearDown(session.dispose);
+
+      final error = await session.restore();
+
+      expect(error, isA<UnsupportedError>());
+      expect(error, isA<CoreStructuredError>());
+      expect(
+        (error as CoreStructuredError).coreError.code,
+        CoreErrorCode.unsupportedUriLedgerRestore,
+      );
+      expect((error as UnsupportedError).message, '当前平台不支持恢复 URI 账本');
+      expect(
+        formatCoreError(error, language: DataLanguage.en),
+        'This platform does not support restoring URI ledgers',
+      );
     });
 
     test('通过 URI 读取器恢复 Android SAF 账本', () async {

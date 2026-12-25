@@ -4,6 +4,7 @@ import 'data_language.dart';
 import 'decimal.dart';
 import 'document.dart';
 import 'equity_accounts.dart';
+import 'errors.dart';
 import 'iso_date.dart';
 import 'price.dart';
 import 'transaction.dart';
@@ -100,7 +101,11 @@ String _dividendBrokerComponentOf(String brokerAccount) {
       .where((part) => part.isNotEmpty)
       .join('-');
   if (!Account.isValidComponent(flattened)) {
-    throw ArgumentError('非法投资平台账户: $brokerAccount');
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidInvestmentBrokerAccount, {
+        'account': brokerAccount,
+      }),
+    );
   }
   return flattened;
 }
@@ -113,7 +118,9 @@ String _dividendBrokerComponentOf(String brokerAccount) {
 /// 分红可按证券账户区分，同时仍能按 commodity 汇总到证券维度。
 String dividendIncomeAccountFor(String commodity, {String? brokerAccount}) {
   if (!Amount.isValidCurrency(commodity)) {
-    throw ArgumentError('非法证券代码: $commodity');
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidSecurityCode, {'code': commodity}),
+    );
   }
   final broker = brokerAccount?.trim() ?? '';
   if (broker.isEmpty) return '$dividendIncomeRoot:$commodity';
@@ -314,7 +321,9 @@ final class InvestmentReport {
   /// 收益与分红分别在 [realizedGain]、[dividends] 中展示，不重复计入这里。
   final Map<String, Decimal> otherIncome;
   final Map<String, Decimal> fees;
-  final List<String> warnings;
+
+  /// 结构化持仓警告（错误码 + 参数），UI/CLI 按当前语言本地化。
+  final List<CoreError> warningDetails;
 
   const InvestmentReport({
     required this.holdings,
@@ -328,8 +337,13 @@ final class InvestmentReport {
     this.latestBuyPrices = const {},
     this.otherIncome = const {},
     required this.fees,
-    this.warnings = const [],
+    this.warningDetails = const [],
   });
+
+  /// 兼容旧调用方：中文警告文案列表。
+  List<String> get warnings => [
+    for (final warning in warningDetails) warning.zhMessage,
+  ];
 
   factory InvestmentReport.build(LedgerDocument doc, {String? onOrBefore}) {
     final inventory = _Inventory.build(doc, onOrBefore: onOrBefore);
@@ -432,7 +446,7 @@ final class InvestmentReport {
       latestBuyPrices: latestBuyPrices,
       otherIncome: inventory.otherIncome,
       fees: inventory.fees,
-      warnings: inventory.warnings,
+      warningDetails: inventory.warnings,
     );
   }
 
@@ -792,7 +806,7 @@ void _applyLotChange(
   _LotChange change,
   Decimal delta,
   Transaction txn,
-  List<String> warnings,
+  List<CoreError> warnings,
 ) {
   if (delta.isZero) return;
   final accountLots = lots.putIfAbsent(change.key, () => []);
@@ -812,8 +826,11 @@ void _applyLotChange(
   accountLots.add(change.toLot(delta));
   if (delta.compareTo(Decimal.fromInt(0)) < 0) {
     warnings.add(
-      '${txn.date} ${change.account} 红冲缺少原持仓批次 '
-      '${change.commodity}，已保留负批次',
+      CoreError(CoreErrorCode.holdingReversalMissingLot, {
+        'date': txn.date,
+        'account': change.account,
+        'commodity': change.commodity,
+      }),
     );
   }
 }
@@ -828,7 +845,7 @@ final class _Inventory {
   final Map<String, Map<String, Decimal>> dividendsBySecurityAccount;
   final Map<String, Decimal> otherIncome;
   final Map<String, Decimal> fees;
-  final List<String> warnings;
+  final List<CoreError> warnings;
 
   const _Inventory(
     this.lots,
@@ -853,7 +870,7 @@ final class _Inventory {
     final dividendsBySecurityAccount = <String, Map<String, Decimal>>{};
     final otherIncome = <String, Decimal>{};
     final fees = <String, Decimal>{};
-    final warnings = <String>[];
+    final warnings = <CoreError>[];
     final brokerAccounts = _brokerAccounts(doc);
     final brokerAccountByComponent = <String, String>{
       for (final broker in brokerAccounts)
@@ -1095,9 +1112,11 @@ final class _Inventory {
           );
           if (hasPositiveLot && !hasCostCurrencyLot) {
             warnings.add(
-              '${txn.date} ${posting.account} 卖出/转出成本币种 '
-              '${cost.currency} 与现有持仓批次币种不一致，'
-              '未扣减持仓或计算已实现收益',
+              CoreError(CoreErrorCode.holdingSaleCostCurrencyMismatch, {
+                'date': txn.date,
+                'account': posting.account,
+                'currency': cost.currency,
+              }),
             );
             continue;
           }
@@ -1144,8 +1163,12 @@ final class _Inventory {
           }
           if (!remaining.isZero) {
             warnings.add(
-              '${txn.date} ${posting.account} 卖出/转出超过可用批次 '
-              '${remaining.toPlainString()} ${amount.currency}',
+              CoreError(CoreErrorCode.holdingSaleExceedsAvailableLots, {
+                'date': txn.date,
+                'account': posting.account,
+                'remaining': remaining.toPlainString(),
+                'commodity': amount.currency,
+              }),
             );
             final negativeLot = Lot(
               account: posting.account,
@@ -1175,8 +1198,12 @@ final class _Inventory {
           if (!hasExplicitGain && price != null && !removedUnits.isZero) {
             if (price.currency != cost.currency) {
               warnings.add(
-                '${txn.date} ${posting.account} 成交价币种 ${price.currency} '
-                '与结转成本币种 ${cost.currency} 不一致，未计算已实现收益',
+                CoreError(CoreErrorCode.holdingTradePriceCurrencyMismatch, {
+                  'date': txn.date,
+                  'account': posting.account,
+                  'priceCurrency': price.currency,
+                  'costCurrency': cost.currency,
+                }),
               );
             } else {
               final gain = removedUnits * price.number - removedCost;
@@ -1270,12 +1297,30 @@ BuyPlan planBuy({
 }) {
   final zero = Decimal.fromInt(0);
   final actualFee = fee ?? zero;
-  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
-  if (units.compareTo(zero) <= 0) throw ArgumentError('买入份额必须大于零');
-  if (price.compareTo(zero) <= 0) throw ArgumentError('买入价格必须大于零');
-  if (actualFee.compareTo(zero) < 0) throw ArgumentError('手续费不能为负数');
+  if (!isValidIsoDate(date)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidDate, {'date': date}),
+    );
+  }
+  if (units.compareTo(zero) <= 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.buyUnitsMustBePositive),
+    );
+  }
+  if (price.compareTo(zero) <= 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.buyPriceMustBePositive),
+    );
+  }
+  if (actualFee.compareTo(zero) < 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.feeCannotBeNegative),
+    );
+  }
   if (!Amount.isValidCurrency(commodity) || !Amount.isValidCurrency(currency)) {
-    throw ArgumentError('非法货币代码');
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.invalidCurrencyCode),
+    );
   }
   final trade = units * price;
   final cash = trade + actualFee;
@@ -1450,33 +1495,66 @@ InvestmentAdjustmentPlan planInvestmentAdjustment({
   String? acquiredDate,
 }) {
   final zero = Decimal.fromInt(0);
-  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
-  if (!Account.isValid(account)) throw ArgumentError('非法账户: $account');
+  if (!isValidIsoDate(date)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidDate, {'date': date}),
+    );
+  }
+  if (!Account.isValid(account)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidAccount, {'account': account}),
+    );
+  }
   if (!Amount.isValidCurrency(commodity) || !Amount.isValidCurrency(currency)) {
-    throw ArgumentError('非法货币代码');
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.invalidCurrencyCode),
+    );
   }
   if (targetUnits.compareTo(zero) < 0) {
-    throw ArgumentError('目标份额不能为负数');
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.targetUnitsCannotBeNegative),
+    );
   }
   if (targetCostPerUnit.compareTo(zero) < 0) {
-    throw ArgumentError('每份成本不能为负数');
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.costPerUnitCannotBeNegative),
+    );
   }
   if (targetUnits.compareTo(zero) > 0 &&
       targetCostPerUnit.compareTo(zero) <= 0) {
-    throw ArgumentError('每份成本必须大于零');
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.costPerUnitMustBePositive),
+    );
   }
   final open = doc.openDirectives
       .where((entry) => entry.account == account)
       .firstOrNull;
-  if (open == null) throw StateError('账户未 open: $account');
-  if (open.isBroker) throw ArgumentError('投资平台账户不支持持仓调整');
+  if (open == null) {
+    throw CodedStateError(
+      CoreError(CoreErrorCode.accountNotOpen, {'account': account}),
+    );
+  }
+  if (open.isBroker) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.investmentBrokerNoHoldingAdjustment),
+    );
+  }
   final securities = securityCommodities(doc);
   final accountCommodity = account.split(':').last;
   if (accountCommodity != commodity && !securities.contains(commodity)) {
-    throw ArgumentError('非证券账户或证券代码不匹配: $account $commodity');
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.notSecurityAccountOrCodeMismatch, {
+        'account': account,
+        'commodity': commodity,
+      }),
+    );
   }
   if (open.currencies.isNotEmpty && !open.currencies.contains(commodity)) {
-    throw ArgumentError('证券账户货币与证券代码不一致: $account');
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.securityAccountCurrencyMismatch, {
+        'account': account,
+      }),
+    );
   }
 
   final inventory = _Inventory.build(doc, onOrBefore: date);
@@ -1487,7 +1565,12 @@ InvestmentAdjustmentPlan planInvestmentAdjustment({
   ]..sort(_compareLotsByFifo);
   for (final lot in lots) {
     if (lot.units.compareTo(zero) < 0) {
-      throw StateError('存在负持仓批次，无法按目标份额调整: $account $commodity');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.negativeHoldingLots, {
+          'account': account,
+          'commodity': commodity,
+        }),
+      );
     }
   }
 
@@ -1508,10 +1591,16 @@ InvestmentAdjustmentPlan planInvestmentAdjustment({
                 .map((lot) => lot.acquiredDate)
                 .reduce((a, b) => a.compareTo(b) <= 0 ? a : b));
   if (!isValidIsoDate(effectiveAcquiredDate)) {
-    throw ArgumentError('非法取得日期: $effectiveAcquiredDate');
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidAcquiredDate, {
+        'date': effectiveAcquiredDate,
+      }),
+    );
   }
   if (effectiveAcquiredDate.compareTo(date) > 0) {
-    throw ArgumentError('取得日期不能晚于调整日期');
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.acquiredDateAfterAdjustment),
+    );
   }
   final effectiveTargetCost = targetUnits.isZero ? zero : targetCostPerUnit;
   final targetCostBasis = targetUnits * effectiveTargetCost;
@@ -1563,7 +1652,11 @@ Transaction buildInvestmentAdjustment({
     narration: narration,
     languageCode: languageCode,
   );
-  if (txn == null) throw StateError('账面与实际一致，无需调整');
+  if (txn == null) {
+    throw CodedStateError(
+      const CoreError(CoreErrorCode.balanceMatchesNoAdjustment),
+    );
+  }
   return txn;
 }
 
@@ -1577,10 +1670,12 @@ Decimal unitsForAmount({
   final actualFee = fee ?? Decimal.fromInt(0);
   final net = amount - actualFee;
   if (net.compareTo(Decimal.fromInt(0)) <= 0) {
-    throw ArgumentError('买入金额扣除手续费后必须大于零');
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.buyAmountNetMustBePositive),
+    );
   }
   if (price.compareTo(Decimal.fromInt(0)) <= 0) {
-    throw ArgumentError('净值必须大于零');
+    throw CodedArgumentError(const CoreError(CoreErrorCode.navMustBePositive));
   }
   return net.divide(price, scale: scale);
 }
@@ -1642,10 +1737,26 @@ SellPlan planSell(
 }) {
   final zero = Decimal.fromInt(0);
   final actualFee = fee ?? zero;
-  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
-  if (units.compareTo(zero) <= 0) throw ArgumentError('卖出份额必须大于零');
-  if (price.compareTo(zero) <= 0) throw ArgumentError('卖出价格必须大于零');
-  if (actualFee.compareTo(zero) < 0) throw ArgumentError('手续费不能为负数');
+  if (!isValidIsoDate(date)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidDate, {'date': date}),
+    );
+  }
+  if (units.compareTo(zero) <= 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.sellUnitsMustBePositive),
+    );
+  }
+  if (price.compareTo(zero) <= 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.sellPriceMustBePositive),
+    );
+  }
+  if (actualFee.compareTo(zero) < 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.feeCannotBeNegative),
+    );
+  }
   final inventory = _Inventory.build(doc, onOrBefore: date);
   final availableLots = [
     for (final lot
@@ -1658,9 +1769,11 @@ SellPlan planSell(
     (sum, lot) => sum + lot.units,
   );
   if (units.compareTo(available) > 0) {
-    throw StateError(
-      '可卖份额不足：当前 ${available.toPlainString()}，'
-      '尝试卖出 ${units.toPlainString()}',
+    throw CodedStateError(
+      CoreError(CoreErrorCode.insufficientUnitsToSell, {
+        'available': available.toPlainString(),
+        'requested': units.toPlainString(),
+      }),
     );
   }
   var remaining = units;
@@ -1766,9 +1879,21 @@ CashDividendPlan planCashDividend({
   String narration = '',
 }) {
   final zero = Decimal.fromInt(0);
-  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
-  if (amount.compareTo(zero) <= 0) throw ArgumentError('分红金额必须大于零');
-  if (!Amount.isValidCurrency(currency)) throw ArgumentError('非法货币代码');
+  if (!isValidIsoDate(date)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidDate, {'date': date}),
+    );
+  }
+  if (amount.compareTo(zero) <= 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.dividendAmountMustBePositive),
+    );
+  }
+  if (!Amount.isValidCurrency(currency)) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.invalidCurrencyCode),
+    );
+  }
   return CashDividendPlan(
     transaction: Transaction(
       date: date,
@@ -1835,11 +1960,25 @@ ReinvestDividendPlan planReinvestDividend({
   String narration = '',
 }) {
   final zero = Decimal.fromInt(0);
-  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
-  if (units.compareTo(zero) <= 0) throw ArgumentError('再投份额必须大于零');
-  if (price.compareTo(zero) <= 0) throw ArgumentError('再投价格必须大于零');
+  if (!isValidIsoDate(date)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidDate, {'date': date}),
+    );
+  }
+  if (units.compareTo(zero) <= 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.reinvestUnitsMustBePositive),
+    );
+  }
+  if (price.compareTo(zero) <= 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.reinvestPriceMustBePositive),
+    );
+  }
   if (!Amount.isValidCurrency(commodity) || !Amount.isValidCurrency(currency)) {
-    throw ArgumentError('非法货币代码');
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.invalidCurrencyCode),
+    );
   }
   final amount = units * price;
   return ReinvestDividendPlan(

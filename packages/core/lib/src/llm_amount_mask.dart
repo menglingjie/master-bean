@@ -1,3 +1,6 @@
+import 'data_language.dart';
+import 'errors.dart';
+
 /// 一句话记账的本地金额脱敏。
 ///
 /// 只把金额数字替换为占位符，原始数字不会发送给 LLM。模型返回占位符后，
@@ -57,24 +60,70 @@ final class LlmMaskIssue {
   /// 本地无法安全处理的片段，仅用于本地提示，不进入远端请求。
   final String snippet;
 
-  final String message;
+  /// 结构化错误（错误码 + 展示参数）；旧调用方仅传 [message] 时回退原文。
+  final CoreError? error;
+
+  final String? _legacyMessage;
 
   const LlmMaskIssue({
     required this.kind,
     required this.snippet,
-    required this.message,
-  });
+    this.error,
+    String? message,
+  }) : _legacyMessage = message;
+
+  CoreError get _resolvedError =>
+      error ??
+      (_legacyMessage != null
+          ? CoreError(CoreErrorCode.rawMessage, {'message': _legacyMessage})
+          : _fallbackError);
+
+  CoreError get _fallbackError => switch (kind) {
+    LlmMaskIssueKind.invalidNumberFormat => CoreError(
+      CoreErrorCode.maskInvalidNumberFormat,
+      {'value': snippet},
+    ),
+    LlmMaskIssueKind.unsupportedAmountUnit => CoreError(
+      CoreErrorCode.maskUnsupportedAmountUnit,
+      {'value': snippet},
+    ),
+    LlmMaskIssueKind.unrecognizedAmount => const CoreError(
+      CoreErrorCode.maskUnrecognizedAmount,
+    ),
+  };
+
+  /// 兼容旧调用方：中文提示文案。
+  String get message => _resolvedError.zhMessage;
+
+  String localizedMessage(DataLanguage language) =>
+      _resolvedError.messageIn(language);
 }
 
 /// 默认阻止请求：调用方需明确询问用户，是否仅本次发送原始描述。
-final class LlmAmountMaskingException implements Exception {
+final class LlmAmountMaskingException
+    implements Exception, CoreStructuredError {
   final List<LlmMaskIssue> issues;
 
   const LlmAmountMaskingException(this.issues);
 
   @override
-  String toString() =>
-      '金额脱敏未完成: ${issues.map((issue) => issue.message).join('；')}';
+  CoreError get coreError => CoreError(CoreErrorCode.amountMaskingIncomplete, {
+    'details': issues.map((issue) => issue.message).join('；'),
+  });
+
+  @override
+  String messageIn(DataLanguage language) {
+    final separator = language.isEnglish ? '; ' : '；';
+    final details = issues
+        .map((issue) => issue.localizedMessage(language))
+        .join(separator);
+    return CoreError(CoreErrorCode.amountMaskingIncomplete, {
+      'details': details,
+    }).messageIn(language);
+  }
+
+  @override
+  String toString() => messageIn(DataLanguage.zh);
 }
 
 /// 基于本地规则的金额脱敏器，不调用网络或 LLM。
@@ -213,10 +262,10 @@ final class LlmAmountMasker {
     final blockedRanges = <({int start, int end})>[];
     final seenIssues = <String>{};
 
-    bool addIssue(LlmMaskIssueKind kind, String snippet, String message) {
+    bool addIssue(LlmMaskIssueKind kind, String snippet, CoreError error) {
       final key = '${kind.name}\u0000$snippet';
       if (!seenIssues.add(key)) return false;
-      issues.add(LlmMaskIssue(kind: kind, snippet: snippet, message: message));
+      issues.add(LlmMaskIssue(kind: kind, snippet: snippet, error: error));
       return true;
     }
 
@@ -224,14 +273,18 @@ final class LlmAmountMasker {
       addIssue(
         LlmMaskIssueKind.unrecognizedAmount,
         match.group(0)!,
-        '中文金额“${match.group(0)}”暂不支持自动处理',
+        CoreError(CoreErrorCode.maskChineseAmountUnsupported, {
+          'value': match.group(0)!,
+        }),
       );
     }
     for (final match in _chineseBareMagnitude.allMatches(input)) {
       addIssue(
         LlmMaskIssueKind.unrecognizedAmount,
         match.group(0)!,
-        '中文金额“${match.group(0)}”暂不支持自动处理',
+        CoreError(CoreErrorCode.maskChineseAmountUnsupported, {
+          'value': match.group(0)!,
+        }),
       );
     }
 
@@ -243,7 +296,9 @@ final class LlmAmountMasker {
         addIssue(
           LlmMaskIssueKind.invalidNumberFormat,
           run.source,
-          '数字“${run.source}”的格式无法安全处理',
+          CoreError(CoreErrorCode.maskInvalidNumberFormat, {
+            'value': run.source,
+          }),
         );
         blockedRanges.add((start: run.start, end: run.end));
         continue;
@@ -252,10 +307,13 @@ final class LlmAmountMasker {
       final rawAfter = input.substring(run.end);
       final scientific = _scientificTail.firstMatch(rawAfter);
       if (scientific != null) {
+        final value = '${run.source}${scientific.group(0)}';
         addIssue(
           LlmMaskIssueKind.invalidNumberFormat,
-          '${run.source}${scientific.group(0)}',
-          '数字“${run.source}${scientific.group(0)}”的写法暂不支持自动还原',
+          value,
+          CoreError(CoreErrorCode.maskUnsupportedScientificNotation, {
+            'value': value,
+          }),
         );
         blockedRanges.add((start: run.start, end: run.end + scientific.end));
         continue;
@@ -269,10 +327,13 @@ final class LlmAmountMasker {
           // “2万人”“2万台”是数量，不是金额，整体保留即可。
           blockedRanges.add((start: run.start, end: run.end));
         } else {
+          final value = '${run.source}${magnitude.group(0)}';
           addIssue(
             LlmMaskIssueKind.unsupportedAmountUnit,
-            '${run.source}${magnitude.group(0)}',
-            '金额写法“${run.source}${magnitude.group(0)}”暂不支持自动还原',
+            value,
+            CoreError(CoreErrorCode.maskUnsupportedAmountNotation, {
+              'value': value,
+            }),
           );
           blockedRanges.add((start: run.start, end: run.end));
         }
@@ -283,7 +344,9 @@ final class LlmAmountMasker {
         addIssue(
           LlmMaskIssueKind.unsupportedAmountUnit,
           '${run.source}${subunit.group(0)}',
-          '金额单位“${subunit.group(0)}”暂不支持自动还原',
+          CoreError(CoreErrorCode.maskUnsupportedAmountUnit, {
+            'value': subunit.group(0)!,
+          }),
         );
         blockedRanges.add((start: run.start, end: run.end));
       }
@@ -295,7 +358,9 @@ final class LlmAmountMasker {
         addIssue(
           LlmMaskIssueKind.unsupportedAmountUnit,
           '${run.source}${letter.group(0)}',
-          '数字后的字母“${letter.group(0)}”暂不支持自动换算',
+          CoreError(CoreErrorCode.maskUnsupportedLetterAfterNumber, {
+            'value': letter.group(0)!,
+          }),
         );
         blockedRanges.add((start: run.start, end: run.end));
       }
@@ -322,7 +387,7 @@ final class LlmAmountMasker {
         addIssue(
           LlmMaskIssueKind.unrecognizedAmount,
           marker.group(0)!,
-          '检测到货币单位，但没有识别出可安全脱敏的阿拉伯数字金额',
+          const CoreError(CoreErrorCode.maskUnrecognizedAmount),
         );
       }
     }

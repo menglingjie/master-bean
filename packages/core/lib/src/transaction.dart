@@ -1,5 +1,6 @@
 import 'amount.dart';
 import 'decimal.dart';
+import 'errors.dart';
 
 /// 持仓成本：每份成本、货币、可选买入日期与 label。
 ///
@@ -43,16 +44,27 @@ final class Posting {
   }
 }
 
-/// 校验 posting 金额币种，返回含账户与币种的错误描述；合法时返回 null。
+/// 校验 posting 金额币种，返回结构化错误；合法时返回 null。
 ///
 /// 金额留空是合法的（等待自动平衡补全）；空字符串、小写币种和货币符号等
 /// 无法被解析器识别的写法一律拒绝，避免写入后重开账本变成 complex 交易。
-String? postingAmountCurrencyError(Posting posting) {
+CoreError? postingAmountCurrencyCoreError(Posting posting) {
   final amount = posting.amount;
   if (amount == null || Amount.isValidCurrency(amount.currency)) return null;
-  final currency = amount.currency.isEmpty ? '空字符串' : '"${amount.currency}"';
-  return '非法金额币种: $currency（账户 ${posting.account}）';
+  if (amount.currency.isEmpty) {
+    return CoreError(CoreErrorCode.invalidAmountCurrencyEmpty, {
+      'account': posting.account,
+    });
+  }
+  return CoreError(CoreErrorCode.invalidAmountCurrency, {
+    'currency': amount.currency,
+    'account': posting.account,
+  });
 }
+
+/// 兼容旧调用方：返回中文错误描述；合法时返回 null。
+String? postingAmountCurrencyError(Posting posting) =>
+    postingAmountCurrencyCoreError(posting)?.zhMessage;
 
 final class Transaction {
   /// YYYY-MM-DD，保持字符串避免时区问题。
@@ -102,14 +114,20 @@ BalanceReport checkBalance(Transaction txn) {
 Transaction autoBalance(Transaction txn) {
   final empty = txn.postings.where((p) => p.amount == null).toList();
   if (empty.length != 1) {
-    throw StateError('自动平衡要求恰好一条金额留空的 posting');
+    throw CodedStateError(
+      const CoreError(CoreErrorCode.autoBalanceNeedsOneEmptyPosting),
+    );
   }
   if (empty.single.hasCostOrPrice) {
-    throw StateError('带成本/价格的空 posting 不支持自动平衡');
+    throw CodedStateError(
+      const CoreError(CoreErrorCode.autoBalanceEmptyPostingWithCostOrPrice),
+    );
   }
   final report = checkBalance(txn);
   if (report.residuals.length != 1) {
-    throw StateError('M1 仅支持单币种自动平衡');
+    throw CodedStateError(
+      const CoreError(CoreErrorCode.autoBalanceSingleCurrencyOnly),
+    );
   }
   final entry = report.residuals.entries.single;
   final fill = Amount(-entry.value, entry.key);

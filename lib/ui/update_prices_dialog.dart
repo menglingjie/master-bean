@@ -173,7 +173,7 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
         throw FormatException(context.tr('日期应为有效的 YYYY-MM-DD'));
       }
     } on FormatException catch (e) {
-      setState(() => _error = context.localizeCoreMessage(e.message));
+      setState(() => _error = context.localizeError(e));
       return;
     }
     var date = _date.text.trim();
@@ -315,9 +315,7 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
                 ),
               if (onlineError != null)
                 Text(
-                  context.tf('获取失败：{error}', {
-                    'error': context.localizeCoreMessage(onlineError),
-                  }),
+                  context.tf('获取失败：{error}', {'error': onlineError}),
                   key: Key('price_online_error_$commodity'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.error,
