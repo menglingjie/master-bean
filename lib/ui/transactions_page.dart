@@ -278,6 +278,42 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final leftToggles = [
+      _FilterToggle(
+        key: const Key('txn_toggle_overview'),
+        icon: Icons.query_stats_outlined,
+        label: context.tr('概览'),
+        active: openPanel == _FilterPanel.overview,
+        onTap: () => onToggle(_FilterPanel.overview),
+      ),
+      _FilterToggle(
+        key: const Key('txn_toggle_search'),
+        icon: Icons.search,
+        label: context.tr('搜索'),
+        active: openPanel == _FilterPanel.search,
+        // 面板收起但关键词仍生效时，用角标提示。
+        dot: query.isNotEmpty,
+        onTap: () => onToggle(_FilterPanel.search),
+      ),
+      _FilterToggle(
+        key: const Key('txn_toggle_account'),
+        icon: Icons.account_balance_wallet_outlined,
+        label: context.tr('按账户'),
+        active: openPanel == _FilterPanel.account,
+        dot: account != null,
+        onTap: () => onToggle(_FilterPanel.account),
+      ),
+    ];
+    final timeToggle = _FilterToggle(
+      key: const Key('txn_toggle_month'),
+      icon: Icons.calendar_today_outlined,
+      label: _timeLabel(context),
+      active: openPanel == _FilterPanel.month,
+      chevron: true,
+      onTap: () => onToggle(_FilterPanel.month),
+    );
+    // 英文文案较长时一行放不下四枚筛选 chip：整体换行，避免右侧时间筛
+    // 被挤压溢出或省略关键标签；空间足够时仍保持原布局（左侧紧凑、右侧时间）。
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -285,54 +321,18 @@ class _FilterBar extends StatelessWidget {
         AppSpacing.lg,
         AppSpacing.sm,
       ),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.xs,
         children: [
-          // 左侧：概览 / 搜索（紧凑，不需要 chevron）
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _FilterToggle(
-                key: const Key('txn_toggle_overview'),
-                icon: Icons.query_stats_outlined,
-                label: context.tr('概览'),
-                active: openPanel == _FilterPanel.overview,
-                onTap: () => onToggle(_FilterPanel.overview),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _FilterToggle(
-                key: const Key('txn_toggle_search'),
-                icon: Icons.search,
-                label: context.tr('搜索'),
-                active: openPanel == _FilterPanel.search,
-                // 面板收起但关键词仍生效时，用角标提示。
-                dot: query.isNotEmpty,
-                onTap: () => onToggle(_FilterPanel.search),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _FilterToggle(
-                key: const Key('txn_toggle_account'),
-                icon: Icons.account_balance_wallet_outlined,
-                label: context.tr('按账户'),
-                active: openPanel == _FilterPanel.account,
-                dot: account != null,
-                onTap: () => onToggle(_FilterPanel.account),
-              ),
-            ],
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: leftToggles,
           ),
-          // 右侧：时间筛选（月份或日期范围），超窄屏时才允许省略标签。
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: _FilterToggle(
-                key: const Key('txn_toggle_month'),
-                icon: Icons.calendar_today_outlined,
-                label: _timeLabel(context),
-                active: openPanel == _FilterPanel.month,
-                chevron: true,
-                onTap: () => onToggle(_FilterPanel.month),
-              ),
-            ),
-          ),
+          timeToggle,
         ],
       ),
     );

@@ -229,24 +229,27 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
                 ),
-              Row(
-                children: [
-                  if (_gateway != null)
-                    TextButton.icon(
-                      key: const Key('price_fetch_online'),
-                      onPressed: _fetching ? null : _fetchOnline,
-                      icon: _fetching
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.cloud_download_outlined),
-                      label: Text(
-                        _fetching ? context.tr('获取中…') : context.tr('从网络获取'),
-                      ),
+              if (_gateway != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const Key('price_fetch_online'),
+                    onPressed: _fetching ? null : _fetchOnline,
+                    icon: _fetching
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.cloud_download_outlined),
+                    label: Text(
+                      _fetching ? context.tr('获取中…') : context.tr('从网络获取'),
                     ),
-                  const Spacer(),
+                  ),
+                ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: Text(context.tr('取消')),
@@ -274,72 +277,78 @@ class _UpdatePricesDialogState extends State<UpdatePricesDialog> {
     final online = _online[commodity];
     final onlineError = _onlineErrors[commodity];
     final currency = original?.amount.currency ?? info?.quoteCurrency ?? 'CNY';
-    return Row(
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(info?.name ?? commodity, style: theme.textTheme.titleSmall),
-              Text(
-                original == null
-                    ? context.tf('{commodity} · 暂无价格', {'commodity': commodity})
-                    : context.tf(
-                        '{commodity} · 上次 {price} {currency}（{date}）',
-                        {
-                          'commodity': commodity,
-                          'price': original.amount.number.toPlainString(
-                            minScale: 2,
-                          ),
-                          'currency': currency,
-                          'date': original.date,
-                        },
-                      ),
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
-              ),
-              if (online != null)
-                Text(
-                  online.stale
-                      ? context.tf('网络 {date} · {source} · 数据可能过期', {
-                          'date': online.date,
-                          'source': online.source,
-                        })
-                      : context.tf('网络 {date} · {source}', {
-                          'date': online.date,
-                          'source': online.source,
-                        }),
-                  key: Key('price_online_$commodity'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.muted,
-                  ),
-                ),
-              if (onlineError != null)
-                Text(
-                  context.tf('获取失败：{error}', {'error': onlineError}),
-                  key: Key('price_online_error_$commodity'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-            ],
-          ),
+        Text(info?.name ?? commodity, style: theme.textTheme.titleSmall),
+        Text(
+          original == null
+              ? context.tf('{commodity} · 暂无价格', {'commodity': commodity})
+              : context.tf('{commodity} · 上次 {price} {currency}（{date}）', {
+                  'commodity': commodity,
+                  'price': original.amount.number.toPlainString(minScale: 2),
+                  'currency': currency,
+                  'date': original.date,
+                }),
+          style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
         ),
-        const SizedBox(width: AppSpacing.md),
-        SizedBox(
-          width: 150,
-          child: TextField(
-            key: Key('price_input_$commodity'),
-            controller: input,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: info?.type == 'fund'
-                  ? context.tr('最新净值')
-                  : context.tr('最新价格'),
-              suffixText: currency,
+        if (online != null)
+          Text(
+            online.stale
+                ? context.tf('网络 {date} · {source} · 数据可能过期', {
+                    'date': online.date,
+                    'source': online.source,
+                  })
+                : context.tf('网络 {date} · {source}', {
+                    'date': online.date,
+                    'source': online.source,
+                  }),
+            key: Key('price_online_$commodity'),
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+          ),
+        if (onlineError != null)
+          Text(
+            context.tf('获取失败：{error}', {'error': onlineError}),
+            key: Key('price_online_error_$commodity'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
             ),
           ),
-        ),
       ],
+    );
+    final field = TextField(
+      key: Key('price_input_$commodity'),
+      controller: input,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: info?.type == 'fund'
+            ? context.tr('最新净值')
+            : context.tr('最新价格'),
+        suffixText: currency,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 紧凑屏对话框内宽较窄：价格输入框换到下一行，避免左侧名称/日期被挤成
+        // 很窄的列，也避免较长的英文标签截断。
+        if (constraints.maxWidth < 360) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              details,
+              const SizedBox(height: AppSpacing.sm),
+              field,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: details),
+            const SizedBox(width: AppSpacing.md),
+            SizedBox(width: 150, child: field),
+          ],
+        );
+      },
     );
   }
 }

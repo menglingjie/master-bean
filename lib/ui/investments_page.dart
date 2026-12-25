@@ -180,12 +180,14 @@ class _SummaryCard extends StatelessWidget {
         children: [
           ChoiceChip(
             key: const Key('investment_basis_cost'),
+            showCheckmark: false,
             label: Text(context.tr('成本')),
             selected: basis == ValuationBasis.cost,
             onSelected: (_) => onBasisChanged(ValuationBasis.cost),
           ),
           ChoiceChip(
             key: const Key('investment_basis_market'),
+            showCheckmark: false,
             label: Text(context.tr('市值')),
             selected: basis == ValuationBasis.market,
             onSelected: (_) => onBasisChanged(ValuationBasis.market),
@@ -258,43 +260,45 @@ class _SummaryCard extends StatelessWidget {
     if (values.isEmpty && emptyLabel != null) {
       return Padding(
         padding: const EdgeInsets.only(top: AppSpacing.xs),
-        child: Row(
-          children: [
-            Text(label, style: const TextStyle(fontSize: 13)),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  emptyLabel,
-                  key: Key('investment_summary_amount_$label'),
-                  style: AppText.amountSm(color),
-                ),
+        child: SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Text(label, style: const TextStyle(fontSize: 13)),
+              Text(
+                emptyLabel,
+                key: Key('investment_summary_amount_$label'),
+                style: AppText.amountSm(color),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs),
-      child: Row(
-        children: [
-          Text(label, style: const TextStyle(fontSize: 13)),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: AmountText.multi(
-                values,
-                key: Key('investment_summary_amount_$label'),
-                tone: tone,
-                showSign: showSign,
-                style: AppText.amountSm(color),
-              ),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 13)),
+            AmountText.multi(
+              values,
+              key: Key('investment_summary_amount_$label'),
+              tone: tone,
+              showSign: showSign,
+              style: AppText.amountSm(color),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -454,123 +458,146 @@ class _HoldingRow extends StatelessWidget {
         : holding.costCurrency;
     final gain = holding.unrealizedGain;
     final gainNegative = gain.isNegative;
+    final nameWidget = Text(
+      info?.name ?? holding.commodity,
+      style: theme.textTheme.titleSmall,
+    );
+    final metaWidgets = <Widget>[
+      Text(
+        context.tf(
+          '{commodity} · {units} {unit}\n成本 {cost} · {priceLabel} {price}',
+          {
+            'commodity': holding.commodity,
+            'units': formatDecimalValue(holding.units),
+            'unit': unitLabel,
+            'cost': formatCurrencyValue(holding.averageCost),
+            'priceLabel': priceLabel,
+            'price': holding.price == null
+                ? context.tr('未更新')
+                : formatCurrencyValue(holding.price!.amount.number),
+          },
+        ),
+        style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+      ),
+      if (holding.price != null)
+        Text(
+          context.tf('价格日期 {date}', {'date': holding.price!.date}),
+          style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+        ),
+    ];
+    final valueWidgets = <Widget>[
+      AmountText(value, currency: currency),
+      if (holding.hasCurrencyMismatch)
+        Text(
+          context.tf('成本 {cost} / 报价 {market}，未折算', {
+            'cost': holding.costCurrency,
+            'market': holding.marketCurrency,
+          }),
+          key: Key(
+            'holding_unconverted_${holding.account}_${holding.costCurrency}',
+          ),
+          textAlign: TextAlign.end,
+          style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
+        )
+      else
+        Text(
+          '${gainNegative ? '' : '+'}${formatCurrencyValue(gain)} ${holding.costCurrency}',
+          textAlign: TextAlign.end,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: gainNegative ? colors.expense : colors.income,
+          ),
+        ),
+    ];
+    final menuButton = PopupMenuButton<String>(
+      key: Key('holding_more_${holding.account}'),
+      tooltip: context.tr('持仓操作'),
+      onSelected: (value) {
+        switch (value) {
+          case 'buy':
+            onBuy();
+          case 'sell':
+            onSell();
+          case 'adjust':
+            onAdjust();
+          case 'cashDividend':
+            onCashDividend();
+          case 'reinvestDividend':
+            onReinvestDividend();
+          case 'detail':
+            onOpenDetail();
+        }
+      },
+      itemBuilder: (_) => closed
+          ? [PopupMenuItem(value: 'detail', child: Text(context.tr('详情')))]
+          : [
+              PopupMenuItem(value: 'buy', child: Text(context.tr('买入'))),
+              PopupMenuItem(value: 'sell', child: Text(context.tr('卖出'))),
+              PopupMenuItem(
+                value: 'adjust',
+                child: Text(context.tr('调整份额/成本')),
+              ),
+              PopupMenuItem(
+                value: 'cashDividend',
+                child: Text(context.tr('现金分红')),
+              ),
+              PopupMenuItem(
+                value: 'reinvestDividend',
+                child: Text(context.tr('红利再投')),
+              ),
+              PopupMenuItem(value: 'detail', child: Text(context.tr('详情'))),
+            ],
+    );
     return InkWell(
       key: Key('holding_${holding.account}'),
       onTap: onOpenDetail,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 紧凑屏/长英文文案下金额与说明换到下方，避免挤压证券名称或溢出；
+          // 中/大屏保留左右布局，保持原有列表密度。
+          if (constraints.maxWidth < 480) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  info?.name ?? holding.commodity,
-                  style: theme.textTheme.titleSmall,
-                ),
-                Text(
-                  context.tf(
-                    '{commodity} · {units} {unit}\n成本 {cost} · {priceLabel} {price}',
-                    {
-                      'commodity': holding.commodity,
-                      'units': formatDecimalValue(holding.units),
-                      'unit': unitLabel,
-                      'cost': formatCurrencyValue(holding.averageCost),
-                      'priceLabel': priceLabel,
-                      'price': holding.price == null
-                          ? context.tr('未更新')
-                          : formatCurrencyValue(holding.price!.amount.number),
-                    },
-                  ),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.muted,
-                  ),
-                ),
-                if (holding.price != null)
-                  Text(
-                    context.tf('价格日期 {date}', {'date': holding.price!.date}),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.muted,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              AmountText(value, currency: currency),
-              if (holding.hasCurrencyMismatch)
-                Text(
-                  context.tf('成本 {cost} / 报价 {market}，未折算', {
-                    'cost': holding.costCurrency,
-                    'market': holding.marketCurrency,
-                  }),
-                  key: Key(
-                    'holding_unconverted_${holding.account}'
-                    '_${holding.costCurrency}',
-                  ),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.muted,
-                  ),
-                )
-              else
-                Text(
-                  '${gainNegative ? '' : '+'}${formatCurrencyValue(gain)} ${holding.costCurrency}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: gainNegative ? colors.expense : colors.income,
-                  ),
-                ),
-            ],
-          ),
-          PopupMenuButton<String>(
-            key: Key('holding_more_${holding.account}'),
-            tooltip: context.tr('持仓操作'),
-            onSelected: (value) {
-              switch (value) {
-                case 'buy':
-                  onBuy();
-                case 'sell':
-                  onSell();
-                case 'adjust':
-                  onAdjust();
-                case 'cashDividend':
-                  onCashDividend();
-                case 'reinvestDividend':
-                  onReinvestDividend();
-                case 'detail':
-                  onOpenDetail();
-              }
-            },
-            itemBuilder: (_) => closed
-                ? [
-                    PopupMenuItem(
-                      value: 'detail',
-                      child: Text(context.tr('详情')),
-                    ),
-                  ]
-                : [
-                    PopupMenuItem(value: 'buy', child: Text(context.tr('买入'))),
-                    PopupMenuItem(value: 'sell', child: Text(context.tr('卖出'))),
-                    PopupMenuItem(
-                      value: 'adjust',
-                      child: Text(context.tr('调整份额/成本')),
-                    ),
-                    PopupMenuItem(
-                      value: 'cashDividend',
-                      child: Text(context.tr('现金分红')),
-                    ),
-                    PopupMenuItem(
-                      value: 'reinvestDividend',
-                      child: Text(context.tr('红利再投')),
-                    ),
-                    PopupMenuItem(
-                      value: 'detail',
-                      child: Text(context.tr('详情')),
-                    ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: nameWidget),
+                    menuButton,
                   ],
-          ),
-        ],
+                ),
+                ...metaWidgets,
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: valueWidgets,
+                ),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [nameWidget, ...metaWidgets],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 280),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: valueWidgets,
+                ),
+              ),
+              menuButton,
+            ],
+          );
+        },
       ),
     );
   }

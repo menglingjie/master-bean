@@ -39,12 +39,22 @@ class SectionCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (title case final t?) ...[
-            Row(
-              children: [
-                Expanded(child: t),
-                ?trailing,
-              ],
-            ),
+            if (trailing == null)
+              t
+            else
+              // 英文/大字号下标题与 trailing（如筛选 chips、金额）可能无法同行：
+              // 用可换行布局，空间足够时两端对齐，不足时 trailing 自动换到下一行，
+              // 避免把标题挤压成竖排或产生 RenderFlex overflow。
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: [t, trailing!],
+                ),
+              ),
             SizedBox(height: titleGap),
           ],
           child,

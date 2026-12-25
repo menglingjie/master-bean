@@ -257,14 +257,16 @@ class _BalanceAdjustmentDialogState extends State<BalanceAdjustmentDialog> {
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
               const SizedBox(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: Text(context.tr('取消')),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
                   FilledButton(
                     key: const Key('balance_adjust_submit'),
                     onPressed: plan == null || !hasAdjustment

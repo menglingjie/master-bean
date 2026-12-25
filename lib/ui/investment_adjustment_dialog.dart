@@ -583,15 +583,17 @@ class _InvestmentAdjustmentDialogState
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.muted),
               ),
               const SizedBox(height: AppSpacing.xl),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
                 children: [
                   TextButton(
                     key: const Key('investment_adjust_cancel'),
                     onPressed: () => Navigator.pop(context),
                     child: Text(context.tr('取消')),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
                   FilledButton(
                     key: const Key('investment_adjust_submit'),
                     onPressed: canSubmit ? () => _submit(evaluation) : null,

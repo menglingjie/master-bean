@@ -232,14 +232,16 @@ class _AddInvestmentPlatformDialogState
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
                       child: Text(context.tr('取消')),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('investment_platform_submit'),
                       onPressed: _submit,
@@ -429,14 +431,16 @@ class _AddBrokerCashDialogState extends State<_AddBrokerCashDialog> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
                       child: Text(context.tr('取消')),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('broker_cash_submit'),
                       onPressed: _submit,
@@ -596,73 +600,83 @@ class _AddInvestmentSecurityDialogState
                   },
                 ),
                 const SizedBox(height: AppSpacing.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: const Key('security_account_market'),
-                        initialValue: _market,
-                        decoration: InputDecoration(
-                          labelText: context.tr('市场'),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final marketField = DropdownButtonFormField<String>(
+                      key: const Key('security_account_market'),
+                      initialValue: _market,
+                      decoration: InputDecoration(labelText: context.tr('市场')),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'A',
+                          child: Text(context.tr('A股')),
                         ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'A',
-                            child: Text(context.tr('A股')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'HK',
-                            child: Text(context.tr('港股')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'US',
-                            child: Text(context.tr('美股')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'FUND',
-                            child: Text(context.tr('场外基金')),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value == null) return;
-                          setState(() {
-                            _market = value;
-                            _type = value == 'FUND' ? 'fund' : 'stock';
-                            _quoteCurrency.text = switch (value) {
-                              'HK' => 'HKD',
-                              'US' => 'USD',
-                              _ => 'CNY',
-                            };
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: const Key('security_account_type'),
-                        initialValue: _type,
-                        decoration: InputDecoration(
-                          labelText: context.tr('类型'),
+                        DropdownMenuItem(
+                          value: 'HK',
+                          child: Text(context.tr('港股')),
                         ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'stock',
-                            child: Text(context.tr('股票')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'fund',
-                            child: Text(context.tr('基金')),
-                          ),
-                          DropdownMenuItem(value: 'etf', child: Text('ETF')),
+                        DropdownMenuItem(
+                          value: 'US',
+                          child: Text(context.tr('美股')),
+                        ),
+                        DropdownMenuItem(
+                          value: 'FUND',
+                          child: Text(context.tr('场外基金')),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() {
+                          _market = value;
+                          _type = value == 'FUND' ? 'fund' : 'stock';
+                          _quoteCurrency.text = switch (value) {
+                            'HK' => 'HKD',
+                            'US' => 'USD',
+                            _ => 'CNY',
+                          };
+                        });
+                      },
+                    );
+                    final typeField = DropdownButtonFormField<String>(
+                      key: const Key('security_account_type'),
+                      initialValue: _type,
+                      decoration: InputDecoration(labelText: context.tr('类型')),
+                      items: [
+                        DropdownMenuItem(
+                          value: 'stock',
+                          child: Text(context.tr('股票')),
+                        ),
+                        DropdownMenuItem(
+                          value: 'fund',
+                          child: Text(context.tr('基金')),
+                        ),
+                        DropdownMenuItem(value: 'etf', child: Text('ETF')),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _type = value);
+                      },
+                    );
+                    // 紧凑屏/大字号下两个下拉框并排会把英文选项（如 A-shares）
+                    // 挤压溢出，改为纵向堆叠。
+                    if (constraints.maxWidth < 360) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          marketField,
+                          const SizedBox(height: AppSpacing.md),
+                          typeField,
                         ],
-                        onChanged: (value) {
-                          if (value == null) return;
-                          setState(() => _type = value);
-                        },
-                      ),
-                    ),
-                  ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: marketField),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(child: typeField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextFormField(
@@ -735,14 +749,16 @@ class _AddInvestmentSecurityDialogState
                     ),
                   ),
                 const SizedBox(height: AppSpacing.xl),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
                       child: Text(context.tr('取消')),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('security_account_submit'),
                       onPressed: _submit,
@@ -1116,8 +1132,11 @@ class InvestmentPlatformAccountsDialog extends StatelessWidget {
             ],
           ),
           if (onAdjust != null || onEdit != null)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
               children: [
                 if (onAdjust != null)
                   TextButton.icon(

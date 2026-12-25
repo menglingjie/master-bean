@@ -118,9 +118,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
   }) async {
     final config = LlmConfig.load();
     if (config == null) {
-      throw CodedStateError(
-        const CoreError(CoreErrorCode.llmNotConfigured),
-      );
+      throw CodedStateError(const CoreError(CoreErrorCode.llmNotConfigured));
     }
     return LlmClient(
       config,
@@ -147,6 +145,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
         final theme = Theme.of(dialogContext);
         return AlertDialog(
           key: const Key('llm_mask_dialog'),
+          scrollable: true,
           title: Text(context.tr('已暂停发送：有内容无法安全脱敏')),
           content: SizedBox(
             width: 420,

@@ -188,10 +188,11 @@ PopupMenuItem<String> _actionMenuItem({
     value: value,
     child: Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(icon, size: 18),
         const SizedBox(width: AppSpacing.sm),
-        Text(label),
+        Flexible(child: Text(label)),
       ],
     ),
   );
@@ -286,24 +287,22 @@ class _AccountRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.xs,
+                  runSpacing: 2,
                   children: [
-                    Flexible(
-                      child: Text(
-                        accountDisplay(entry),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall,
-                      ),
+                    Text(
+                      accountDisplay(entry),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall,
                     ),
                     if (closed)
-                      Padding(
-                        padding: const EdgeInsets.only(left: AppSpacing.xs),
-                        child: Text(
-                          context.tr('已关闭'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.muted,
-                          ),
+                      Text(
+                        context.tr('已关闭'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.muted,
                         ),
                       ),
                   ],
@@ -729,14 +728,16 @@ class _AddAccountDialogState extends State<AddAccountDialog> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.xl),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
                   children: [
                     TextButton(
                       onPressed: () => Navigator.pop(context),
                       child: Text(context.tr('取消')),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
                     FilledButton(
                       key: const Key('account_submit'),
                       onPressed: _submit,
