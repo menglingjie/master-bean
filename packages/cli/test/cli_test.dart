@@ -63,7 +63,12 @@ void main() {
       expect(p.account, 'Expenses:Food');
       expect(p.amount!.toString(), '35.00 CNY');
       expect(parsePostingArg('Assets:Bank').amount, isNull);
+      expect(parsePostingArg('  Expenses:Food   35   CNY  ').amount.toString(),
+          '35.00 CNY');
       expect(() => parsePostingArg('Assets:Bank 35'), throwsFormatException);
+      expect(() => parsePostingArg('Assets:Bank 35 CNY extra'),
+          throwsFormatException);
+      expect(() => parsePostingArg(''), throwsFormatException);
     });
 
     test('拒绝非法金额币种', () {
@@ -241,6 +246,72 @@ void main() {
         File(file).readAsStringSync(),
         contains(formatDate(DateTime.now())),
       );
+    });
+
+    test('非法日期或非法账户不修改已有文件也不创建新文件', () async {
+      final file = path('existing.bean');
+      const original = '2026-01-01 open Expenses:Food\n';
+      File(file).writeAsStringSync(original);
+      var result = await runCli([
+        'add',
+        file,
+        '--date',
+        '2026-02-30',
+        '--posting',
+        'Expenses:Food 35 CNY',
+        '--posting',
+        'Assets:Bank',
+      ]);
+      expect(result.code, 64);
+      expect(result.err, contains('非法日期'));
+      expect(File(file).readAsStringSync(), original);
+
+      result = await runCli([
+        'add',
+        file,
+        '--date',
+        '2026-02-03',
+        '--posting',
+        'Foo:Bar 35 CNY',
+        '--posting',
+        'Assets:Bank',
+      ]);
+      expect(result.code, 64);
+      expect(result.err, contains('非法账户'));
+      expect(File(file).readAsStringSync(), original);
+
+      final missing = path('missing-invalid.bean');
+      result = await runCli([
+        'add',
+        missing,
+        '--date',
+        '2026-02-03',
+        '--posting',
+        'Expenses:Food 35 CNY',
+        '--posting',
+        'Foo:Bar',
+      ]);
+      expect(result.code, 64);
+      expect(File(missing).existsSync(), isFalse);
+    });
+
+    test('不平衡且无法自动补齐的新交易返回非 0 且不写文件', () async {
+      final file = path('unbalanced.bean');
+      const original = '2026-01-01 open Expenses:Food\n';
+      File(file).writeAsStringSync(original);
+      final result = await runCli([
+        'add',
+        file,
+        '--date',
+        '2026-02-03',
+        '--posting',
+        'Expenses:Food 35 CNY',
+        '--posting',
+        'Assets:Bank -30 CNY',
+      ]);
+      expect(result.code, isNot(0));
+      expect(result.err, contains('自动平衡'));
+      expect(File(file).readAsStringSync(), original);
     });
   });
 
@@ -874,6 +945,194 @@ void main() {
       expect(result.out, contains('（自动平衡）'));
       expect(result.out, contains('已入账: $file'));
       expect(result.out, isNot(contains('Draft (not posted)')));
+    });
+  });
+  group('accounts / txns 边界', () {
+    test('空账本输出空提示', () async {
+      final file = path('empty.bean');
+      File(file).writeAsStringSync('');
+      var (code, out) = await run(['accounts', file]);
+      expect(code, 0);
+      expect(out, contains('（无账户）'));
+      (code, out) = await run(['txns', file]);
+      expect(code, 0);
+      expect(out, contains('（无交易）'));
+      (code, out) = await run(['check', file]);
+      expect(code, 0);
+      expect(out, contains('共 0 笔交易'));
+    });
+
+    test('缺少参数、未知命令与文件不存在返回明确退出码', () async {
+      var result = await runCli(['accounts']);
+      expect(result.code, 64);
+      expect(result.err, contains('需要指定账本文件路径'));
+      result = await runCli(['not-a-command']);
+      expect(result.code, 64);
+      result = await runCli(['accounts', path('missing.bean')]);
+      expect(result.code, 66);
+      expect(result.err, contains('文件不存在'));
+      result = await runCli(['check', path('missing.bean')]);
+      expect(result.code, 66);
+    });
+
+    test('英文错误语言下格式错误前缀为英文', () async {
+      final result = await runCli(
+        ['add', path('bad.bean'), '--posting', 'Expenses:Food 35 cny'],
+        errorLanguage: DataLanguage.en,
+      );
+      expect(result.code, 64);
+      expect(result.err, contains('Format error'));
+      expect(result.err, contains('Invalid amount currency'));
+    });
+  });
+
+  group('quick（更多成功与失败路径）', () {
+    test('脱敏失败时 --allow-unmasked 发送完整原文并入账', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final requests = <Map<String, dynamic>>[];
+      server.listen((request) async {
+        requests.add(
+          jsonDecode(await utf8.decoder.bind(request).join())
+              as Map<String, dynamic>,
+        );
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content':
+                      '{"date":"2026-12-24","narration":"工资","postings":['
+                      '{"account":"Assets:Bank","amount":"20000","currency":"CNY"},'
+                      '{"account":"Income:Salary","amount":null}]}',
+                },
+              },
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final file = path('quick-unmasked.bean');
+      File(file).writeAsStringSync(
+        '2026-01-01 open Assets:Bank\n'
+        '2026-01-01 open Income:Salary\n',
+      );
+      final oldConfig = LlmConfig.configPathOverride;
+      final config = path('quick-unmasked-config.json');
+      LlmConfig.configPathOverride = config;
+      addTearDown(() => LlmConfig.configPathOverride = oldConfig);
+      LlmConfig(
+        baseUrl: 'http://127.0.0.1:${server.port}/v1',
+        apiKey: '',
+        model: 'test-model',
+      ).save(path: config);
+
+      final result = await runCli([
+        'quick',
+        '--yes',
+        '--allow-unmasked',
+        file,
+        '工资 2 万元',
+      ]);
+      expect(result.code, 0, reason: result.err + result.out);
+      expect(requests, hasLength(1));
+      final messages = requests.single['messages'] as List<dynamic>;
+      expect(messages.last['content'], '工资 2 万元');
+      expect(result.out, contains('--allow-unmasked'));
+      final ledger = File(file).readAsStringSync();
+      expect(ledger, contains('Income:Salary'));
+      expect(ledger, contains('20000.00 CNY'));
+    });
+
+    test('建议新增账户时写入 open 指令并保留别名与币种', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        await utf8.decoder.bind(request).join();
+        request.response.statusCode = 200;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content':
+                      '{"date":"2026-12-24","narration":"买猫粮","postings":['
+                      '{"account":"Expenses:Pets","amount":"100","currency":"USD"},'
+                      '{"account":"Assets:Bank","amount":null}],'
+                      '"newAccount":{"account":"Expenses:Pets","name":"宠物","currency":"USD"}}',
+                },
+              },
+            ],
+          }),
+        );
+        await request.response.close();
+      });
+      final file = path('quick-new-account.bean');
+      File(file).writeAsStringSync('2026-01-01 open Assets:Bank\n');
+      final oldConfig = LlmConfig.configPathOverride;
+      final config = path('quick-new-account-config.json');
+      LlmConfig.configPathOverride = config;
+      addTearDown(() => LlmConfig.configPathOverride = oldConfig);
+      LlmConfig(
+        baseUrl: 'http://127.0.0.1:${server.port}/v1',
+        apiKey: '',
+        model: 'test-model',
+      ).save(path: config);
+
+      final result = await runCli([
+        'quick',
+        '--yes',
+        file,
+        '买猫粮 100 美元',
+      ]);
+      expect(result.code, 0, reason: result.err + result.out);
+      expect(result.out, contains('建议新增账户：Expenses:Pets（宠物） USD'));
+      final doc = LedgerDocument.parse(File(file).readAsStringSync());
+      final pets = doc.openDirectives
+          .firstWhere((entry) => entry.account == 'Expenses:Pets');
+      expect(pets.name, '宠物');
+      expect(pets.currencies, ['USD']);
+      expect(doc.transactions.single.txn.postings.first.account, 'Expenses:Pets');
+      expect(checkBalance(doc.transactions.single.txn).balanced, isTrue);
+    });
+
+    test('LLM 服务返回错误时退出码为 1 且账本文件不变', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final requests = <Map<String, dynamic>>[];
+      server.listen((request) async {
+        requests.add(
+          jsonDecode(await utf8.decoder.bind(request).join())
+              as Map<String, dynamic>,
+        );
+        request.response.statusCode = 500;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write('{"error":"boom"}');
+        await request.response.close();
+      });
+      final file = path('quick-error.bean');
+      const original =
+          '2026-01-01 open Expenses:Food\n'
+          '2026-01-01 open Assets:Bank\n';
+      File(file).writeAsStringSync(original);
+      final oldConfig = LlmConfig.configPathOverride;
+      final config = path('quick-error-config.json');
+      LlmConfig.configPathOverride = config;
+      addTearDown(() => LlmConfig.configPathOverride = oldConfig);
+      LlmConfig(
+        baseUrl: 'http://127.0.0.1:${server.port}/v1',
+        apiKey: '',
+        model: 'test-model',
+      ).save(path: config);
+
+      final result = await runCli(['quick', '--yes', file, '午饭 35 元']);
+      expect(result.code, 1);
+      expect(result.err, contains('LLM 请求失败'));
+      expect(requests, hasLength(1));
+      expect(File(file).readAsStringSync(), original);
     });
   });
 }
