@@ -107,6 +107,7 @@ enum CoreErrorCode {
   llmNewAccountCurrencyMustBeStringOrNull,
   llmNewAccountCurrencyInvalid,
   llmDraftNeedsTwoPostings,
+  llmDraftPostingMustBeJsonObject,
   llmAccountNotOpen,
   llmInvalidDate,
 
@@ -529,6 +530,10 @@ String _format(String template, Map<String, Object?> params) {
   CoreErrorCode.llmDraftNeedsTwoPostings => (
     zh: 'LLM 草稿至少需要两条 posting',
     en: 'LLM draft needs at least two postings',
+  ),
+  CoreErrorCode.llmDraftPostingMustBeJsonObject => (
+    zh: 'LLM 草稿的 posting 必须是 JSON 对象',
+    en: 'LLM draft postings must be JSON objects',
   ),
   CoreErrorCode.llmAccountNotOpen => (
     zh: 'LLM 使用了未 open 的账户: {account}',

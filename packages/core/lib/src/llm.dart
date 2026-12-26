@@ -674,7 +674,10 @@ $existing
       ...validAccounts,
       if (newAccount != null) newAccount.account,
     };
-    final rawPostings = draft['postings'] as List<dynamic>? ?? [];
+    final rawPostingsValue = draft['postings'];
+    final rawPostings = rawPostingsValue is List
+        ? rawPostingsValue
+        : const <dynamic>[];
     if (rawPostings.length < 2) {
       throw CodedFormatException(
         const CoreError(CoreErrorCode.llmDraftNeedsTwoPostings),
@@ -682,15 +685,23 @@ $existing
     }
     final postings = <Posting>[];
     for (final raw in rawPostings) {
-      final p = raw as Map<String, dynamic>;
-      final account = (p['account'] as String? ?? '').trim();
+      if (raw is! Map) {
+        throw CodedFormatException(
+          const CoreError(CoreErrorCode.llmDraftPostingMustBeJsonObject),
+        );
+      }
+      final p = Map<String, dynamic>.from(raw);
+      final rawAccount = p['account'];
+      final account = (rawAccount is String ? rawAccount : '').trim();
       if (!allowedAccounts.contains(account)) {
         throw CodedFormatException(
           CoreError(CoreErrorCode.llmAccountNotOpen, {'account': account}),
         );
       }
       final amountText = p['amount']?.toString().trim() ?? '';
-      final postingCurrency = (p['currency'] as String? ?? currency).trim();
+      final rawCurrency = p['currency'];
+      final postingCurrency = (rawCurrency is String ? rawCurrency : currency)
+          .trim();
       final posting = Posting(
         account,
         amountText.isEmpty
@@ -701,18 +712,26 @@ $existing
       if (currencyError != null) throw CodedFormatException(currencyError);
       postings.add(posting);
     }
-    final date = (draft['date'] as String? ?? today).trim();
+    final rawDate = draft['date'];
+    final date = rawDate == null
+        ? today
+        : rawDate is String
+        ? rawDate.trim()
+        : '$rawDate';
     final resolvedDate = date.isEmpty ? today : date;
     if (!isValidIsoDate(resolvedDate)) {
       throw CodedFormatException(
         CoreError(CoreErrorCode.llmInvalidDate, {'date': resolvedDate}),
       );
     }
-    final payee = (draft['payee'] as String? ?? '').trim();
+    final rawPayee = draft['payee'];
+    final payee = rawPayee is String ? rawPayee.trim() : '';
+    final rawNarration = draft['narration'];
+    final narration = rawNarration is String ? rawNarration.trim() : '';
     final txn = Transaction(
       date: resolvedDate,
       payee: payee.isEmpty ? null : payee,
-      narration: (draft['narration'] as String? ?? '').trim(),
+      narration: narration,
       postings: postings,
     );
     if (newAccount != null &&

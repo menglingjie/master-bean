@@ -106,5 +106,64 @@ void main() {
       );
       expect(() => autoBalance(txn), throwsStateError);
     });
+
+    test('带成本或价格的空 posting 拒绝自动平衡', () {
+      final txn = Transaction(
+        date: '2026-12-04',
+        postings: [
+          p('Expenses:Food', '35.00'),
+          Posting(
+            'Assets:Bank',
+            null,
+            Cost(Decimal.parse('1'), 'CNY'),
+          ),
+        ],
+      );
+      try {
+        autoBalance(txn);
+        fail('应抛出 StateError');
+      } on StateError catch (error) {
+        expect(
+          (error as CoreStructuredError).coreError.code,
+          CoreErrorCode.autoBalanceEmptyPostingWithCostOrPrice,
+        );
+      }
+    });
+
+    test('没有空 posting 且不平衡时拒绝自动平衡', () {
+      final txn = Transaction(
+        date: '2026-12-04',
+        postings: [
+          p('Expenses:Food', '35.00'),
+          p('Assets:Bank', '-30.00'),
+        ],
+      );
+      try {
+        autoBalance(txn);
+        fail('应抛出 StateError');
+      } on StateError catch (error) {
+        expect(
+          (error as CoreStructuredError).coreError.code,
+          CoreErrorCode.autoBalanceNeedsOneEmptyPosting,
+        );
+      }
+    });
+
+    test('空 posting 视为未平衡且多币种分别保留差额', () {
+      final txn = Transaction(
+        date: '2026-12-04',
+        postings: [
+          p('Expenses:Food', '35.00'),
+          p('Assets:Bank', '-30.00'),
+          p('Assets:US', '5.00', 'USD'),
+          p('Expenses:Travel', '-2.00', 'USD'),
+        ],
+      );
+      final report = checkBalance(txn);
+      expect(report.balanced, isFalse);
+      expect(report.residuals['CNY']!.toPlainString(), '5.00');
+      expect(report.residuals['USD']!.toPlainString(), '3.00');
+      expect(const BalanceReport({}, hasEmptyPosting: true).balanced, isFalse);
+    });
   });
 }

@@ -1668,6 +1668,11 @@ Decimal unitsForAmount({
   int scale = 4,
 }) {
   final actualFee = fee ?? Decimal.fromInt(0);
+  if (actualFee.compareTo(Decimal.fromInt(0)) < 0) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.feeCannotBeNegative),
+    );
+  }
   final net = amount - actualFee;
   if (net.compareTo(Decimal.fromInt(0)) <= 0) {
     throw CodedArgumentError(
@@ -1755,6 +1760,11 @@ SellPlan planSell(
   if (actualFee.compareTo(zero) < 0) {
     throw CodedArgumentError(
       const CoreError(CoreErrorCode.feeCannotBeNegative),
+    );
+  }
+  if (!Amount.isValidCurrency(currency)) {
+    throw CodedArgumentError(
+      const CoreError(CoreErrorCode.invalidCurrencyCode),
     );
   }
   final inventory = _Inventory.build(doc, onOrBefore: date);

@@ -346,7 +346,14 @@ final class QuoteGatewayClient {
 
   Future<QuoteFetchResult> _fetchBatch(List<String> batch) async {
     final text = await _httpGet(config.quotesUri(batch), _headers());
-    final decoded = jsonDecode(text);
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(text);
+    } on FormatException {
+      throw const QuoteGatewayException.fromCore(
+        CoreError(CoreErrorCode.quoteResponseNotJsonObject),
+      );
+    }
     if (decoded is! Map<String, dynamic>) {
       throw const QuoteGatewayException.fromCore(
         CoreError(CoreErrorCode.quoteResponseNotJsonObject),
@@ -354,34 +361,44 @@ final class QuoteGatewayClient {
     }
     final quotes = <String, GatewayQuote>{};
     final errors = <String, String>{};
+    String? symbolOf(Object? item) {
+      if (item is! Map) return null;
+      final raw = item['symbol'];
+      if (raw is! String) return null;
+      final symbol = raw.trim();
+      return symbol.isEmpty ? null : symbol;
+    }
+
     final rawQuotes = decoded['quotes'];
     if (rawQuotes is List) {
       for (final item in rawQuotes) {
-        if (item is! Map<String, dynamic>) continue;
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
         try {
-          final quote = GatewayQuote.fromJson(item);
+          final quote = GatewayQuote.fromJson(map);
           quotes[quote.symbol] = quote;
         } on Object {
           // 单个坏数据只影响该证券，不拖垮整批。
-          final symbol = (item['symbol'] as String? ?? '').trim();
-          if (symbol.isNotEmpty) errors[symbol] = 'parse_error';
+          final symbol = symbolOf(item);
+          if (symbol != null) errors[symbol] = 'parse_error';
         }
       }
     }
     final rawErrors = decoded['errors'];
     if (rawErrors is List) {
       for (final item in rawErrors) {
-        if (item is! Map<String, dynamic>) continue;
-        final symbol = (item['symbol'] as String? ?? '').trim();
-        if (symbol.isEmpty) continue;
-        errors[symbol] = (item['reason'] as String? ?? 'unknown').trim();
+        final symbol = symbolOf(item);
+        if (symbol == null) continue;
+        final rawReason = (item as Map)['reason'];
+        final reason = rawReason is String ? rawReason.trim() : 'unknown';
+        errors[symbol] = reason.isEmpty ? 'unknown' : reason;
       }
     }
     final meta = decoded['meta'];
-    final latency = meta is Map<String, dynamic>
-        ? (meta['latencyMs'] as num?)?.toInt()
-        : null;
-    final asOf = (decoded['asOf'] as String? ?? '').trim();
+    final rawLatency = meta is Map ? meta['latencyMs'] : null;
+    final latency = rawLatency is num ? rawLatency.toInt() : null;
+    final rawAsOf = decoded['asOf'];
+    final asOf = rawAsOf is String ? rawAsOf.trim() : '';
     return QuoteFetchResult(
       asOf: asOf.isEmpty ? null : asOf,
       quotes: quotes,

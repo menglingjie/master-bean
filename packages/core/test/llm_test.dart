@@ -466,6 +466,55 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('畸形 JSON 结构返回结构化 FormatException 而不是 TypeError', () {
+      final cases = <String, CoreErrorCode>{
+        '{"postings":"not-a-list"}': CoreErrorCode.llmDraftNeedsTwoPostings,
+        '{"postings":[123,456]}':
+            CoreErrorCode.llmDraftPostingMustBeJsonObject,
+        '{"date":20261204,"postings":['
+                '{"account":"Expenses:Food","amount":"1"},'
+                '{"account":"Assets:Bank","amount":null}]}':
+            CoreErrorCode.llmInvalidDate,
+        '{"postings":[{"account":123,"amount":"1"},'
+                '{"account":"Assets:Bank","amount":null}]}':
+            CoreErrorCode.llmAccountNotOpen,
+      };
+      for (final entry in cases.entries) {
+        try {
+          LlmClient.parseDraft(
+            entry.key,
+            accounts: accounts,
+            currency: 'CNY',
+            today: '2026-12-04',
+          );
+          fail('应拒绝畸形草稿: ${entry.key}');
+        } on FormatException catch (error) {
+          expect(error, isA<CoreStructuredError>());
+          expect(
+            (error as CoreStructuredError).coreError.code,
+            entry.value,
+            reason: entry.key,
+          );
+        }
+      }
+    });
+
+    test('可选字段类型异常时容忍为缺失而不崩溃', () {
+      final draft = LlmClient.parseDraftDetailed(
+        '{"date":"","payee":123,"narration":false,"postings":['
+        '{"account":"Expenses:Food","amount":"35","currency":123},'
+        '{"account":"Assets:Bank","amount":null,"currency":null}]}',
+        accounts: accounts,
+        currency: 'CNY',
+        today: '2026-12-04',
+      );
+      expect(draft.transaction.date, '2026-12-04');
+      expect(draft.transaction.payee, isNull);
+      expect(draft.transaction.narration, '');
+      expect(draft.transaction.postings.first.amount!.currency, 'CNY');
+      expect(draft.transaction.postings.last.amount, isNull);
+    });
   });
 
   group('LlmClient.parseAccountNameDraft', () {
@@ -537,6 +586,15 @@ void main() {
     test('发送账户用途并校验分级路径', () async {
       final client = LlmClient(
           LlmConfig(baseUrl: baseUrl, apiKey: 'secret', model: 'test-model'));
+      try {
+        await client.suggestAccountName('   ');
+        fail('应拒绝空用途');
+      } on ArgumentError catch (error) {
+        expect(
+          (error as CoreStructuredError).coreError.code,
+          CoreErrorCode.accountPurposeCannotBeEmpty,
+        );
+      }
       final suggestion = await client.suggestAccountName(
         '公司楼下的咖啡支出',
         accounts: accounts,
@@ -730,6 +788,18 @@ void main() {
         );
         expect(other, matches(uuid));
         expect(other, isNot(first.sessionId));
+
+        // 配置目录不可写时退回进程内稳定 ID，不抛异常也不漂移。
+        final blockedDir = Directory('${tmp.path}/as_file')
+          ..createSync(recursive: true);
+        final fallback1 = LlmSessionId.loadOrCreate(path: blockedDir.path);
+        final fallback2 = LlmSessionId.loadOrCreate(path: blockedDir.path);
+        expect(fallback1, matches(uuid));
+        expect(fallback1, fallback2);
+        expect(
+          LlmSessionId.forFeature('  ', path: blockedDir.path),
+          fallback1,
+        );
       } finally {
         AppConfig.configPathOverride = previous;
         tmp.deleteSync(recursive: true);
@@ -1000,10 +1070,44 @@ void main() {
       responseBody = '{"error":"boom"}';
       final client = LlmClient(
           LlmConfig(baseUrl: baseUrl, apiKey: '', model: 'm'));
-      expect(
-        () => client.parseEntry('x', accounts: accounts),
-        throwsStateError,
+      try {
+        await client.parseEntry('x', accounts: accounts);
+        fail('应抛出 StateError');
+      } on StateError catch (error) {
+        expect(error, isA<CoreStructuredError>());
+        final structured = error as CoreStructuredError;
+        expect(structured.coreError.code, CoreErrorCode.llmRequestFailed);
+        expect(structured.coreError.params['statusCode'], 500);
+        expect(
+          formatCoreError(error, language: DataLanguage.en),
+          contains('LLM request failed (500)'),
+        );
+      }
+    });
+
+    test('连接被拒绝转换为结构化连接错误', () async {
+      // 先占用再释放端口，得到本机几乎必然拒绝连接的地址。
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = probe.port;
+      await probe.close();
+      final client = LlmClient(
+        LlmConfig(
+          baseUrl: 'http://127.0.0.1:$port/v1',
+          apiKey: '',
+          model: 'm',
+        ),
+        logger: AppLogger(enabled: false),
       );
+      try {
+        await client.parseEntry('午饭 35 元', accounts: accounts);
+        fail('应抛出连接失败');
+      } on StateError catch (error) {
+        expect(error, isA<CoreStructuredError>());
+        expect(
+          (error as CoreStructuredError).coreError.code,
+          CoreErrorCode.llmConnectionFailed,
+        );
+      }
     });
 
     test('parseEntryDraft 返回新账户建议并记录日志', () async {
