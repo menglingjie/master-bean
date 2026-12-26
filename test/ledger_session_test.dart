@@ -142,5 +142,88 @@ void main() {
 
       expect(store.load().isEmpty, isTrue);
     });
+
+    test('LastLedgerLocation 序列化与容错解析', () {
+      final location = LastLedgerLocation.fromJson(const {
+        'path': '',
+        'uri': 'content://docs/me.bean',
+        'displayName': '  我的账本.bean  ',
+      });
+      expect(location.path, isNull);
+      expect(location.uri, Uri.parse('content://docs/me.bean'));
+      expect(location.displayName, '我的账本.bean');
+      expect(location.isEmpty, isFalse);
+
+      final json = location.toJson();
+      expect(json['version'], 1);
+      expect(json.containsKey('path'), isFalse);
+      expect(json['displayName'], '我的账本.bean');
+
+      final empty = LastLedgerLocation.fromJson(const {
+        'path': 123,
+        'uri': '',
+        'displayName': '   ',
+      });
+      expect(empty.isEmpty, isTrue);
+      expect(empty.displayName, isNull);
+
+      final same = LastLedgerLocation(
+        uri: Uri.parse('content://docs/me.bean'),
+        displayName: '我的账本.bean',
+      );
+      expect(location.hasSameTarget(same), isTrue);
+      expect(
+        location.hasSameTarget(
+          LastLedgerLocation(
+            uri: Uri.parse('content://docs/other.bean'),
+            displayName: '我的账本.bean',
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('URI 读取失败时返回错误且不抛出，并记录日志', () async {
+      final uri = Uri.parse('content://docs/missing.bean');
+      store.save(LastLedgerLocation(uri: uri, displayName: 'missing.bean'));
+      final controller = LedgerController();
+      final session = LedgerSession(
+        controller: controller,
+        store: store,
+        readUri: (requested) async => throw StateError('读取失败'),
+      );
+      addTearDown(session.dispose);
+
+      final error = await session.restore();
+      expect(error, isA<StateError>());
+      expect(controller.filePath, isNull);
+      expect(controller.doc.entries, isNotEmpty);
+    });
+
+    test('URI 读取器未返回名称时保留上次显示名', () async {
+      final uri = Uri.parse('content://docs/me.bean');
+      store.save(LastLedgerLocation(uri: uri, displayName: 'fallback.bean'));
+      final controller = LedgerController();
+      final session = LedgerSession(
+        controller: controller,
+        store: store,
+        readUri: (requested) async =>
+            (text: '2026-01-01 open Assets:Cash CNY\n', name: ''),
+      );
+      addTearDown(session.dispose);
+
+      expect(await session.restore(), isNull);
+      expect(controller.displayName, 'fallback.bean');
+      expect(controller.contentUri, uri);
+    });
+
+    test('状态文件不可写时保存静默失败不抛异常', () {
+      final dirAsFile = Directory('${tempDir.path}/as_dir')..createSync();
+      final brokenStore = LastLedgerStore(file: File(dirAsFile.path));
+      expect(
+        () => brokenStore.save(const LastLedgerLocation(path: '/tmp/a.bean')),
+        returnsNormally,
+      );
+    });
   });
 }

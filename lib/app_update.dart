@@ -88,7 +88,8 @@ class AppUpdateChecker {
       );
     }
 
-    final tagName = (decoded['tag_name'] as String? ?? '').trim();
+    final rawTagName = decoded['tag_name'];
+    final tagName = rawTagName is String ? rawTagName.trim() : '';
     if (tagName.isEmpty) {
       throw CodedFormatException(
         const CoreError(CoreErrorCode.githubReleaseMissingTagName),
@@ -97,21 +98,24 @@ class AppUpdateChecker {
     final latestSemver = _parseVersion(tagName);
     if (latestSemver.compareTo(currentSemver) <= 0) return null;
 
-    final rawUrl = (decoded['html_url'] as String? ?? '').trim();
-    final parsedUrl = Uri.tryParse(rawUrl);
+    final rawUrl = decoded['html_url'];
+    final urlText = rawUrl is String ? rawUrl.trim() : '';
+    final parsedUrl = Uri.tryParse(urlText);
     final url =
         parsedUrl != null &&
             parsedUrl.scheme == 'https' &&
             parsedUrl.hasAuthority
         ? parsedUrl
         : releasesPage;
-    final title = (decoded['name'] as String? ?? '').trim();
+    final rawTitle = decoded['name'];
+    final title = rawTitle is String ? rawTitle.trim() : '';
+    final rawBody = decoded['body'];
     return UpdateCheckResult(
       currentVersion: current,
       release: AppRelease(
         tagName: tagName,
         title: title.isEmpty ? tagName : title,
-        notes: (decoded['body'] as String? ?? '').trim(),
+        notes: rawBody is String ? rawBody.trim() : '',
         url: url,
       ),
     );

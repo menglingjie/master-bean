@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -113,6 +114,76 @@ void main() {
         expect(
           formatCoreError(error, language: DataLanguage.en),
           'GitHub Release response is not a JSON object',
+        );
+      }
+    });
+
+    test('缺少 tag_name 返回结构化错误码', () async {
+      for (final body in ['{}', '{"tag_name":"   "}', '{"tag_name":123}']) {
+        final checker = AppUpdateChecker(
+          currentVersion: '0.6.0',
+          httpGet: (_) async => body,
+        );
+        try {
+          await checker.check();
+          fail('应拒绝缺失 tag_name: $body');
+        } on FormatException catch (error) {
+          expect(error, isA<CoreStructuredError>());
+          expect(
+            (error as CoreStructuredError).coreError.code,
+            CoreErrorCode.githubReleaseMissingTagName,
+            reason: body,
+          );
+        }
+      }
+    });
+
+    test('标题缺失时回退到 tag，备注缺失为空串，HTTP 地址回退 Releases 页', () async {
+      final checker = AppUpdateChecker(
+        currentVersion: 'V0.6.0',
+        httpGet: (_) async => jsonEncode({
+          'tag_name': 'v0.7.0',
+          'html_url': 'http://insecure.example.com/release',
+        }),
+      );
+      final result = await checker.check();
+      expect(result, isNotNull);
+      expect(result!.currentVersion, 'V0.6.0');
+      expect(result.release.title, 'v0.7.0');
+      expect(result.release.notes, '');
+      expect(result.release.url, AppUpdateChecker.releasesPage);
+    });
+
+    test('Release 请求非 200 返回结构化错误并携带状态码', () async {
+      final oldOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = oldOverrides);
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        request.response.statusCode = HttpStatus.internalServerError;
+        request.response.write('{"message":"boom"}');
+        await request.response.close();
+      });
+      final checker = AppUpdateChecker(
+        currentVersion: '0.6.0',
+        endpoint: Uri.parse('http://127.0.0.1:${server.port}/latest'),
+      );
+      try {
+        await checker.check();
+        fail('应抛出请求失败');
+      } on HttpException catch (error) {
+        // CodedHttpException 同时保留 HttpException 与结构化错误。
+        expect(error, isA<CoreStructuredError>());
+        final structured = error as CoreStructuredError;
+        expect(
+          structured.coreError.code,
+          CoreErrorCode.githubReleaseRequestFailed,
+        );
+        expect(structured.coreError.params['statusCode'], 500);
+        expect(
+          formatCoreError(error, language: DataLanguage.en),
+          'GitHub Releases request failed (500)',
         );
       }
     });

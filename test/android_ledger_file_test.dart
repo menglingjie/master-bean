@@ -120,4 +120,85 @@ void main() {
     expect(seen!.arguments['uri'], 'content://docs/primary%3Ame.bean');
     expect(utf8.decode(seen!.arguments['bytes'] as Uint8List), 'hello');
   });
+
+  test('open 返回不完整位置时抛结构化 androidFileIncompleteLocation', () async {
+    for (final map in [
+      {'name': 'me.bean', 'bytes': Uint8List(0)},
+      {'uri': 'content://x', 'bytes': Uint8List(0)},
+      {'uri': 123, 'name': 'me.bean', 'bytes': Uint8List(0)},
+      {'uri': 'content://x', 'name': 123, 'bytes': Uint8List(0)},
+    ]) {
+      messenger.setMockMethodCallHandler(channel, (call) async => map);
+      await expectLater(
+        const AndroidLedgerFileChannel().open(),
+        throwsA(
+          allOf(
+            isA<StateError>(),
+            isA<CoreStructuredError>().having(
+              (e) => e.coreError.code,
+              'code',
+              CoreErrorCode.androidFileIncompleteLocation,
+            ),
+          ),
+        ),
+        reason: '$map',
+      );
+    }
+  });
+
+  test('open 返回非法 bytes 类型时抛结构化 androidFileNoContent', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return {
+        'uri': 'content://docs/primary%3Ame.bean',
+        'name': 'me.bean',
+        'bytes': 'not-bytes',
+      };
+    });
+    await expectLater(
+      const AndroidLedgerFileChannel().open(),
+      throwsA(
+        allOf(
+          isA<StateError>(),
+          isA<CoreStructuredError>().having(
+            (e) => e.coreError.code,
+            'code',
+            CoreErrorCode.androidFileNoContent,
+          ),
+        ),
+      ),
+    );
+  });
+
+  test('read 返回 null 时抛结构化 androidFileNoContent', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async => null);
+    await expectLater(
+      const AndroidLedgerFileChannel().read(
+        Uri.parse('content://docs/primary%3Ame.bean'),
+      ),
+      throwsA(
+        allOf(
+          isA<StateError>(),
+          isA<CoreStructuredError>().having(
+            (e) => e.coreError.code,
+            'code',
+            CoreErrorCode.androidFileNoContent,
+          ),
+        ),
+      ),
+    );
+  });
+
+  test('saveAs 取消时返回 null 且不上报写入成功', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'saveAs');
+      return null;
+    });
+    expect(
+      await const AndroidLedgerFileChannel().saveAs(
+        fileName: 'main.bean',
+        text: 'text',
+      ),
+      isNull,
+    );
+  });
 }
