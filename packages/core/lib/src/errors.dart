@@ -123,8 +123,11 @@ enum CoreErrorCode {
 
   // 应用与文件（GUI 前端错误也复用同一错误模型）
   unsupportedUriLedgerRestore,
+  unsupportedIosBookmarkLedgerRestore,
   androidFileNoContent,
   androidFileIncompleteLocation,
+  iosFileNoContent,
+  iosFileIncompleteLocation,
   githubReleaseNotJsonObject,
   githubReleaseMissingTagName,
   githubReleaseRequestFailed,
@@ -583,6 +586,10 @@ String _format(String template, Map<String, Object?> params) {
     zh: '当前平台不支持恢复 URI 账本',
     en: 'This platform does not support restoring URI ledgers',
   ),
+  CoreErrorCode.unsupportedIosBookmarkLedgerRestore => (
+    zh: '当前平台不支持恢复 iOS 书签账本',
+    en: 'This platform does not support restoring iOS bookmark ledgers',
+  ),
   CoreErrorCode.androidFileNoContent => (
     zh: 'Android 文件通道未返回文件内容',
     en: 'Android file channel returned no file content',
@@ -590,6 +597,14 @@ String _format(String template, Map<String, Object?> params) {
   CoreErrorCode.androidFileIncompleteLocation => (
     zh: 'Android 文件通道返回了不完整的位置信息',
     en: 'Android file channel returned incomplete location info',
+  ),
+  CoreErrorCode.iosFileNoContent => (
+    zh: 'iOS 文件通道未返回文件内容',
+    en: 'iOS file channel returned no file content',
+  ),
+  CoreErrorCode.iosFileIncompleteLocation => (
+    zh: 'iOS 文件通道返回了不完整的位置信息',
+    en: 'iOS file channel returned incomplete location info',
   ),
   CoreErrorCode.githubReleaseNotJsonObject => (
     zh: 'GitHub Release 响应不是 JSON 对象',

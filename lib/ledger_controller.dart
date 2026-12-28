@@ -30,7 +30,11 @@ class LedgerController extends ChangeNotifier {
   /// 不能当作本地路径（file_picker 容易把缓存副本路径误当原文件）。
   Uri? contentUri;
 
-  /// SAF 文档显示名，用于标题栏（content:// 没有可直接展示的本地路径）。
+  /// iOS 原地文档的 security-scoped bookmark（base64）。非空时保存经原生通道
+  /// 写回书签指向的原文档，不写入临时副本。
+  String? iosBookmark;
+
+  /// SAF / iOS 文档显示名，用于标题栏（非本地路径没有可直接展示的路径）。
   String? displayName;
 
   /// 关键操作日志；默认全局实例（未启用时为空操作）。
@@ -40,6 +44,7 @@ class LedgerController extends ChangeNotifier {
     LedgerDocument? document,
     this.filePath,
     this.contentUri,
+    this.iosBookmark,
     this.displayName,
     AppLogger? logger,
   }) : logger = logger ?? AppLogger.instance,
@@ -796,6 +801,7 @@ class LedgerController extends ChangeNotifier {
     doc = LedgerDocument.parse('');
     filePath = null;
     contentUri = null;
+    iosBookmark = null;
     displayName = null;
     dirty = false;
     if (withDefaultAccounts) {
@@ -995,27 +1001,40 @@ class LedgerController extends ChangeNotifier {
 
   void open(String path) => openText(File(path).readAsStringSync(), path);
 
-  /// 从文本打开账本（移动端 SAF 读取后无本地路径时 path 为 null）。
-  /// Android SAF 文档额外传 [uri] 与 [name]，保存时写回该 content URI。
-  void openText(String text, String? path, {Uri? uri, String? name}) {
+  /// 从文本打开账本（移动端读取后无本地路径时 path 为 null）。
+  /// Android SAF 文档额外传 [uri] 与 [name]，保存时写回该 content URI；
+  /// iOS 原地文档传 [iosBookmark] 与 [name]，保存时写回书签指向的原文档。
+  void openText(
+    String text,
+    String? path, {
+    Uri? uri,
+    String? iosBookmark,
+    String? name,
+  }) {
     try {
       doc = LedgerDocument.parse(text);
     } on Object catch (e, st) {
       logger.error(
         'ledger.open_failed',
         e,
-        data: {'path': path, 'uri': uri?.toString()},
+        data: {
+          'path': path,
+          'uri': uri?.toString(),
+          'hasIosBookmark': iosBookmark != null,
+        },
         stackTrace: st,
       );
       rethrow;
     }
     filePath = path;
     contentUri = uri;
+    this.iosBookmark = iosBookmark;
     displayName = name;
     dirty = false;
     logger.info('ledger.open', {
       'path': path,
       'uri': uri?.toString(),
+      'hasIosBookmark': iosBookmark != null,
       'chars': text.length,
     });
     notifyListeners();
@@ -1046,19 +1065,26 @@ class LedgerController extends ChangeNotifier {
     }
     filePath = target;
     contentUri = null;
+    iosBookmark = null;
     displayName = null;
     dirty = false;
     logger.info('ledger.save', {'path': target, 'chars': text.length});
   }
 
-  /// 文件已由外部（如原生保存对话框 / SAF 内容通道）写入后，同步状态。
-  /// 移动端 SAF URI 无本地路径时 [path] 传 null；Android 传回 content [uri]。
-  void markSaved(String? path, {Uri? uri, String? name}) {
+  /// 文件已由外部（如原生保存对话框 / SAF / iOS 书签通道）写入后，同步状态。
+  /// 移动端文档无本地路径时 [path] 传 null；Android 传回 content [uri]，
+  /// iOS 传回 security-scoped [iosBookmark]。
+  void markSaved(String? path, {Uri? uri, String? iosBookmark, String? name}) {
     filePath = path;
     contentUri = uri;
+    this.iosBookmark = iosBookmark;
     displayName = name;
     dirty = false;
-    logger.info('ledger.mark_saved', {'path': path, 'uri': uri?.toString()});
+    logger.info('ledger.mark_saved', {
+      'path': path,
+      'uri': uri?.toString(),
+      'hasIosBookmark': iosBookmark != null,
+    });
     notifyListeners();
   }
 

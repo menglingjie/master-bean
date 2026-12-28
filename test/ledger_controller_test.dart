@@ -27,10 +27,11 @@ void main() {
         ),
       );
 
-      expect(
-        controller.transactions.map((e) => e.txn.date),
-        ['2026-06-12', '2026-06-10', '2026-06-08'],
-      );
+      expect(controller.transactions.map((e) => e.txn.date), [
+        '2026-06-12',
+        '2026-06-10',
+        '2026-06-08',
+      ]);
     });
 
     test('排序缓存随文档变更失效', () {
@@ -103,10 +104,10 @@ void main() {
         ),
       );
 
-      expect(
-        controller.transactions.map((e) => e.txn.narration),
-        ['后录入', '先录入'],
-      );
+      expect(controller.transactions.map((e) => e.txn.narration), [
+        '后录入',
+        '先录入',
+      ]);
     });
   });
 
@@ -400,6 +401,55 @@ void main() {
       controller.markSaved(null, uri: savedUri, name: 'new.bean');
 
       expect(controller.contentUri, savedUri);
+      expect(controller.displayName, 'new.bean');
+      expect(controller.dirty, isFalse);
+    });
+  });
+
+  group('LedgerController iOS 书签状态', () {
+    const bookmark = 'Ym9va21hcms=';
+
+    test('从书签打开时记录目标与显示名', () {
+      final controller = LedgerController();
+      controller.openText(
+        '2026-01-01 open Assets:Cash CNY\n',
+        null,
+        iosBookmark: bookmark,
+        name: 'me.bean',
+      );
+
+      expect(controller.filePath, isNull);
+      expect(controller.contentUri, isNull);
+      expect(controller.iosBookmark, bookmark);
+      expect(controller.displayName, 'me.bean');
+      expect(controller.dirty, isFalse);
+    });
+
+    test('打开本地文件或新建账本会清空 iOS 书签', () {
+      final controller = LedgerController();
+      controller.openText('', null, iosBookmark: bookmark, name: 'me.bean');
+      controller.openText('', '/tmp/main.bean');
+
+      expect(controller.filePath, '/tmp/main.bean');
+      expect(controller.iosBookmark, isNull);
+      expect(controller.displayName, isNull);
+
+      controller.openText('', null, iosBookmark: bookmark, name: 'me.bean');
+      controller.newLedger(withDefaultAccounts: false);
+
+      expect(controller.iosBookmark, isNull);
+      expect(controller.displayName, isNull);
+    });
+
+    test('markSaved 可同步 iOS 书签并清除未保存标记', () {
+      final controller = LedgerController();
+      controller.openText('', null, iosBookmark: bookmark, name: 'me.bean');
+      controller.addAccount(date: '2026-01-01', account: 'Assets:Cash');
+      expect(controller.dirty, isTrue);
+
+      controller.markSaved(null, iosBookmark: 'bmV3', name: 'new.bean');
+
+      expect(controller.iosBookmark, 'bmV3');
       expect(controller.displayName, 'new.bean');
       expect(controller.dirty, isFalse);
     });

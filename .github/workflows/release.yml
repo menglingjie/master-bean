@@ -89,6 +89,31 @@ jobs:
             build/mbean-*
           retention-days: 7
 
+  build-ios:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+      - run: flutter pub get
+      - name: 构建 iOS（未签名）
+        run: flutter build ios --release --no-codesign
+      - name: 打包未签名 IPA
+        run: |
+          rm -rf build/ios/payload
+          mkdir -p build/ios/payload/Payload
+          /usr/bin/ditto build/ios/iphoneos/Runner.app build/ios/payload/Payload/Runner.app
+          (cd build/ios/payload && /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload ../../master_bean-ios-arm64-unsigned.ipa)
+          ls -lh build/master_bean-ios-arm64-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-ios
+          path: build/master_bean-ios-arm64-unsigned.ipa
+          retention-days: 7
+
   build-android:
     needs: test
     runs-on: ubuntu-latest
@@ -141,7 +166,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [build, build-android]
+    needs: [build, build-android, build-ios]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:

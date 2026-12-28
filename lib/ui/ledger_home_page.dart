@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
@@ -8,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../android_ledger_file.dart';
 import '../app_update.dart';
+import '../ios_ledger_file.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/error_l10n.dart';
 import '../ledger_controller.dart';
@@ -63,7 +65,8 @@ class LedgerHomePage extends StatefulWidget {
   State<LedgerHomePage> createState() => _LedgerHomePageState();
 }
 
-class _LedgerHomePageState extends State<LedgerHomePage> {
+class _LedgerHomePageState extends State<LedgerHomePage>
+    with WidgetsBindingObserver {
   /// 顶部导航 tab 下标。
   static const int _tabTransactions = 0;
   static const int _tabInvestments = 1;
@@ -108,6 +111,9 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   /// Android SAF 文档读写通道；其他平台仍走 file_picker / dart:io。
   final _androidFiles = const AndroidLedgerFileChannel();
 
+  /// iOS 原地文档读写通道（security-scoped bookmark）。
+  final _iosFiles = const IosLedgerFileChannel();
+
   /// 时间筛选默认当前自然月（概览默认选中当前月）；null = 全部月份。
   late String? _month = _currentMonth();
   String _query = '';
@@ -118,9 +124,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   @override
   void initState() {
     super.initState();
-    // 自动保存写回：Android SAF 文档没有本地路径，需经平台通道异步写入；
-    // 其他平台 saveExternal 保持 null（本地路径由控制器同步写盘）。
-    controller.saveExternal = _writeBackAndroidDocument;
+    WidgetsBinding.instance.addObserver(this);
+    // 自动保存写回：Android SAF / iOS 书签文档没有本地路径，需经平台通道
+    // 异步写入；桌面端 saveExternal 不会被调用（本地路径由控制器同步写盘）。
+    controller.saveExternal = _writeBackMobileDocument;
     _resetReportRangeToDefault();
     _trackedDoc = controller.doc;
     controller.addListener(_onLedgerChanged);
@@ -134,8 +141,16 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     controller.removeListener(_onLedgerChanged);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_reloadIosLedgerIfChanged());
+    }
   }
 
   /// 报表默认范围：当前自然月有交易则选当月，否则不限（全部时间）。
@@ -188,12 +203,65 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     }
   }
 
-  /// 写回当前打开的 SAF 原文档；无 SAF 目标时返回 false（保持未保存标记）。
-  Future<bool> _writeBackAndroidDocument(String text) async {
+  /// 写回当前打开的 Android SAF / iOS 书签原文档；
+  /// 无外部目标时返回 false（保持未保存标记）。
+  Future<bool> _writeBackMobileDocument(String text) async {
     final uri = controller.contentUri;
-    if (uri == null) return false;
-    await _androidFiles.write(uri, text);
-    return true;
+    if (uri != null) {
+      await _androidFiles.write(uri, text);
+      return true;
+    }
+    final bookmark = controller.iosBookmark;
+    if (bookmark != null) {
+      await _iosFiles.write(bookmark, text);
+      return true;
+    }
+    return false;
+  }
+
+  /// iOS 回到前台时检查原文档是否被其他应用（如 Working Copy pull）修改。
+  /// 有未保存改动时只提示、不自动替换，避免覆盖用户正在编辑的内容。
+  Future<void> _reloadIosLedgerIfChanged() async {
+    final bookmark = controller.iosBookmark;
+    if (bookmark == null) return;
+    final IosLedgerFile file;
+    try {
+      file = await _iosFiles.read(bookmark);
+    } on Object catch (e, st) {
+      AppLogger.instance.error('ledger.refresh_failed', e, stackTrace: st);
+      return;
+    }
+    if (!mounted || controller.iosBookmark != bookmark) return;
+
+    final currentText = controller.doc.toText();
+    if (file.text == currentText) {
+      // 书签被系统刷新（stale）时同步保存新书签。
+      if (file.bookmark != bookmark) {
+        controller.markSaved(
+          null,
+          iosBookmark: file.bookmark,
+          name: controller.displayName ?? file.name,
+        );
+      }
+      return;
+    }
+    if (controller.dirty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.tr('检测到账本文件已在其他应用中修改；当前有未保存改动，未自动重新加载')),
+        ),
+      );
+      return;
+    }
+    controller.openText(
+      file.text,
+      null,
+      iosBookmark: file.bookmark,
+      name: file.name,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.tr('检测到账本文件已在其他应用中修改，已重新加载'))),
+    );
   }
 
   /// 当前自然月 key（YYYY-MM）。
@@ -889,8 +957,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
 
   Future<void> _open() async {
     try {
-      // Android 必须保留 SAF 的 content:// 目标；file_picker 返回的是缓存副本，
-      // 写缓存副本不会改动用户选中的原文件。
+      // Android 必须保留 SAF 的 content:// 目标；iOS 必须原地打开并保存
+      // security-scoped bookmark；file_picker 在这两个平台返回的都是临时副本。
       if (defaultTargetPlatform == TargetPlatform.android) {
         final opened = await _androidFiles.open();
         if (opened == null || !mounted) return;
@@ -910,6 +978,24 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         );
         return;
       }
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final opened = await _iosFiles.open();
+        if (opened == null || !mounted) return;
+        if (!isSupportedLedgerFileName(opened.name)) {
+          _showError(
+            context.tr('打开失败'),
+            context.tr('请选择 .bean、.beancount 或 .txt 账本文件'),
+          );
+          return;
+        }
+        controller.openText(
+          opened.text,
+          null,
+          iosBookmark: opened.bookmark,
+          name: opened.name,
+        );
+        return;
+      }
       final file = await FilePicker.pickFile(
         dialogTitle: context.tr('打开账本'),
         type: FileType.custom,
@@ -920,7 +1006,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
       if (path != null) {
         controller.open(path);
       } else {
-        // 无本地路径时按内容读取（如 iOS 文件提供方）。
+        // 无本地路径时按内容读取。
         final bytes = await file.readAsBytes();
         if (!mounted) return;
         controller.openText(utf8.decode(bytes), null);
@@ -933,6 +1019,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
   Future<void> _save({bool saveAs = false}) async {
     try {
       final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+      final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
       final text = controller.doc.toText();
       if (isAndroid && !saveAs && controller.contentUri != null) {
         // 写回用户打开的 SAF 原文档，而不是应用缓存里的副本。
@@ -940,6 +1027,15 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         controller.markSaved(
           null,
           uri: controller.contentUri,
+          name: controller.displayName,
+        );
+      } else if (isIOS && !saveAs && controller.iosBookmark != null) {
+        // 原地写回 Working Copy / iCloud 等文件提供方中的原文档。
+        final bookmark = controller.iosBookmark!;
+        await _iosFiles.write(bookmark, text);
+        controller.markSaved(
+          null,
+          iosBookmark: bookmark,
           name: controller.displayName,
         );
       } else if (saveAs || controller.filePath == null) {
@@ -950,6 +1046,17 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
           );
           if (saved == null) return;
           controller.markSaved(null, uri: saved.uri, name: saved.name);
+        } else if (isIOS) {
+          final saved = await _iosFiles.saveAs(
+            fileName: 'main.bean',
+            text: text,
+          );
+          if (saved == null) return;
+          controller.markSaved(
+            null,
+            iosBookmark: saved.bookmark,
+            name: saved.name,
+          );
         } else {
           // file_picker v13：saveFile 直接写入字节内容，返回保存位置
           final uri = await FilePicker.saveFile(
