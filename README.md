@@ -79,7 +79,7 @@ GUI 每次启动后会异步检查 [GitHub Releases](https://github.com/mengling
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK、iOS 未签名 IPA + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.11.0**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
+从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK、iOS 未签名 IPA + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.12.0**：Linux x86_64 / Windows x86_64 / macOS / Android arm64 / iOS（未签名 IPA）。
 
 **iOS 安装说明**：CI 会随 Release 提供 `master_bean-ios-arm64-unsigned.ipa`，该包未签名，无法直接安装到 iPhone；需使用 Sideloadly / AltStore 等工具以你的 Apple ID 签名后侧载，或在 Mac 上用 Xcode 打开 `ios/Runner.xcworkspace` 编译安装。免费 Apple ID 签名的应用 7 天后需重新签名；安装后可通过 Working Copy 打开仓库中的账本原地编辑并 Git 同步。
 
