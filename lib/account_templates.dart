@@ -2,26 +2,43 @@ import 'package:master_bean_core/master_bean_core.dart';
 
 /// 常用账户模板：仅用于新建账本初始化与"添加账户"对话框。
 /// 别名（label）会以 `name` meta 写入账本 open 指令，之后完全以账本为准，
-/// 用户可在账户页修改，不依赖本模板。
+/// 用户可在账户页修改，不依赖本模板。新建账本时按创建时的界面语言选择别名
+/// （英文界面写英文，中文界面保持中文，见 ADR-0022）。
 class AccountTemplate {
   final String account;
   final String label;
+  final String? labelEn;
   final String currency;
 
-  const AccountTemplate(this.account, this.label, {this.currency = 'CNY'});
+  const AccountTemplate(
+    this.account,
+    this.label, {
+    this.labelEn,
+    this.currency = 'CNY',
+  });
+
+  /// 按创建时语言返回写入账本的默认别名；未知语言回退中文。
+  String labelFor(String? languageCode) =>
+      DataLanguage.fromCode(languageCode).isEnglish
+      ? (labelEn ?? label)
+      : label;
 }
 
 const defaultAccountTemplates = [
-  AccountTemplate('Assets:Cash', '现金'),
-  AccountTemplate('Assets:Bank', '银行卡'),
-  AccountTemplate('Liabilities:CreditCard', '信用卡'),
-  AccountTemplate('Expenses:Food', '餐饮'),
-  AccountTemplate('Expenses:Transport', '交通'),
-  AccountTemplate('Expenses:Shopping', '购物'),
-  AccountTemplate('Expenses:Housing', '居住'),
-  AccountTemplate('Expenses:Entertainment', '娱乐'),
-  AccountTemplate('Income:Salary', '工资'),
-  AccountTemplate('Equity:Opening-Balances', '期初余额'),
+  AccountTemplate('Assets:Cash', '现金', labelEn: 'Cash'),
+  AccountTemplate('Assets:Bank', '银行卡', labelEn: 'Bank card'),
+  AccountTemplate('Liabilities:CreditCard', '信用卡', labelEn: 'Credit card'),
+  AccountTemplate('Expenses:Food', '餐饮', labelEn: 'Dining'),
+  AccountTemplate('Expenses:Transport', '交通', labelEn: 'Transport'),
+  AccountTemplate('Expenses:Shopping', '购物', labelEn: 'Shopping'),
+  AccountTemplate('Expenses:Housing', '居住', labelEn: 'Housing'),
+  AccountTemplate('Expenses:Entertainment', '娱乐', labelEn: 'Entertainment'),
+  AccountTemplate('Income:Salary', '工资', labelEn: 'Salary'),
+  AccountTemplate(
+    'Equity:Opening-Balances',
+    '期初余额',
+    labelEn: 'Opening balance',
+  ),
 ];
 
 /// beancount 五种根账户的固定中文名称。

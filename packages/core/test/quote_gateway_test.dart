@@ -333,4 +333,149 @@ void main() {
       expect(await client.fetch(const []), isA<QuoteFetchResult>());
     });
   });
+
+  group('行情网关异常与容错边界', () {
+    test('非 JSON 文本与 JSON 数组响应抛出结构化错误', () async {
+      for (final body in ['not json', '[]', 'null', '"text"']) {
+        final client = QuoteGatewayClient(
+          config: config(),
+          httpGet: (uri, headers) async => body,
+        );
+        try {
+          await client.fetch(['SH-600519']);
+          fail('应拒绝非对象响应: $body');
+        } on QuoteGatewayException catch (error) {
+          expect(error, isA<CoreStructuredError>());
+          expect(
+            (error as CoreStructuredError).coreError.code,
+            CoreErrorCode.quoteResponseNotJsonObject,
+            reason: body,
+          );
+        }
+      }
+    });
+
+    test('坏字段类型不会拖垮整批或抛出未捕获异常', () async {
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async => jsonEncode({
+          'asOf': 123,
+          'quotes': [
+            'not-a-map',
+            {'symbol': 123, 'price': '1', 'currency': 'CNY', 'date': '2026-12-11'},
+            {
+              'symbol': 'SH-600519',
+              'price': '1700',
+              'currency': 'CNY',
+              'date': '2026-12-11',
+            },
+          ],
+          'errors': [
+            'not-a-map',
+            {'symbol': 123, 'reason': 'x'},
+            {'symbol': 'FUND-000001', 'reason': 42},
+            {'symbol': 'FUND-000002', 'reason': '  '},
+          ],
+          'meta': {'latencyMs': 'slow'},
+        }),
+      );
+      final result = await client.fetch(['SH-600519']);
+      expect(result.quotes.keys, ['SH-600519']);
+      expect(result.errors, {
+        'FUND-000001': 'unknown',
+        'FUND-000002': 'unknown',
+      });
+      expect(result.asOf, isNull);
+      expect(result.latencyMs, isNull);
+      expect(result.isEmpty, isFalse);
+    });
+
+    test('不同原始写法归一化为同一请求代码并映射回所有原始键', () async {
+      Uri? requested;
+      final client = QuoteGatewayClient(
+        config: config(),
+        httpGet: (uri, headers) async {
+          requested = uri;
+          return jsonEncode({
+            'quotes': [
+              {
+                'symbol': 'HK-01810',
+                'price': '40',
+                'currency': 'HKD',
+                'date': '2026-12-11',
+              },
+            ],
+          });
+        },
+      );
+      final result = await client.fetch([
+        ' HK-1810 ',
+        'hk-01810',
+        '',
+        'HK-1810',
+      ]);
+      expect(requested!.queryParameters['symbols'], 'HK-01810');
+      expect(result.quotes.keys, containsAll(['HK-1810', 'hk-01810']));
+      expect(result.quotes.values, hasLength(2));
+      expect(result.quotes['HK-1810']!.price.toPlainString(), '40');
+      expect(result.quotes['hk-01810']!.price.toPlainString(), '40');
+    });
+
+    test('QuoteFetchResult.isEmpty 与默认字段', () {
+      expect(const QuoteFetchResult().isEmpty, isTrue);
+      expect(
+        QuoteFetchResult(
+          quotes: {
+            'A': GatewayQuote(
+              symbol: 'A',
+              name: 'A',
+              price: Decimal.fromInt(0),
+              currency: 'CNY',
+              date: '2026-01-01',
+              source: 'x',
+            ),
+          },
+        ).isEmpty,
+        isFalse,
+      );
+      expect(
+        const QuoteFetchResult(errors: {'A': 'request_failed'}).isEmpty,
+        isFalse,
+      );
+    });
+
+    test('GatewayQuote 缺失字段与非法日期返回结构化 FormatException', () {
+      final missing = () {
+        try {
+          GatewayQuote.fromJson(const {'symbol': 'A', 'price': '1'});
+        } on Object catch (error) {
+          return error;
+        }
+        fail('应抛出 FormatException');
+      }();
+      expect(missing, isA<FormatException>());
+      expect(
+        (missing as CoreStructuredError).coreError.code,
+        CoreErrorCode.quoteMissingFields,
+      );
+
+      final badDate = () {
+        try {
+          GatewayQuote.fromJson(const {
+            'symbol': 'A',
+            'price': '1',
+            'currency': 'CNY',
+            'date': '2026-02-30',
+          });
+        } on Object catch (error) {
+          return error;
+        }
+        fail('应抛出 FormatException');
+      }();
+      expect(
+        (badDate as CoreStructuredError).coreError.code,
+        CoreErrorCode.quoteInvalidDate,
+      );
+    });
+  });
 }

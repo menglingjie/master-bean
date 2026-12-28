@@ -119,6 +119,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
   String _type = 'stock';
   var _byAmount = false;
   String? _error;
+  String _languageCode = 'zh';
 
   bool get _isBuy => widget.action == InvestmentEditorAction.buy;
   bool get _isSell => widget.action == InvestmentEditorAction.sell;
@@ -171,6 +172,12 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
     }
     _price.text = _referencePriceText(_selectedCommodity) ?? '';
     _cashAccount = _defaultCashAccount();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _languageCode = context.dataLanguageCode;
   }
 
   /// 表单预填价：最新 price/净值优先，其次最近一次买入成本；都没有返回 null。
@@ -314,7 +321,10 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
             date: _date.text,
             account: '$broker:Cash',
             currencies: [_currency],
-            name: '${_brokerName.text.trim()}现金',
+            name: DataLanguage.fromCode(_languageCode).pick(
+              zh: '${_brokerName.text.trim()}现金',
+              en: '${_brokerName.text.trim()} Cash',
+            ),
           ),
         );
       }
@@ -427,7 +437,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         fee: _decimal(_fee),
         payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
         narration: _narration.text.trim().isEmpty
-            ? '买入 $_selectedSecurityName'
+            ? '${context.tr('买入')} $_selectedSecurityName'
             : _narration.text.trim(),
       );
     } on Object {
@@ -463,7 +473,7 @@ class _InvestmentEditorPageState extends State<InvestmentEditorPage> {
         fee: _decimal(_fee),
         payee: _payee.text.trim().isEmpty ? null : _payee.text.trim(),
         narration: _narration.text.trim().isEmpty
-            ? '卖出 $_selectedSecurityName'
+            ? '${context.tr('卖出')} $_selectedSecurityName'
             : _narration.text.trim(),
       );
     } on Object {

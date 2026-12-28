@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:master_bean_core/master_bean_core.dart';
 
 /// Android SAF 账本文档：content:// URI、显示名与解码后的文本。
 class AndroidLedgerFile {
@@ -40,7 +41,9 @@ class AndroidLedgerFileChannel {
       'uri': uri.toString(),
     });
     if (map == null) {
-      throw StateError('Android 文件通道未返回文件内容');
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.androidFileNoContent),
+      );
     }
     return _decodeFile(map);
   }
@@ -71,7 +74,9 @@ class AndroidLedgerFileChannel {
     final target = _decodeTarget(map);
     final bytes = map['bytes'];
     if (bytes is! Uint8List) {
-      throw StateError('Android 文件通道未返回文件内容');
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.androidFileNoContent),
+      );
     }
     return AndroidLedgerFile(
       uri: target.uri,
@@ -84,7 +89,9 @@ class AndroidLedgerFileChannel {
     final uri = map['uri'];
     final name = map['name'];
     if (uri is! String || name is! String) {
-      throw StateError('Android 文件通道返回了不完整的位置信息');
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.androidFileIncompleteLocation),
+      );
     }
     return (uri: Uri.parse(uri), name: name);
   }

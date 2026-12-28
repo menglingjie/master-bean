@@ -358,5 +358,68 @@ void main() {
       expect(income['CNY']!.toPlainString(), '-1000');
       expect(income['USD']!.toPlainString(), '-100');
     });
+
+    test('from 晚于 to 时返回空报表', () {
+      final report = LedgerReport.build(
+        LedgerDocument.parse(
+          '2026-01-02 * "午餐"\n'
+          '  Expenses:Food  10 CNY\n'
+          '  Assets:Cash  -10 CNY\n',
+        ),
+        from: DateTime(2026, 2, 1),
+        to: DateTime(2026, 1, 1),
+      );
+      expect(report.lines, isEmpty);
+      expect(report.trialResiduals, isEmpty);
+      expect(report.unbalancedCount, 0);
+      expect(report.complexCount, 0);
+    });
+
+    test('范围过滤同样限制不平衡与 complex 计数', () {
+      final doc = LedgerDocument.parse(
+        '2026-01-02 * "范围内不平衡"\n'
+        '  Expenses:Food  10 CNY\n'
+        '  Assets:Cash  -9 CNY\n'
+        '2026-02-02 * "范围外 complex"\n'
+        '  Assets:Stock  1 AAPL {{10 USD}}\n'
+        '  Assets:Cash  -10 USD\n',
+      );
+      final january = LedgerReport.build(
+        doc,
+        from: DateTime(2026, 1, 1),
+        to: DateTime(2026, 1, 31),
+      );
+      expect(january.unbalancedCount, 1);
+      expect(january.complexCount, 0);
+      expect(january.trialResiduals['CNY']!.toPlainString(), '1');
+
+      final february = LedgerReport.build(
+        doc,
+        from: DateTime(2026, 2, 1),
+        to: DateTime(2026, 2, 28),
+      );
+      expect(february.unbalancedCount, 0);
+      expect(february.complexCount, 1);
+      expect(february.lines, isEmpty);
+    });
+
+    test('ReportLine.negated 与 LedgerReport.negate 取负且不修改原值', () {
+      final amounts = {
+        'CNY': Decimal.parse('10'),
+        'USD': Decimal.parse('-2.5'),
+      };
+      final line = ReportLine('Assets:Cash', amounts);
+      final negated = line.negated();
+      expect(negated.account, 'Assets:Cash');
+      expect(negated.amounts['CNY']!.toPlainString(), '-10');
+      expect(negated.amounts['USD']!.toPlainString(), '2.5');
+      expect(amounts['CNY']!.toPlainString(), '10');
+
+      final negatedMap = LedgerReport.negate(amounts);
+      expect(negatedMap['CNY']!.toPlainString(), '-10');
+      expect(negatedMap['USD']!.toPlainString(), '2.5');
+      expect(amounts['USD']!.toPlainString(), '-2.5');
+      expect(LedgerReport.negate(const {}), isEmpty);
+    });
   });
 }

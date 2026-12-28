@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:master_bean_core/master_bean_core.dart';
 
 /// iOS 原地账本文档：安全作用域书签、显示名与解码后的文本。
 class IosLedgerFile {
@@ -41,7 +42,7 @@ class IosLedgerFileChannel {
       'bookmark': bookmark,
     });
     if (map == null) {
-      throw StateError('iOS 文件通道未返回文件内容');
+      throw CodedStateError(const CoreError(CoreErrorCode.iosFileNoContent));
     }
     return _decodeFile(map);
   }
@@ -76,7 +77,7 @@ class IosLedgerFileChannel {
     final target = _decodeTarget(map);
     final bytes = map['bytes'];
     if (bytes is! Uint8List) {
-      throw StateError('iOS 文件通道未返回文件内容');
+      throw CodedStateError(const CoreError(CoreErrorCode.iosFileNoContent));
     }
     return IosLedgerFile(
       bookmark: target.bookmark,
@@ -91,7 +92,9 @@ class IosLedgerFileChannel {
     final bookmark = map['bookmark'];
     final name = map['name'];
     if (bookmark is! String || bookmark.isEmpty || name is! String) {
-      throw StateError('iOS 文件通道返回了不完整的位置信息');
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.iosFileIncompleteLocation),
+      );
     }
     return (bookmark: bookmark, name: name);
   }

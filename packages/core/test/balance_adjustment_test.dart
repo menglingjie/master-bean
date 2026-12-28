@@ -353,4 +353,118 @@ void main() {
       explicit,
     );
   });
+
+  test('默认摘要按 languageCode 生成英文，显式摘要与默认中文保持不变', () {
+    final doc = LedgerDocument.parse(book);
+    doc.appendOpen(date: '2026-01-01', account: 'Assets:NewAccount');
+
+    final openingEn = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:NewAccount',
+      date: '2026-01-01',
+      actualAmounts: {'CNY': Decimal.fromInt(500)},
+      languageCode: 'en',
+    );
+    expect(openingEn.narration, 'Opening balance');
+
+    final adjustmentEn = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(20020)},
+      languageCode: 'en-US',
+    );
+    expect(adjustmentEn.narration, 'Balance adjustment');
+
+    final custom = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(20020)},
+      narration: 'Custom narration',
+      languageCode: 'en',
+    );
+    expect(custom.narration, 'Custom narration');
+
+    final openingZh = buildBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:NewAccount',
+      date: '2026-01-01',
+      actualAmounts: {'CNY': Decimal.fromInt(500)},
+    );
+    expect(openingZh.narration, '期初余额');
+  });
+
+  test('负债账户展示口径与未调整币种展示均取正', () {
+    final doc = LedgerDocument.parse(
+      '2026-01-01 open Liabilities:CreditCard\n'
+      '2026-01-05 * "刷卡"\n'
+      '  Expenses:Shopping  100 CNY\n'
+      '  Liabilities:CreditCard  -100 CNY\n'
+      '2026-01-06 * "美元消费"\n'
+      '  Expenses:Travel  20 USD\n'
+      '  Liabilities:CreditCard  -20 USD\n',
+    );
+    final plan = planBalanceAdjustment(
+      doc: doc,
+      account: 'Liabilities:CreditCard',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(150)},
+      negated: true,
+    );
+    expect(plan.displayBookBalances['CNY']!.toPlainString(), '100');
+    expect(plan.displayBookBalances['USD']!.toPlainString(), '20');
+    expect(plan.displayDifferences['CNY']!.toPlainString(), '50');
+    expect(plan.unadjustedBalances['USD']!.toPlainString(), '-20');
+    expect(plan.displayUnadjustedBalances['USD']!.toPlainString(), '20');
+    expect(plan.bookBalances['CNY']!.toPlainString(), '-100');
+    expect(plan.differences['CNY']!.toPlainString(), '-50');
+    expect(checkBalance(plan.transaction!).balanced, isTrue);
+  });
+
+  test('部分更新空映射不生成调整，但保留未调整币种提示', () {
+    final doc = LedgerDocument.parse(
+      '2026-01-01 open Assets:Bank\n'
+      '2026-01-02 * "工资"\n'
+      '  Assets:Bank  100 CNY\n'
+      '  Equity:Opening-Balances  -100 CNY\n',
+    );
+    final plan = planBalanceAdjustment(
+      doc: doc,
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: const {},
+    );
+    expect(plan.hasAdjustment, isFalse);
+    expect(plan.transaction, isNull);
+    expect(plan.unadjustedBalances['CNY']!.toPlainString(), '100');
+  });
+
+  test('非法账户路径返回 invalidAccount 而非 accountNotOpen', () {
+    try {
+      planBalanceAdjustment(
+        doc: LedgerDocument.parse(book),
+        account: 'Foo:Bar',
+        date: '2026-02-01',
+        actualAmounts: const {},
+      );
+      fail('应拒绝非法账户');
+    } on ArgumentError catch (error) {
+      expect(
+        (error as CoreStructuredError).coreError.code,
+        CoreErrorCode.invalidAccount,
+      );
+    }
+  });
+
+  test('显式空摘要按传入值保留，不覆盖为默认摘要', () {
+    final txn = buildBalanceAdjustment(
+      doc: LedgerDocument.parse(book),
+      account: 'Assets:Bank',
+      date: '2026-02-01',
+      actualAmounts: {'CNY': Decimal.fromInt(20020)},
+      narration: '',
+    );
+    expect(txn.narration, '');
+  });
 }

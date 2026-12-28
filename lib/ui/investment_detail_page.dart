@@ -358,18 +358,24 @@ class InvestmentDetailPage extends StatelessWidget {
     };
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs),
-      child: Row(
-        children: [
-          Text(label),
-          const Spacer(),
-          AmountText.multi(
-            display,
-            key: Key(rowKey),
-            tone: tone,
-            showSign: colored && !mixed,
-            style: colored ? AppText.amountMd(color) : null,
-          ),
-        ],
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            Text(label),
+            AmountText.multi(
+              display,
+              key: Key(rowKey),
+              tone: tone,
+              showSign: colored && !mixed,
+              style: colored ? AppText.amountMd(color) : null,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -386,39 +392,51 @@ class InvestmentDetailPage extends StatelessWidget {
     if (value == null) {
       return Padding(
         padding: const EdgeInsets.only(top: AppSpacing.xs),
-        child: Row(
-          children: [
-            Text(label),
-            const Spacer(),
-            Text(
-              unconvertedLabel ?? context.tr('未折算'),
-              key: const Key('detail_unrealized_gain_unconverted'),
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: colors.muted),
-            ),
-          ],
+        child: SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Text(label),
+              Text(
+                unconvertedLabel ?? context.tr('未折算'),
+                key: const Key('detail_unrealized_gain_unconverted'),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: colors.muted),
+              ),
+            ],
+          ),
         ),
       );
     }
     final negative = value.isNegative;
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs),
-      child: Row(
-        children: [
-          Text(label),
-          const Spacer(),
-          AmountText(
-            colored ? value.abs : value,
-            currency: currency,
-            tone: colored
-                ? (negative ? AmountTone.expense : AmountTone.income)
-                : AmountTone.neutral,
-            showSign: colored,
-            style: colored
-                ? AppText.amountMd(negative ? colors.expense : colors.income)
-                : null,
-          ),
-        ],
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            Text(label),
+            AmountText(
+              colored ? value.abs : value,
+              currency: currency,
+              tone: colored
+                  ? (negative ? AmountTone.expense : AmountTone.income)
+                  : AmountTone.neutral,
+              showSign: colored,
+              style: colored
+                  ? AppText.amountMd(negative ? colors.expense : colors.income)
+                  : null,
+            ),
+          ],
+        ),
       ),
     );
   }

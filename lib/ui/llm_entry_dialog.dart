@@ -118,7 +118,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
   }) async {
     final config = LlmConfig.load();
     if (config == null) {
-      throw StateError(context.tr('未配置 LLM，请先在设置中填写 API 地址与模型'));
+      throw CodedStateError(const CoreError(CoreErrorCode.llmNotConfigured));
     }
     return LlmClient(
       config,
@@ -127,6 +127,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
       input,
       accounts: widget.accounts,
       allowUnmaskedOnMaskFailure: allowUnmaskedOnMaskFailure,
+      languageCode: context.dataLanguageCode,
     );
   }
 
@@ -144,6 +145,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
         final theme = Theme.of(dialogContext);
         return AlertDialog(
           key: const Key('llm_mask_dialog'),
+          scrollable: true,
           title: Text(context.tr('已暂停发送：有内容无法安全脱敏')),
           content: SizedBox(
             width: 420,
@@ -161,7 +163,7 @@ class _LlmEntrySheetState extends State<LlmEntrySheet> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppSpacing.xs),
                       child: Text(
-                        '· ${context.localizeCoreMessage(issue.message)}',
+                        '· ${context.localizeMaskIssue(issue)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.error,
                         ),

@@ -217,12 +217,19 @@ class _AccountNameEditorState extends State<AccountNameEditor> {
   Future<AccountNameSuggestion> _defaultSuggestion(String input) {
     final config = LlmConfig.load();
     if (config == null) {
-      throw StateError(context.tr('未配置 LLM，请先在设置中填写 API 地址与模型'));
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.llmNotConfigured),
+      );
     }
+    final languageCode = context.dataLanguageCode;
     return LlmClient(
       config,
       sessionId: LlmSessionId.forFeature(LlmSessionId.accountNameFeature),
-    ).suggestAccountName(input, accounts: widget.accounts);
+    ).suggestAccountName(
+      input,
+      accounts: widget.accounts,
+      languageCode: languageCode,
+    );
   }
 
   Widget _buildAiAssistant(BuildContext context) {

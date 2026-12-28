@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'app_config.dart';
+import 'data_language.dart';
 import 'decimal.dart';
+import 'errors.dart';
 import 'iso_date.dart';
 
 /// 行情网关配置（可选）。
@@ -106,7 +108,9 @@ final class QuoteGatewayConfig {
 
   Uri quotesUri(Iterable<String> symbols) {
     if (!isConfigured) {
-      throw const QuoteGatewayException('行情网关未配置或已关闭');
+      throw const QuoteGatewayException.fromCore(
+        CoreError(CoreErrorCode.quoteGatewayNotConfigured),
+      );
     }
     return Uri.parse('$normalizedEndpoint/v1/quotes')
         .replace(queryParameters: {'symbols': symbols.join(',')});
@@ -141,14 +145,20 @@ final class GatewayQuote {
     final currency = (json['currency'] as String? ?? '').trim();
     final date = (json['date'] as String? ?? '').trim();
     if (symbol.isEmpty || priceText.isEmpty || currency.isEmpty) {
-      throw const FormatException('quote 缺少 symbol/price/currency');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.quoteMissingFields),
+      );
     }
     if (!isValidIsoDate(date)) {
-      throw FormatException('quote 日期非法: $date');
+      throw CodedFormatException(
+        CoreError(CoreErrorCode.quoteInvalidDate, {'date': date}),
+      );
     }
     final price = Decimal.parse(priceText);
     if (price.compareTo(Decimal.fromInt(0)) <= 0) {
-      throw FormatException('quote 价格必须大于零: $priceText');
+      throw CodedFormatException(
+        CoreError(CoreErrorCode.quotePriceMustBePositive, {'price': priceText}),
+      );
     }
     final fetchedAt = (json['fetchedAt'] as String? ?? '').trim();
     return GatewayQuote(
@@ -184,15 +194,37 @@ final class QuoteFetchResult {
   bool get isEmpty => quotes.isEmpty && errors.isEmpty;
 }
 
-final class QuoteGatewayException implements Exception {
-  final String message;
+final class QuoteGatewayException implements Exception, CoreStructuredError {
+  final String? _rawMessage;
+  final CoreError? _coreError;
   final int? statusCode;
 
-  const QuoteGatewayException(this.message, {this.statusCode});
+  /// 兼容旧调用方：直接传入中文文案（未知/旧异常回退原文，不做正则翻译）。
+  const QuoteGatewayException(String message, {this.statusCode})
+    : _rawMessage = message,
+      _coreError = null;
+
+  /// 结构化错误：按错误码与参数在中英文间本地化。
+  const QuoteGatewayException.fromCore(CoreError error, {this.statusCode})
+    : _rawMessage = null,
+      _coreError = error;
 
   @override
-  String toString() =>
-      statusCode == null ? message : '$message (HTTP $statusCode)';
+  CoreError get coreError =>
+      _coreError ??
+      CoreError(CoreErrorCode.rawMessage, {'message': _rawMessage ?? ''});
+
+  String get message => _coreError?.zhMessage ?? _rawMessage ?? '';
+
+  @override
+  String messageIn(DataLanguage language) {
+    final core = _coreError;
+    final base = core != null ? core.messageIn(language) : (_rawMessage ?? '');
+    return statusCode == null ? base : '$base (HTTP $statusCode)';
+  }
+
+  @override
+  String toString() => messageIn(DataLanguage.zh);
 }
 
 typedef QuoteHttpGetter = Future<String> Function(
@@ -237,7 +269,9 @@ final class QuoteGatewayClient {
         .toList();
     if (list.isEmpty) return const QuoteFetchResult();
     if (!config.isConfigured) {
-      throw const QuoteGatewayException('行情网关未配置或已关闭');
+      throw const QuoteGatewayException.fromCore(
+        CoreError(CoreErrorCode.quoteGatewayNotConfigured),
+      );
     }
     final quotes = <String, GatewayQuote>{};
     final errors = <String, String>{};
@@ -312,40 +346,59 @@ final class QuoteGatewayClient {
 
   Future<QuoteFetchResult> _fetchBatch(List<String> batch) async {
     final text = await _httpGet(config.quotesUri(batch), _headers());
-    final decoded = jsonDecode(text);
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(text);
+    } on FormatException {
+      throw const QuoteGatewayException.fromCore(
+        CoreError(CoreErrorCode.quoteResponseNotJsonObject),
+      );
+    }
     if (decoded is! Map<String, dynamic>) {
-      throw const QuoteGatewayException('行情网关响应不是 JSON 对象');
+      throw const QuoteGatewayException.fromCore(
+        CoreError(CoreErrorCode.quoteResponseNotJsonObject),
+      );
     }
     final quotes = <String, GatewayQuote>{};
     final errors = <String, String>{};
+    String? symbolOf(Object? item) {
+      if (item is! Map) return null;
+      final raw = item['symbol'];
+      if (raw is! String) return null;
+      final symbol = raw.trim();
+      return symbol.isEmpty ? null : symbol;
+    }
+
     final rawQuotes = decoded['quotes'];
     if (rawQuotes is List) {
       for (final item in rawQuotes) {
-        if (item is! Map<String, dynamic>) continue;
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
         try {
-          final quote = GatewayQuote.fromJson(item);
+          final quote = GatewayQuote.fromJson(map);
           quotes[quote.symbol] = quote;
         } on Object {
           // 单个坏数据只影响该证券，不拖垮整批。
-          final symbol = (item['symbol'] as String? ?? '').trim();
-          if (symbol.isNotEmpty) errors[symbol] = 'parse_error';
+          final symbol = symbolOf(item);
+          if (symbol != null) errors[symbol] = 'parse_error';
         }
       }
     }
     final rawErrors = decoded['errors'];
     if (rawErrors is List) {
       for (final item in rawErrors) {
-        if (item is! Map<String, dynamic>) continue;
-        final symbol = (item['symbol'] as String? ?? '').trim();
-        if (symbol.isEmpty) continue;
-        errors[symbol] = (item['reason'] as String? ?? 'unknown').trim();
+        final symbol = symbolOf(item);
+        if (symbol == null) continue;
+        final rawReason = (item as Map)['reason'];
+        final reason = rawReason is String ? rawReason.trim() : 'unknown';
+        errors[symbol] = reason.isEmpty ? 'unknown' : reason;
       }
     }
     final meta = decoded['meta'];
-    final latency = meta is Map<String, dynamic>
-        ? (meta['latencyMs'] as num?)?.toInt()
-        : null;
-    final asOf = (decoded['asOf'] as String? ?? '').trim();
+    final rawLatency = meta is Map ? meta['latencyMs'] : null;
+    final latency = rawLatency is num ? rawLatency.toInt() : null;
+    final rawAsOf = decoded['asOf'];
+    final asOf = rawAsOf is String ? rawAsOf.trim() : '';
     return QuoteFetchResult(
       asOf: asOf.isEmpty ? null : asOf,
       quotes: quotes,
@@ -382,20 +435,26 @@ final class QuoteGatewayClient {
           .join()
           .timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        var message = '行情网关请求失败';
+        var error = const CoreError(CoreErrorCode.quoteGatewayRequestFailed);
         try {
           final decoded = jsonDecode(text);
           if (decoded is Map) {
-            final error = decoded['error'];
-            final detail = error is Map ? error['message'] : null;
+            final body = decoded['error'];
+            final detail = body is Map ? body['message'] : null;
             if (detail is String && detail.trim().isNotEmpty) {
-              message = '$message：${detail.trim()}';
+              error = CoreError(
+                CoreErrorCode.quoteGatewayRequestFailedWithDetail,
+                {'detail': detail.trim()},
+              );
             }
           }
         } on Object {
           // 错误响应不是 JSON 时，仍保留状态码。
         }
-        throw QuoteGatewayException(message, statusCode: response.statusCode);
+        throw QuoteGatewayException.fromCore(
+          error,
+          statusCode: response.statusCode,
+        );
       }
       return text;
     } finally {

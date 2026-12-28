@@ -3,6 +3,7 @@ import 'amount.dart';
 import 'beancount_string.dart';
 import 'decimal.dart';
 import 'entries.dart';
+import 'errors.dart';
 import 'formatter.dart';
 import 'iso_date.dart';
 import 'parser.dart';
@@ -55,14 +56,22 @@ final class LedgerDocument {
   /// 删除已有交易，其他条目不受影响。
   void deleteTransaction(TransactionEntry entry) {
     final removed = entries.remove(entry);
-    if (!removed) throw StateError('交易条目不存在');
+    if (!removed) {
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.transactionEntryNotFound),
+      );
+    }
     _markChanged();
   }
 
   /// 替换已有交易（编辑），原位置不变，其他条目不受影响。
   void replaceTransaction(TransactionEntry entry, Transaction txn) {
     final index = entries.indexOf(entry);
-    if (index < 0) throw StateError('交易条目不存在');
+    if (index < 0) {
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.transactionEntryNotFound),
+      );
+    }
     final t = _prepare(txn);
     entries[index] = TransactionEntry(formatTransaction(t), txn: t);
     _markChanged();
@@ -72,39 +81,56 @@ final class LedgerDocument {
   Transaction _prepare(Transaction txn) {
     // 交易至少需要两条 posting，避免生成只有交易头的空交易。
     if (txn.postings.length < 2) {
-      throw ArgumentError('交易至少需要两条 posting');
+      throw CodedArgumentError(
+        const CoreError(CoreErrorCode.transactionNeedsTwoPostings),
+      );
     }
     if (!isValidIsoDate(txn.date)) {
-      throw ArgumentError('非法日期: ${txn.date}');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidDate, {'date': txn.date}),
+      );
     }
     for (final p in txn.postings) {
       if (!Account.isValid(p.account)) {
-        throw ArgumentError('非法账户: ${p.account}');
+        throw CodedArgumentError(
+          CoreError(CoreErrorCode.invalidAccount, {'account': p.account}),
+        );
       }
-      final currencyError = postingAmountCurrencyError(p);
-      if (currencyError != null) throw ArgumentError(currencyError);
+      final currencyError = postingAmountCurrencyCoreError(p);
+      if (currencyError != null) throw CodedArgumentError(currencyError);
       final cost = p.cost;
       if (cost != null) {
         if (!Amount.isValidCurrency(cost.currency) ||
             cost.number.compareTo(Decimal.fromInt(0)) <= 0) {
-          throw ArgumentError('非法成本: ${cost.number} ${cost.currency}');
+          throw CodedArgumentError(
+            CoreError(CoreErrorCode.invalidCost, {
+              'number': '${cost.number}',
+              'currency': cost.currency,
+            }),
+          );
         }
         if (cost.date != null && !isValidIsoDate(cost.date)) {
-          throw ArgumentError('非法成本日期: ${cost.date}');
+          throw CodedArgumentError(
+            CoreError(CoreErrorCode.invalidCostDate, {'date': cost.date}),
+          );
         }
       }
       final price = p.price;
       if (price != null &&
           (!Amount.isValidCurrency(price.currency) ||
               price.number.compareTo(Decimal.fromInt(0)) <= 0)) {
-        throw ArgumentError('非法价格: $price');
+        throw CodedArgumentError(
+          CoreError(CoreErrorCode.invalidPrice, {'price': '$price'}),
+        );
       }
     }
     var t = txn;
     if (!checkBalance(t).balanced) {
       t = autoBalance(t);
       if (!checkBalance(t).balanced) {
-        throw StateError('交易未平衡，无法入账');
+        throw CodedStateError(
+          const CoreError(CoreErrorCode.transactionNotBalanced),
+        );
       }
     }
     return t;
@@ -121,18 +147,26 @@ final class LedgerDocument {
     Map<String, String> metadata = const {},
   }) {
     if (!isValidIsoDate(date)) {
-      throw ArgumentError('非法日期: $date');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidDate, {'date': date}),
+      );
     }
     if (!Account.isValid(account)) {
-      throw ArgumentError('非法账户: $account');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidAccount, {'account': account}),
+      );
     }
     for (final c in currencies) {
       if (!Amount.isValidCurrency(c)) {
-        throw ArgumentError('非法货币: $c');
+        throw CodedArgumentError(
+          CoreError(CoreErrorCode.invalidCurrency, {'currency': c}),
+        );
       }
     }
     if (openDirectives.any((e) => e.account == account)) {
-      throw StateError('账户已存在: $account');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.accountAlreadyExists, {'account': account}),
+      );
     }
     _validateMetadata(metadata);
   }
@@ -183,7 +217,11 @@ final class LedgerDocument {
   /// 调用方应更新引用后再做后续编辑，否则会抛出 StateError('账户条目不存在')。
   OpenEntry updateOpenName(OpenEntry entry, String? name) {
     final index = entries.indexOf(entry);
-    if (index < 0) throw StateError('账户条目不存在');
+    if (index < 0) {
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.accountEntryNotFound),
+      );
+    }
     final result = _updateOpenNameAt(index, name);
     _markChanged();
     return result;
@@ -230,13 +268,19 @@ final class LedgerDocument {
   /// 追加 close 指令；账户未 open 或已关闭时抛异常。
   void appendClose({required String date, required String account}) {
     if (!isValidIsoDate(date)) {
-      throw ArgumentError('非法日期: $date');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidDate, {'date': date}),
+      );
     }
     if (!openDirectives.any((e) => e.account == account)) {
-      throw StateError('账户未 open: $account');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.accountNotOpen, {'account': account}),
+      );
     }
     if (entries.whereType<CloseEntry>().any((e) => e.account == account)) {
-      throw StateError('账户已关闭: $account');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.accountClosed, {'account': account}),
+      );
     }
     _append(CloseEntry(['$date close $account'], date: date, account: account));
   }
@@ -246,10 +290,14 @@ final class LedgerDocument {
   /// 账户未 open 或未关闭时抛异常。
   void reopenAccount({required String account}) {
     if (!openDirectives.any((e) => e.account == account)) {
-      throw StateError('账户未 open: $account');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.accountNotOpen, {'account': account}),
+      );
     }
     if (!entries.any((e) => e is CloseEntry && e.account == account)) {
-      throw StateError('账户未关闭: $account');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.accountNotClosed, {'account': account}),
+      );
     }
     entries.removeWhere((e) => e is CloseEntry && e.account == account);
     _markChanged();
@@ -273,27 +321,41 @@ final class LedgerDocument {
     String? name,
   }) {
     final index = entries.indexOf(entry);
-    if (index < 0) throw StateError('账户条目不存在');
+    if (index < 0) {
+      throw CodedStateError(
+        const CoreError(CoreErrorCode.accountEntryNotFound),
+      );
+    }
     final oldAccount = entry.account;
     final newAccount = account ?? oldAccount;
     final newDate = date ?? entry.date;
     final newCurrencies = currencies ?? entry.currencies;
     // 先做全部校验：任何非法输入都不改动文档、不推进 revision。
     if (!isValidIsoDate(newDate)) {
-      throw ArgumentError('非法日期: $newDate');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidDate, {'date': newDate}),
+      );
     }
     if (!Account.isValid(newAccount)) {
-      throw ArgumentError('非法账户: $newAccount');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidAccount, {'account': newAccount}),
+      );
     }
     for (final c in newCurrencies) {
       if (!Amount.isValidCurrency(c)) {
-        throw ArgumentError('非法货币: $c');
+        throw CodedArgumentError(
+          CoreError(CoreErrorCode.invalidCurrency, {'currency': c}),
+        );
       }
     }
     _validateMetadata(entry.metadata);
     if (newAccount != oldAccount &&
         openDirectives.any((e) => e.account == newAccount)) {
-      throw StateError('目标账户已存在: $newAccount');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.targetAccountAlreadyExists, {
+          'account': newAccount,
+        }),
+      );
     }
     // 校验通过，替换条目对象（旧引用在此失效）。
     final firstLine =
@@ -346,7 +408,9 @@ final class LedgerDocument {
   /// 供 [editAccount] 组合复用，保证一次逻辑编辑只推进一次版本。
   void _renameAccountAt(String oldAccount, String newAccount) {
     if (!Account.isValid(newAccount)) {
-      throw ArgumentError('非法账户: $newAccount');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidAccount, {'account': newAccount}),
+      );
     }
     for (var i = 0; i < entries.length; i++) {
       final entry = entries[i];
@@ -379,13 +443,21 @@ final class LedgerDocument {
     Map<String, String> metadata = const {},
   }) {
     if (!isValidIsoDate(date)) {
-      throw ArgumentError('非法日期: $date');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidDate, {'date': date}),
+      );
     }
     if (!Amount.isValidCurrency(currency)) {
-      throw ArgumentError('非法商品代码: $currency');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidCommodityCode, {'commodity': currency}),
+      );
     }
     if (commodities.any((e) => e.currency == currency)) {
-      throw StateError('商品已存在: $currency');
+      throw CodedStateError(
+        CoreError(CoreErrorCode.commodityAlreadyExists, {
+          'commodity': currency,
+        }),
+      );
     }
     _validateMetadata(metadata);
     _append(
@@ -412,14 +484,20 @@ final class LedgerDocument {
     Map<String, String> metadata = const {},
   }) {
     if (!isValidIsoDate(date)) {
-      throw ArgumentError('非法日期: $date');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidDate, {'date': date}),
+      );
     }
     if (!Amount.isValidCurrency(commodity) ||
         !Amount.isValidCurrency(amount.currency)) {
-      throw ArgumentError('非法货币代码');
+      throw CodedArgumentError(
+        const CoreError(CoreErrorCode.invalidCurrencyCode),
+      );
     }
     if (amount.number.compareTo(Decimal.fromInt(0)) <= 0) {
-      throw ArgumentError('价格必须大于零');
+      throw CodedArgumentError(
+        const CoreError(CoreErrorCode.priceMustBePositive),
+      );
     }
     _validateMetadata(metadata);
   }
@@ -456,7 +534,9 @@ final class LedgerDocument {
   void _validateMetadata(Map<String, String> metadata) {
     for (final key in metadata.keys) {
       if (!isValidMetadataKey(key)) {
-        throw ArgumentError('非法 metadata key: $key');
+        throw CodedArgumentError(
+          CoreError(CoreErrorCode.invalidMetadataKey, {'key': key}),
+        );
       }
     }
   }

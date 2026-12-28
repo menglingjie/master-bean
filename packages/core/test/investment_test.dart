@@ -1224,4 +1224,161 @@ void main() {
       expect(plan.transaction.date, '2024-02-29');
     });
   });
+
+  group('投资交易构造参数校验', () {
+    test('planBuy 拒绝非法份额、价格、手续费与币种', () {
+      BuyPlan call({
+        String commodity = commodity,
+        String currency = 'CNY',
+        String units = '1',
+        String price = '10',
+        String? fee,
+      }) => planBuy(
+        date: '2026-01-02',
+        securityAccount: securityAccount,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        commodity: commodity,
+        units: d(units),
+        price: d(price),
+        currency: currency,
+        fee: fee == null ? null : d(fee),
+      );
+
+      final cases = <void Function(), CoreErrorCode>{
+        () => call(units: '0'): CoreErrorCode.buyUnitsMustBePositive,
+        () => call(units: '-1'): CoreErrorCode.buyUnitsMustBePositive,
+        () => call(price: '0'): CoreErrorCode.buyPriceMustBePositive,
+        () => call(price: '-1'): CoreErrorCode.buyPriceMustBePositive,
+        () => call(fee: '-0.01'): CoreErrorCode.feeCannotBeNegative,
+        () => call(commodity: 'aapl'): CoreErrorCode.invalidCurrencyCode,
+        () => call(currency: 'cny'): CoreErrorCode.invalidCurrencyCode,
+      };
+      for (final entry in cases.entries) {
+        try {
+          entry.key();
+          fail('应拒绝非法买入参数');
+        } on ArgumentError catch (error) {
+          expect(
+            (error as CoreStructuredError).coreError.code,
+            entry.value,
+          );
+        }
+      }
+    });
+
+    test('planSell 拒绝非法份额、价格、手续费与币种', () {
+      final doc = buildTwoBuys();
+      SellPlan call({
+        String currency = 'CNY',
+        String units = '1',
+        String price = '10',
+        String? fee,
+      }) => planSell(
+        doc,
+        date: '2026-03-01',
+        securityAccount: securityAccount,
+        commodity: commodity,
+        cashAccount: cashAccount,
+        feeAccount: feeAccount,
+        gainAccount: gainAccount,
+        units: d(units),
+        price: d(price),
+        currency: currency,
+        fee: fee == null ? null : d(fee),
+      );
+
+      final cases = <void Function(), CoreErrorCode>{
+        () => call(units: '0'): CoreErrorCode.sellUnitsMustBePositive,
+        () => call(units: '-1'): CoreErrorCode.sellUnitsMustBePositive,
+        () => call(price: '0'): CoreErrorCode.sellPriceMustBePositive,
+        () => call(price: '-1'): CoreErrorCode.sellPriceMustBePositive,
+        () => call(fee: '-1'): CoreErrorCode.feeCannotBeNegative,
+        () => call(currency: 'cny'): CoreErrorCode.invalidCurrencyCode,
+        () => call(currency: ''): CoreErrorCode.invalidCurrencyCode,
+      };
+      for (final entry in cases.entries) {
+        try {
+          entry.key();
+          fail('应拒绝非法卖出参数');
+        } on ArgumentError catch (error) {
+          expect(
+            (error as CoreStructuredError).coreError.code,
+            entry.value,
+          );
+        }
+      }
+    });
+
+    test('unitsForAmount 拒绝非法金额、净值与负手续费', () {
+      final cases = <void Function(), CoreErrorCode>{
+        () => unitsForAmount(
+          amount: d('1'),
+          price: d('1'),
+          fee: d('1'),
+        ): CoreErrorCode.buyAmountNetMustBePositive,
+        () => unitsForAmount(
+          amount: d('10'),
+          price: d('0'),
+        ): CoreErrorCode.navMustBePositive,
+        () => unitsForAmount(
+          amount: d('10'),
+          price: d('-1'),
+        ): CoreErrorCode.navMustBePositive,
+        () => unitsForAmount(
+          amount: d('10'),
+          price: d('2'),
+          fee: d('-1'),
+        ): CoreErrorCode.feeCannotBeNegative,
+      };
+      for (final entry in cases.entries) {
+        try {
+          entry.key();
+          fail('应拒绝非法申购参数');
+        } on ArgumentError catch (error) {
+          expect(
+            (error as CoreStructuredError).coreError.code,
+            entry.value,
+          );
+        }
+      }
+    });
+
+    test('现金分红与红利再投拒绝非法币种', () {
+      expect(
+        () => planCashDividend(
+          date: '2026-03-01',
+          cashAccount: cashAccount,
+          incomeAccount: dividendAccount,
+          amount: d('10'),
+          currency: 'cny',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planReinvestDividend(
+          date: '2026-03-01',
+          securityAccount: securityAccount,
+          incomeAccount: dividendAccount,
+          commodity: 'aapl',
+          units: d('1'),
+          price: d('10'),
+          currency: 'CNY',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => planReinvestDividend(
+          date: '2026-03-01',
+          securityAccount: securityAccount,
+          incomeAccount: dividendAccount,
+          commodity: commodity,
+          units: d('1'),
+          price: d('10'),
+          currency: 'cny',
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
 }

@@ -2,8 +2,22 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:master_bean_core/master_bean_core.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:pub_semver/pub_semver.dart';
+
+/// 保留 [HttpException] 类型兼容性的结构化异常。
+class CodedHttpException extends HttpException implements CoreStructuredError {
+  @override
+  final CoreError coreError;
+
+  CodedHttpException(CoreError error, {super.uri})
+    : coreError = error,
+      super(error.zhMessage);
+
+  @override
+  String messageIn(DataLanguage language) => coreError.messageIn(language);
+}
 
 /// GitHub Release 中供更新提示使用的信息。
 class AppRelease {
@@ -69,31 +83,39 @@ class AppUpdateChecker {
     final currentSemver = _parseVersion(current);
     final decoded = jsonDecode(await _httpGet(endpoint));
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('GitHub Release 响应不是 JSON 对象');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.githubReleaseNotJsonObject),
+      );
     }
 
-    final tagName = (decoded['tag_name'] as String? ?? '').trim();
+    final rawTagName = decoded['tag_name'];
+    final tagName = rawTagName is String ? rawTagName.trim() : '';
     if (tagName.isEmpty) {
-      throw const FormatException('GitHub Release 缺少 tag_name');
+      throw CodedFormatException(
+        const CoreError(CoreErrorCode.githubReleaseMissingTagName),
+      );
     }
     final latestSemver = _parseVersion(tagName);
     if (latestSemver.compareTo(currentSemver) <= 0) return null;
 
-    final rawUrl = (decoded['html_url'] as String? ?? '').trim();
-    final parsedUrl = Uri.tryParse(rawUrl);
+    final rawUrl = decoded['html_url'];
+    final urlText = rawUrl is String ? rawUrl.trim() : '';
+    final parsedUrl = Uri.tryParse(urlText);
     final url =
         parsedUrl != null &&
             parsedUrl.scheme == 'https' &&
             parsedUrl.hasAuthority
         ? parsedUrl
         : releasesPage;
-    final title = (decoded['name'] as String? ?? '').trim();
+    final rawTitle = decoded['name'];
+    final title = rawTitle is String ? rawTitle.trim() : '';
+    final rawBody = decoded['body'];
     return UpdateCheckResult(
       currentVersion: current,
       release: AppRelease(
         tagName: tagName,
         title: title.isEmpty ? tagName : title,
-        notes: (decoded['body'] as String? ?? '').trim(),
+        notes: rawBody is String ? rawBody.trim() : '',
         url: url,
       ),
     );
@@ -133,8 +155,10 @@ class AppUpdateChecker {
           .join()
           .timeout(const Duration(seconds: 10));
       if (response.statusCode != HttpStatus.ok) {
-        throw HttpException(
-          'GitHub Releases 请求失败 (${response.statusCode})',
+        throw CodedHttpException(
+          CoreError(CoreErrorCode.githubReleaseRequestFailed, {
+            'statusCode': response.statusCode,
+          }),
           uri: uri,
         );
       }

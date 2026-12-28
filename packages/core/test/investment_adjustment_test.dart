@@ -513,4 +513,57 @@ void main() {
       );
     });
   });
+
+  group('默认摘要语言', () {
+    test('期初与持仓调整按 languageCode 生成英文摘要', () {
+      final doc = LedgerDocument.parse(baseDoc());
+      final opening = buildInvestmentAdjustment(
+        doc: doc,
+        account: securityAccount,
+        commodity: commodity,
+        date: '2026-01-01',
+        currency: 'CNY',
+        targetUnits: d('100'),
+        targetCostPerUnit: d('1400'),
+        languageCode: 'en',
+      );
+      expect(opening.narration, 'Opening holding');
+
+      final adjustment = buildInvestmentAdjustment(
+        doc: LedgerDocument.parse(baseDoc(transactions: buyCny)),
+        account: securityAccount,
+        commodity: commodity,
+        date: '2026-02-01',
+        currency: 'CNY',
+        targetUnits: d('120'),
+        targetCostPerUnit: d('1400'),
+        languageCode: 'en-US',
+      );
+      expect(adjustment.narration, 'Holding adjustment');
+
+      final custom = buildInvestmentAdjustment(
+        doc: doc,
+        account: securityAccount,
+        commodity: commodity,
+        date: '2026-01-01',
+        currency: 'CNY',
+        targetUnits: d('100'),
+        targetCostPerUnit: d('1400'),
+        narration: 'Custom holding',
+        languageCode: 'en',
+      );
+      expect(custom.narration, 'Custom holding');
+
+      final chinese = buildInvestmentAdjustment(
+        doc: doc,
+        account: securityAccount,
+        commodity: commodity,
+        date: '2026-01-01',
+        currency: 'CNY',
+        targetUnits: d('100'),
+        targetCostPerUnit: d('1400'),
+      );
+      expect(chinese.narration, '期初持仓');
+    });
+  });
 }

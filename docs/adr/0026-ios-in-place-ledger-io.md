@@ -1,4 +1,4 @@
-# ADR-0022: iOS 账本通过 UIDocumentPicker 原地读写与安全作用域书签恢复
+# ADR-0026: iOS 账本通过 UIDocumentPicker 原地读写与安全作用域书签恢复
 
 - 日期：2026-12-28
 - 状态：已接受

@@ -1,3 +1,5 @@
+import 'errors.dart';
+
 /// 精确十进制小数：BigInt unscaled + scale，避免浮点误差。
 ///
 /// 只支持普通数字字面量（如 `35`、`-12.50`、`.5`），不支持算术表达式。
@@ -11,11 +13,17 @@ final class Decimal implements Comparable<Decimal> {
 
   static Decimal parse(String input) {
     final m = RegExp(r'^([+-]?)(\d*)(?:\.(\d*))?$').firstMatch(input.trim());
-    if (m == null) throw FormatException('不是合法数字: $input');
+    if (m == null) {
+      throw CodedFormatException(
+        CoreError(CoreErrorCode.invalidNumber, {'input': input}),
+      );
+    }
     final intPart = m.group(2)!;
     final fracPart = m.group(3) ?? '';
     if (intPart.isEmpty && fracPart.isEmpty) {
-      throw FormatException('不是合法数字: $input');
+      throw CodedFormatException(
+        CoreError(CoreErrorCode.invalidNumber, {'input': input}),
+      );
     }
     var unscaled = BigInt.parse('$intPart$fracPart');
     if (m.group(1) == '-') unscaled = -unscaled;
@@ -41,9 +49,17 @@ final class Decimal implements Comparable<Decimal> {
   ///
   /// 例如 `1 / 3` 在 scale=4 时为 `0.3333`，`2 / 3` 为 `0.6667`。
   Decimal divide(Decimal other, {int scale = 6}) {
-    if (scale < 0) throw ArgumentError.value(scale, 'scale', '不能为负数');
+    if (scale < 0) {
+      throw CodedArgumentError.value(
+        const CoreError(CoreErrorCode.cannotBeNegative),
+        scale,
+        'scale',
+      );
+    }
     if (other.unscaled == BigInt.zero) {
-      throw ArgumentError('除数不能为零');
+      throw CodedArgumentError(
+        const CoreError(CoreErrorCode.divisorCannotBeZero),
+      );
     }
     final exponent = scale + other.scale - this.scale;
     var numerator = unscaled;
@@ -64,7 +80,11 @@ final class Decimal implements Comparable<Decimal> {
   /// 四舍五入到 [targetScale] 位小数；位数增加时等价于补零。
   Decimal round(int targetScale) {
     if (targetScale < 0) {
-      throw ArgumentError.value(targetScale, 'targetScale', '不能为负数');
+      throw CodedArgumentError.value(
+        const CoreError(CoreErrorCode.cannotBeNegative),
+        targetScale,
+        'targetScale',
+      );
     }
     if (targetScale >= scale) {
       return Decimal._(_unscaledAt(targetScale), targetScale);

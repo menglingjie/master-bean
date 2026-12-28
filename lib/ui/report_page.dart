@@ -459,27 +459,36 @@ Widget _reportTotalRow(
     padding: const EdgeInsets.only(top: AppSpacing.xs),
     child: Row(
       children: [
-        Text(label, style: Theme.of(context).textTheme.bodySmall),
-        const Spacer(),
-        if (values.isEmpty && emptyLabel != null)
-          Text(emptyLabel, style: Theme.of(context).textTheme.bodySmall)
-        else
-          AmountText.multi(
-            colored && !mixed ? absAmounts(values) : values,
-            tone: tone,
-            showSign: colored && !mixed,
-            style: AppText.amountSm(
-              colored
-                  ? switch (tone) {
-                      AmountTone.income => colors.income,
-                      AmountTone.expense => colors.expense,
-                      AmountTone.neutral => Theme.of(
-                        context,
-                      ).colorScheme.onSurface,
-                    }
-                  : Theme.of(context).colorScheme.onSurface,
-            ),
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Text(label, style: Theme.of(context).textTheme.bodySmall),
+              if (values.isEmpty && emptyLabel != null)
+                Text(emptyLabel, style: Theme.of(context).textTheme.bodySmall)
+              else
+                AmountText.multi(
+                  colored && !mixed ? absAmounts(values) : values,
+                  tone: tone,
+                  showSign: colored && !mixed,
+                  style: AppText.amountSm(
+                    colored
+                        ? switch (tone) {
+                            AmountTone.income => colors.income,
+                            AmountTone.expense => colors.expense,
+                            AmountTone.neutral => Theme.of(
+                              context,
+                            ).colorScheme.onSurface,
+                          }
+                        : Theme.of(context).colorScheme.onSurface,
+                  ),
+                ),
+            ],
           ),
+        ),
       ],
     ),
   );
@@ -933,7 +942,11 @@ class _Section extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
           ],
           const Divider(),
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
             children: [
               Text(
                 context.tf('{title}合计', {'title': title}),
@@ -941,7 +954,6 @@ class _Section extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const Spacer(),
               AmountText.multi(
                 bars && !totalMixed ? absAmounts(shown) : shown,
                 tone: bars ? totalTone : AmountTone.neutral,

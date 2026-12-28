@@ -190,7 +190,9 @@ class LedgerSession {
       if (uri != null) {
         final reader = readUri;
         if (reader == null) {
-          throw UnsupportedError('当前平台不支持恢复 URI 账本');
+          throw CodedUnsupportedError(
+            const CoreError(CoreErrorCode.unsupportedUriLedgerRestore),
+          );
         }
         final document = await reader(uri);
         controller.openText(
@@ -206,7 +208,9 @@ class LedgerSession {
       if (bookmark == null) return null;
       final reader = readBookmark;
       if (reader == null) {
-        throw UnsupportedError('当前平台不支持恢复 iOS 书签账本');
+        throw CodedUnsupportedError(
+          const CoreError(CoreErrorCode.unsupportedIosBookmarkLedgerRestore),
+        );
       }
       final document = await reader(bookmark);
       controller.openText(

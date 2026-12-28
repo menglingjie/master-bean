@@ -38,7 +38,10 @@ List<LedgerEntry> parseEntries(List<String> lines) {
 }
 
 /// 重新解析单个条目（rawLines 被外部修改后同步结构化数据）。
-LedgerEntry parseSingleEntry(List<String> rawLines) => _parseEntry(rawLines);
+///
+/// 空行列表没有可解析内容，按未识别条目原样保留，避免越界崩溃。
+LedgerEntry parseSingleEntry(List<String> rawLines) =>
+    rawLines.isEmpty ? RawEntry(const []) : _parseEntry(rawLines);
 
 Map<String, String> _parseMetadata(List<String> lines) {
   final metadata = <String, String>{};

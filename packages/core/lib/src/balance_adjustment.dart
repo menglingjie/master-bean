@@ -1,8 +1,10 @@
 import 'account.dart';
 import 'amount.dart';
+import 'data_language.dart';
 import 'decimal.dart';
 import 'document.dart';
 import 'equity_accounts.dart';
+import 'errors.dart';
 import 'iso_date.dart';
 import 'report.dart';
 import 'transaction.dart';
@@ -83,14 +85,21 @@ final class BalanceAdjustmentPlan {
       negated ? {for (final e in values.entries) e.key: -e.value} : values;
 
   /// 生成调整交易；无差额时返回 null。
+  ///
+  /// [narration] 为空时按 [languageCode] 生成默认摘要（未传回退中文）。
   Transaction? buildTransaction({
     required String equityAccount,
     String? narration,
+    String languageCode = 'zh',
   }) {
     if (differences.isEmpty) return null;
+    final defaultNarration = DataLanguage.fromCode(languageCode).pick(
+      zh: isOpening ? '期初余额' : '余额调整',
+      en: isOpening ? 'Opening balance' : 'Balance adjustment',
+    );
     return Transaction(
       date: date,
-      narration: narration ?? (isOpening ? '期初余额' : '余额调整'),
+      narration: narration ?? defaultNarration,
       postings: [
         for (final e in differences.entries)
           Posting(account, Amount(e.value, e.key)),
@@ -123,15 +132,27 @@ BalanceAdjustmentPlan planBalanceAdjustment({
   required Map<String, Decimal> actualAmounts,
   bool negated = false,
 }) {
-  if (!isValidIsoDate(date)) throw ArgumentError('非法日期: $date');
-  if (!Account.isValid(account)) throw ArgumentError('非法账户: $account');
+  if (!isValidIsoDate(date)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidDate, {'date': date}),
+    );
+  }
+  if (!Account.isValid(account)) {
+    throw CodedArgumentError(
+      CoreError(CoreErrorCode.invalidAccount, {'account': account}),
+    );
+  }
   if (!doc.openDirectives.any((e) => e.account == account)) {
-    throw StateError('账户未 open: $account');
+    throw CodedStateError(
+      CoreError(CoreErrorCode.accountNotOpen, {'account': account}),
+    );
   }
   for (final e in doc.transactions) {
     for (final p in e.txn.postings) {
       if (p.account == account && (p.cost != null || p.price != null)) {
-        throw ArgumentError('该账户持有证券成本批次，请使用账户页的「持仓调整」');
+        throw CodedArgumentError(
+          const CoreError(CoreErrorCode.securityCostLotsUseHoldingAdjustment),
+        );
       }
     }
   }
@@ -139,7 +160,11 @@ BalanceAdjustmentPlan planBalanceAdjustment({
   final normalized = <String, Decimal>{};
   actualAmounts.forEach((currency, value) {
     if (!Amount.isValidCurrency(currency)) {
-      throw ArgumentError('非法货币代码: $currency');
+      throw CodedArgumentError(
+        CoreError(CoreErrorCode.invalidCurrencyCodeValue, {
+          'currency': currency,
+        }),
+      );
     }
     normalized[currency] = value;
   });
@@ -182,6 +207,7 @@ Transaction buildBalanceAdjustment({
   bool negated = false,
   String? equityAccount,
   String? narration,
+  String languageCode = 'zh',
 }) {
   final plan = planBalanceAdjustment(
     doc: doc,
@@ -195,7 +221,12 @@ Transaction buildBalanceAdjustment({
         equityAccount ??
         (plan.isOpening ? openingEquityAccount : adjustmentEquityAccount),
     narration: narration,
+    languageCode: languageCode,
   );
-  if (txn == null) throw StateError('账面与实际一致，无需调整');
+  if (txn == null) {
+    throw CodedStateError(
+      const CoreError(CoreErrorCode.balanceMatchesNoAdjustment),
+    );
+  }
   return txn;
 }
