@@ -66,8 +66,9 @@ class LedgerHomePage extends StatefulWidget {
 class _LedgerHomePageState extends State<LedgerHomePage> {
   /// 顶部导航 tab 下标。
   static const int _tabTransactions = 0;
-  static const int _tabAccounts = 1;
-  static const int _tabInvestments = 2;
+  static const int _tabInvestments = 1;
+  static const int _tabReports = 2;
+  static const int _tabAccounts = 3;
 
   int _tab = 0;
 
@@ -1136,16 +1137,16 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                                 label: Text(context.tr('交易')),
                               ),
                               NavigationRailDestination(
-                                icon: Icon(Icons.account_tree_outlined),
-                                label: Text(context.tr('账户')),
-                              ),
-                              NavigationRailDestination(
                                 icon: Icon(Icons.candlestick_chart_outlined),
                                 label: Text(context.tr('投资')),
                               ),
                               NavigationRailDestination(
                                 icon: Icon(Icons.bar_chart_outlined),
                                 label: Text(context.tr('报表')),
+                              ),
+                              NavigationRailDestination(
+                                icon: Icon(Icons.account_tree_outlined),
+                                label: Text(context.tr('账户')),
                               ),
                             ],
                           ),
@@ -1175,11 +1176,6 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                             label: context.tr('交易'),
                           ),
                           NavigationDestination(
-                            icon: Icon(Icons.account_tree_outlined),
-                            selectedIcon: Icon(Icons.account_tree),
-                            label: context.tr('账户'),
-                          ),
-                          NavigationDestination(
                             icon: Icon(Icons.candlestick_chart_outlined),
                             selectedIcon: Icon(Icons.candlestick_chart),
                             label: context.tr('投资'),
@@ -1189,6 +1185,11 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                             selectedIcon: Icon(Icons.bar_chart),
                             label: context.tr('报表'),
                           ),
+                          NavigationDestination(
+                            icon: Icon(Icons.account_tree_outlined),
+                            selectedIcon: Icon(Icons.account_tree),
+                            label: context.tr('账户'),
+                          ),
                         ],
                       )
                     : null,
@@ -1196,20 +1197,8 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                 // 账户按钮同样放在 Row 内，避免 Scaffold 把直接传入的扩展 FAB
                 // 识别成另一种切换动画，与交易 / 投资页的按钮组保持一致。
                 floatingActionButton: switch (_tab) {
-                  0 => _entryFab(context),
-                  1 => Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FloatingActionButton.extended(
-                        key: const Key('add_account'),
-                        heroTag: 'add_account',
-                        onPressed: _addAccount,
-                        icon: const Icon(Icons.add),
-                        label: Text(context.tr('添加账户')),
-                      ),
-                    ],
-                  ),
-                  2 => Row(
+                  _tabTransactions => _entryFab(context),
+                  _tabInvestments => Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (compact)
@@ -1276,6 +1265,18 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
                       ),
                     ],
                   ),
+                  _tabAccounts => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FloatingActionButton.extended(
+                        key: const Key('add_account'),
+                        heroTag: 'add_account',
+                        onPressed: _addAccount,
+                        icon: const Icon(Icons.add),
+                        label: Text(context.tr('添加账户')),
+                      ),
+                    ],
+                  ),
                   _ => null,
                 },
               ),
@@ -1286,10 +1287,10 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
     );
   }
 
-  /// tab 内容：交易 / 账户 / 报表。
+  /// tab 内容：交易 / 投资 / 报表 / 账户。
   Widget _buildBody(BuildContext context) {
     return switch (_tab) {
-      0 => TransactionsPage(
+      _tabTransactions => TransactionsPage(
         controller: controller,
         month: _month,
         rangeFrom: _txnFrom,
@@ -1308,17 +1309,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         onDelete: _deleteTransaction,
         onAdd: _addTransaction,
       ),
-      1 => AccountsPage(
-        controller: controller,
-        onAdd: _addAccount,
-        onEdit: _editAccount,
-        onAdjustBalance: _adjustBalance,
-        onClose: _closeAccount,
-        onReopen: _reopenAccount,
-        onOpenInvestments: _openBrokerInvestments,
-        onManageBroker: _manageBroker,
-      ),
-      2 => InvestmentsPage(
+      _tabInvestments => InvestmentsPage(
         controller: controller,
         focusedBroker: _investmentFocusBroker,
         onClearFocus: () => setState(() => _investmentFocusBroker = null),
@@ -1339,7 +1330,7 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         onOpenDetail: _openInvestmentDetail,
         onBasisChanged: controller.setValuationBasis,
       ),
-      _ => ReportPage(
+      _tabReports => ReportPage(
         controller: controller,
         // 报表范围由上层持有：跳转交易页/切换 tab 再返回都不丢失。
         from: _reportFrom,
@@ -1352,6 +1343,16 @@ class _LedgerHomePageState extends State<LedgerHomePage> {
         // 记住报表子页签，从收支跳转交易页后返回仍停在收支页。
         onTabChanged: (index) => _reportSubTab = index,
         onOpenAccount: _openTransactionsForAccount,
+      ),
+      _ => AccountsPage(
+        controller: controller,
+        onAdd: _addAccount,
+        onEdit: _editAccount,
+        onAdjustBalance: _adjustBalance,
+        onClose: _closeAccount,
+        onReopen: _reopenAccount,
+        onOpenInvestments: _openBrokerInvestments,
+        onManageBroker: _manageBroker,
       ),
     };
   }
