@@ -113,6 +113,65 @@ void main() {
       expect(controller.accounts, hasLength(1));
     });
 
+    test('通过书签读取器恢复 iOS 原地账本并保存刷新后的书签', () async {
+      store.save(
+        const LastLedgerLocation(iosBookmark: 'b2xk', displayName: 'me.bean'),
+      );
+
+      final controller = LedgerController();
+      final session = LedgerSession(
+        controller: controller,
+        store: store,
+        readBookmark: (requested) async {
+          expect(requested, 'b2xk');
+          return (
+            text: '2026-01-01 open Assets:Cash CNY\n',
+            name: 'me.bean',
+            bookmark: 'bmV3',
+          );
+        },
+      );
+      addTearDown(session.dispose);
+
+      final error = await session.restore();
+
+      expect(error, isNull);
+      expect(controller.filePath, isNull);
+      expect(controller.contentUri, isNull);
+      expect(controller.iosBookmark, 'bmV3');
+      expect(controller.displayName, 'me.bean');
+      expect(controller.accounts, hasLength(1));
+      expect(store.load().iosBookmark, 'bmV3');
+    });
+
+    test('无书签读取器时恢复 iOS 账本返回错误', () async {
+      store.save(const LastLedgerLocation(iosBookmark: 'b2xk'));
+
+      final controller = LedgerController();
+      final session = LedgerSession(controller: controller, store: store);
+      addTearDown(session.dispose);
+
+      final error = await session.restore();
+
+      expect(error, isA<UnsupportedError>());
+      expect(controller.iosBookmark, isNull);
+    });
+
+    test('上次账本记录保留 iOS 书签字段', () {
+      store.save(
+        const LastLedgerLocation(
+          iosBookmark: 'Ym9vaw==',
+          displayName: 'me.bean',
+        ),
+      );
+
+      final loaded = store.load();
+
+      expect(loaded.iosBookmark, 'Ym9vaw==');
+      expect(loaded.displayName, 'me.bean');
+      expect(loaded.isEmpty, isFalse);
+    });
+
     test('状态文件损坏时按没有上次账本处理', () {
       final file = File('${tempDir.path}/last_ledger.json');
       file.writeAsStringSync('{not-json');

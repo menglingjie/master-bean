@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'android_ledger_file.dart';
 import 'app_update.dart';
+import 'ios_ledger_file.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/error_l10n.dart';
 import 'ledger_controller.dart';
@@ -44,6 +45,7 @@ Future<void> main() async {
     controller: controller,
     store: LastLedgerStore(),
     readUri: Platform.isAndroid ? _readAndroidLedger : null,
+    readBookmark: Platform.isIOS ? _readIosLedgerBookmark : null,
   );
   final restoreError = await session.restore();
 
@@ -75,6 +77,14 @@ Future<void> main() async {
 Future<({String text, String name})> _readAndroidLedger(Uri uri) async {
   final file = await const AndroidLedgerFileChannel().read(uri);
   return (text: file.text, name: file.name);
+}
+
+/// 通过 security-scoped bookmark 读取 iOS 原地账本，用于启动时恢复。
+Future<({String text, String name, String bookmark})> _readIosLedgerBookmark(
+  String bookmark,
+) async {
+  final file = await const IosLedgerFileChannel().read(bookmark);
+  return (text: file.text, name: file.name, bookmark: file.bookmark);
 }
 
 class MasterBeanApp extends StatefulWidget {

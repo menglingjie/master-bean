@@ -8,34 +8,51 @@ import 'ledger_controller.dart';
 /// 上次使用的账本位置。
 ///
 /// 桌面端使用本地 [path]；Android SAF 账本使用 [uri]（系统会保留可持久化的
-/// 文件访问授权）。两者都为空表示当前没有可恢复的账本。
+/// 文件访问授权）；iOS 原地账本使用 [iosBookmark]（security-scoped bookmark）。
+/// 都为空表示当前没有可恢复的账本。
 class LastLedgerLocation {
   final String? path;
   final Uri? uri;
+  final String? iosBookmark;
   final String? displayName;
 
-  const LastLedgerLocation({this.path, this.uri, this.displayName});
+  const LastLedgerLocation({
+    this.path,
+    this.uri,
+    this.iosBookmark,
+    this.displayName,
+  });
 
-  bool get isEmpty => path == null && uri == null;
+  bool get isEmpty => path == null && uri == null && iosBookmark == null;
 
   factory LastLedgerLocation.fromJson(Map<String, dynamic> json) {
     final rawPath = json['path'];
     final rawUri = json['uri'];
+    final rawBookmark = json['iosBookmark'];
     final rawName = json['displayName'];
     final path = rawPath is String && rawPath.isNotEmpty ? rawPath : null;
     final uri = rawUri is String && rawUri.isNotEmpty
         ? Uri.tryParse(rawUri)
         : null;
+    final iosBookmark = rawBookmark is String && rawBookmark.isNotEmpty
+        ? rawBookmark
+        : null;
     final displayName = rawName is String && rawName.trim().isNotEmpty
         ? rawName.trim()
         : null;
-    return LastLedgerLocation(path: path, uri: uri, displayName: displayName);
+    return LastLedgerLocation(
+      path: path,
+      uri: uri,
+      iosBookmark: iosBookmark,
+      displayName: displayName,
+    );
   }
 
   Map<String, dynamic> toJson() => {
     'version': 1,
     if (path != null) 'path': path,
     if (uri != null) 'uri': uri.toString(),
+    if (iosBookmark != null) 'iosBookmark': iosBookmark,
     if (displayName != null) 'displayName': displayName,
   };
 
@@ -44,6 +61,7 @@ class LastLedgerLocation {
     return LastLedgerLocation(
       path: controller.filePath,
       uri: controller.contentUri,
+      iosBookmark: controller.iosBookmark,
       displayName: controller.displayName,
     );
   }
@@ -52,6 +70,7 @@ class LastLedgerLocation {
   bool hasSameTarget(LastLedgerLocation other) =>
       path == other.path &&
       uri == other.uri &&
+      iosBookmark == other.iosBookmark &&
       displayName == other.displayName;
 }
 
@@ -123,15 +142,27 @@ typedef LedgerUriReader = Future<({String text, String name})> Function(
   Uri uri,
 );
 
+/// 读取 iOS 书签账本的平台适配器；返回账本文本、显示名与（可能刷新的）书签。
+typedef LedgerBookmarkReader =
+    Future<({String text, String name, String bookmark})> Function(
+      String bookmark,
+    );
+
 /// 账本会话：记住当前账本位置，并在下次启动时自动恢复。
 class LedgerSession {
   final LedgerController controller;
   final LastLedgerStore store;
   final LedgerUriReader? readUri;
+  final LedgerBookmarkReader? readBookmark;
 
   LastLedgerLocation _lastLocation = const LastLedgerLocation();
 
-  LedgerSession({required this.controller, required this.store, this.readUri}) {
+  LedgerSession({
+    required this.controller,
+    required this.store,
+    this.readUri,
+    this.readBookmark,
+  }) {
     controller.addListener(_handleControllerChanged);
   }
 
@@ -156,16 +187,34 @@ class LedgerSession {
       }
 
       final uri = location.uri;
-      if (uri == null) return null;
-      final reader = readUri;
-      if (reader == null) {
-        throw UnsupportedError('当前平台不支持恢复 URI 账本');
+      if (uri != null) {
+        final reader = readUri;
+        if (reader == null) {
+          throw UnsupportedError('当前平台不支持恢复 URI 账本');
+        }
+        final document = await reader(uri);
+        controller.openText(
+          document.text,
+          null,
+          uri: uri,
+          name: document.name.isNotEmpty ? document.name : location.displayName,
+        );
+        return null;
       }
-      final document = await reader(uri);
+
+      final bookmark = location.iosBookmark;
+      if (bookmark == null) return null;
+      final reader = readBookmark;
+      if (reader == null) {
+        throw UnsupportedError('当前平台不支持恢复 iOS 书签账本');
+      }
+      final document = await reader(bookmark);
       controller.openText(
         document.text,
         null,
-        uri: uri,
+        iosBookmark: document.bookmark.isNotEmpty
+            ? document.bookmark
+            : bookmark,
         name: document.name.isNotEmpty ? document.name : location.displayName,
       );
       return null;
@@ -173,7 +222,11 @@ class LedgerSession {
       controller.logger.error(
         'ledger.restore_failed',
         e,
-        data: {'path': location.path, 'uri': location.uri?.toString()},
+        data: {
+          'path': location.path,
+          'uri': location.uri?.toString(),
+          'hasIosBookmark': location.iosBookmark != null,
+        },
         stackTrace: st,
       );
       return e;

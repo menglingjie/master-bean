@@ -71,7 +71,7 @@ GUI 设置页（右上角齿轮 → 诊断日志）可直接开关，保存后�
 
 ## 上次账本自动恢复
 
-应用会记录上次打开或编辑的账本，再次启动时自动恢复，无需重新选择文件。桌面端记录账本文件路径；Android 记录系统授予的 SAF 文档授权，并重新读取原账本。若文件已被删除、移动或授权失效，应用仍会正常启动并显示错误提示。
+应用会记录上次打开或编辑的账本，再次启动时自动恢复，无需重新选择文件。桌面端记录账本文件路径；Android 记录系统授予的 SAF 文档授权，并重新读取原账本；iOS 通过 security-scoped bookmark 恢复原地文档，可原地读写 Working Copy 等 Files 文件提供方中的账本并配合 Git 同步。若文件已被删除、移动或授权失效，应用仍会正常启动并显示错误提示。
 
 ## 新版本自动检测
 
@@ -79,20 +79,22 @@ GUI 每次启动后会异步检查 [GitHub Releases](https://github.com/mengling
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.10.0**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
+从 [GitHub Releases](https://github.com/menglingjie/master-bean/releases) 下载各平台可执行程序（桌面 GUI、Android APK、iOS 未签名 IPA + `mbean` CLI，附 SHA256 校验和）。当前版本 **v0.10.0**：Linux x86_64 / Windows x86_64 / macOS / Android arm64。
+
+**iOS 安装说明**：CI 会随 Release 提供 `master_bean-ios-arm64-unsigned.ipa`，该包未签名，无法直接安装到 iPhone；需使用 Sideloadly / AltStore 等工具以你的 Apple ID 签名后侧载，或在 Mac 上用 Xcode 打开 `ios/Runner.xcworkspace` 编译安装。免费 Apple ID 签名的应用 7 天后需重新签名；安装后可通过 Working Copy 打开仓库中的账本原地编辑并 Git 同步。
 
 **Android 升级说明**：v0.3.0–v0.3.2 使用了各次 CI 构建的临时签名，升级到 v0.3.3 及之后版本需先备份账本并记录应用配置、卸载旧版再安装；从 v0.3.3 起各版本可正常覆盖升级。
 
 ## 发布流程（维护者）
 
-推送版本 tag 即可，GitHub Actions 自动完成测试、桌面端与 Android 构建及 Release 上传：
+推送版本 tag 即可，GitHub Actions 自动完成测试、桌面端、Android 与 iOS（未签名 IPA）构建及 Release 上传：
 
 ```bash
 git tag -a v0.2.0 -m "..."
 git push origin v0.2.0
 ```
 
-发布说明（可选）：提交 `docs/release/<tag>.md`，CI 会作为 Release notes；缺省自动生成。macOS 包未签名；Android 当前提供 arm64 APK，iOS 发布待后续里程碑。
+发布说明（可选）：提交 `docs/release/<tag>.md`，CI 会作为 Release notes；缺省自动生成。macOS 包未签名；Android 当前提供 arm64 APK；iOS 提供未签名 arm64 IPA（需自行签名安装）。
 
 Android release 签名私钥与口令通过仓库 Secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 提供。私钥及口令须另有安全备份，不得提交到仓库；CI 会按 `android/release-cert.sha256` 校验最终 APK，证书不一致时拒绝发布。
 

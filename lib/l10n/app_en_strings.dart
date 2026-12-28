@@ -116,6 +116,9 @@ const Map<String, String> enStrings = {
   '打开失败': 'Open failed',
   '请选择 .bean、.beancount 或 .txt 账本文件':
       'Choose a .bean, .beancount, or .txt ledger file',
+  '检测到账本文件已在其他应用中修改，已重新加载':
+      'Ledger file was changed in another app and has been reloaded',
+  '检测到账本文件已在其他应用中修改；当前有未保存改动，未自动重新加载': 'Ledger file was changed in another app, but there are unsaved changes, so it was not reloaded automatically',
   '保存账本': 'Save ledger',
   '无法打开下载页面': 'Cannot open download page',
   '系统未找到可用浏览器': 'No available browser found',

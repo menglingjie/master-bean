@@ -334,6 +334,18 @@ final _rules = <(RegExp, String Function(RegExpMatch))>[
     (_) => 'Android file channel returned incomplete location info',
   ),
   (
+    RegExp(r'^当前平台不支持恢复 iOS 书签账本$'),
+    (_) => 'This platform does not support restoring iOS bookmark ledgers',
+  ),
+  (
+    RegExp(r'^iOS 文件通道未返回文件内容$'),
+    (_) => 'iOS file channel returned no file content',
+  ),
+  (
+    RegExp(r'^iOS 文件通道返回了不完整的位置信息$'),
+    (_) => 'iOS file channel returned incomplete location info',
+  ),
+  (
     RegExp(r'^GitHub Release 响应不是 JSON 对象$'),
     (_) => 'GitHub Release response is not a JSON object',
   ),
